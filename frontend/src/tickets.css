@@ -1,0 +1,439 @@
+﻿.tickets {
+  max-width: 1180px;
+  margin: auto;
+  display: grid;
+  gap: 22px;
+  color: #19332c;
+}
+
+.tickets .line,
+.tickets .actions,
+.tickets button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.tickets .line {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.tickets h2 {
+  font-size: 18px;
+  letter-spacing: -0.45px;
+  margin: 0;
+}
+
+.tickets small,
+.tickets p {
+  color: #60716d;
+  font-size: 13px;
+  margin: 0;
+}
+
+.overview {
+  display: grid;
+  grid-template-columns: 0.9fr 1.1fr;
+  gap: 22px;
+}
+
+.panel {
+  border: 1px solid #dfe7e4;
+  border-radius: 15px;
+  background: white;
+  padding: 24px;
+  box-shadow: 0 2px 4px #123c3105;
+  min-width: 0;
+}
+
+.tickets button {
+  width: auto;
+  padding: 0 16px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 560;
+  justify-content: center;
+  transition: background 150ms;
+}
+
+.tickets .metric {
+  width: 100%;
+  height: 48px;
+  padding: 0 10px;
+  gap: 14px;
+  font-weight: 480;
+}
+
+.metric:first-of-type {
+  margin-top: 14px;
+}
+
+.metric svg {
+  color: #168061;
+}
+
+.metric:nth-of-type(2) svg:first-child {
+  color: #bc7410;
+}
+
+.metric strong {
+  margin-left: auto;
+  font-size: 17px;
+}
+
+.metric[aria-pressed=true],
+.tickets .secondary {
+  background: #e3f5ed;
+  color: #07563e;
+}
+
+.fiscal-year {
+  margin-left: auto;
+  padding: 8px 10px;
+  border: 1px solid #cedbd5;
+  border-radius: 8px;
+  background: white;
+  color: #07563e;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 560;
+  cursor: pointer;
+}
+
+.completion-dates {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.completion-dates input {
+  width: 100%;
+}
+
+.completion-dates + .completion {
+  min-height: 156px;
+}
+
+.completion {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(16px, 3vw, 42px);
+  min-height: 204px;
+  padding-top: 16px;
+}
+
+.ring {
+  width: clamp(118px, 12vw, 164px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: conic-gradient(#108360 var(--progress), #e4eee9 0);
+  display: grid;
+  place-items: center;
+}
+
+.ring strong {
+  display: grid;
+  place-items: center;
+  width: 80%;
+  height: 80%;
+  border-radius: 50%;
+  background: white;
+  font-size: clamp(24px, 2.4vw, 34px);
+  letter-spacing: -1px;
+}
+
+.completion p {
+  margin: 6px 0 18px;
+}
+
+.completion span,
+.results span {
+  font-size: 13px;
+  color: #09674d;
+  font-weight: 590;
+}
+
+.tickets form {
+  display: grid;
+  grid-template-columns: 1.2fr 0.9fr 1fr 1.3fr;
+  align-items: end;
+  margin-top: 20px;
+  gap: 20px 16px;
+}
+
+.tickets label {
+  display: grid;
+  gap: 9px;
+  font-size: 13px;
+  font-weight: 560;
+}
+
+:is(.search-panel, .new-ticket) select,
+.tickets :is(input, textarea) {
+  font: inherit;
+  font-weight: 420;
+  font-size: 14px;
+  min-width: 0;
+  border: 1px solid #cedbd5;
+  border-radius: 8px;
+  height: 44px;
+  padding: 0 12px;
+  color: inherit;
+}
+
+:is(.search-panel, .new-ticket) select {
+  width: 100%;
+  background: white;
+  cursor: pointer;
+}
+
+.search-panel label {
+  min-width: 0;
+}
+
+.actions {
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+}
+
+.tickets .primary {
+  background: #09664b;
+  color: white;
+}
+
+.tickets .primary:hover {
+  background: #044f39;
+}
+
+.tickets .secondary:hover {
+  background: #ccebdc;
+}
+
+.results summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: #09664b;
+}
+
+.results {
+  margin-top: 24px;
+}
+
+.results article {
+  border-top: 1px solid #e1e9e6;
+  display: grid;
+  grid-template-columns: 2fr 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.history-actions {
+  display: grid;
+  justify-items: end;
+  gap: 8px;
+}
+
+.history-actions .secondary {
+  padding: 0 12px;
+  gap: 6px;
+}
+
+.results p {
+  margin: 6px 0;
+}
+
+@media (max-width: 1200px) {
+  .tickets section form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
+  .tickets section form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 1040px) {
+  .overview {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 580px) {
+  .panel {
+    padding: 16px;
+  }
+
+  .history-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .results article {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .completion {
+    flex-wrap: wrap;
+    padding: 22px 0 10px;
+  }
+
+  .tickets :is(input, textarea) {
+    font-size: 16px;
+  }
+}
+
+.search-panel {
+  grid-column: 1 / -1;
+}
+
+.search-toggle[aria-expanded="true"] svg:last-child {
+  transform: rotate(180deg);
+}
+
+.customer-type {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  background: #eef3f1;
+  border-radius: 10px;
+}
+
+.search-options {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 20px;
+}
+
+.tickets .phone-toggle {
+  color: #07563e;
+  padding: 0 10px;
+  font-size: 13px;
+}
+
+.phone-toggle[aria-expanded="true"] {
+  background: #e3f5ed;
+}
+
+@media (min-width: 1201px) {
+  #ticket-search form:has(#phone-search) {
+    grid-template-columns: 1.1fr 1fr 0.9fr 1fr 1.3fr;
+  }
+}
+
+#ticket-search .customer-type {
+  flex: 1 1 300px;
+  max-width: 360px;
+}
+
+.customer-type button {
+  flex: 1;
+  min-width: 0;
+  padding: 0 6px;
+  color: #496159;
+  gap: 6px;
+}
+
+.customer-type button[aria-pressed="true"] {
+  color: #07563e;
+  background: white;
+  box-shadow: 0 1px 4px #14392c22;
+}
+
+@media (max-width: 420px) {
+  .search-panel .line button {
+    padding: 0 9px;
+    gap: 5px;
+  }
+
+  .customer-type button {
+    font-size: 13px;
+  }
+}
+
+
+.mobile-period {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .fiscal-year {
+    display: none;
+  }
+
+  .mobile-period {
+    display: block;
+    width: 100%;
+    color: #07563e;
+  }
+
+  .mobile-period summary {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 0 12px;
+    min-height: 44px;
+    border: 1px solid #cedbd5;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 560;
+    cursor: pointer;
+    list-style: none;
+  }
+
+  .mobile-period summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .mobile-period summary svg:last-child {
+    margin-left: auto;
+  }
+
+  .mobile-period[open] summary svg:last-child {
+    transform: rotate(180deg);
+  }
+
+  .mobile-period [role="group"] {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr));
+    gap: 6px;
+    margin-top: 8px;
+  }
+
+  .mobile-period button {
+    padding: 0 5px;
+    gap: 4px;
+    font-size: 13px;
+    background: #f3f7f5;
+  }
+
+  .mobile-period button[aria-pressed="true"] {
+    background: #09664b;
+    color: white;
+  }
+
+  .completion-dates label {
+    min-width: 0;
+  }
+
+  .completion-dates input {
+    min-width: 0;
+    max-width: 100%;
+    padding-inline: 6px;
+  }
+
+  .completion {
+    min-height: 158px;
+  }
+}

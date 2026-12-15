@@ -1,0 +1,195 @@
+﻿@import '@fontsource-variable/inter/index.css';
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: 'Inter Variable', system-ui, sans-serif;
+  color: #152720;
+  background: #f6f8f9;
+}
+
+.app {
+  display: flex;
+  min-height: 100dvh;
+  --bar-height: 76px;
+}
+
+.sidebar {
+  position: relative;
+  width: min(258px, 86vw);
+  min-height: 100%;
+  overflow: hidden;
+  background: linear-gradient(165deg, #0b4738, #063c30 45%, #043528);
+  color: white;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 0 25px;
+  height: var(--bar-height);
+  font-size: 26px;
+  font-weight: 720;
+  letter-spacing: -1px;
+  border-bottom: 1px solid #ffffff1a;
+}
+
+nav {
+  position: relative;
+  z-index: 1;
+  padding: 26px 16px;
+}
+
+nav a {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 0 16px;
+  min-height: 48px;
+  color: white;
+  font-weight: 560;
+  font-size: 15px;
+  text-decoration: none;
+  background: transparent;
+  border-radius: 9px;
+  transition: background 150ms;
+}
+
+nav a + a {
+  margin-top: 6px;
+}
+
+nav a[aria-current] {
+  background: #17664e;
+}
+
+nav a:hover {
+  background: #1a7559;
+}
+
+nav svg {
+  color: #a0f4cb;
+}
+
+.waves {
+  position: absolute;
+  bottom: 0;
+  width: 100%;
+  fill: none;
+  stroke: #72e6b333;
+  stroke-width: 0.9;
+  pointer-events: none;
+}
+
+.workspace {
+  flex: 1;
+  min-width: 0;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--bar-height);
+  padding: 8px 24px;
+  background: white;
+  border-bottom: 1px solid #e0e7e4;
+  font-size: 18px;
+  font-weight: 630;
+  letter-spacing: -0.4px;
+}
+
+header span {
+  padding-left: 20px;
+  border-left: 1px solid #dce4e0;
+  line-height: 1.4;
+}
+
+button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+button:hover {
+  background: #809c9226;
+}
+
+:focus-visible {
+  outline: 3px solid #38ae86;
+  outline-offset: 3px;
+}
+
+main {
+  padding: 32px 36px;
+}
+
+h1 {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 660;
+  letter-spacing: -0.9px;
+}
+
+#drawer {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  height: 100dvh;
+  max-height: none;
+}
+
+dialog::backdrop {
+  background: #001e1990;
+}
+
+.brand button {
+  margin-left: auto;
+}
+
+.mobile-toggle {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .desktop-sidebar,
+  .desktop-toggle {
+    display: none;
+  }
+
+  .mobile-toggle {
+    display: grid;
+  }
+
+  header {
+    gap: 6px;
+    padding: 8px 14px 8px 8px;
+    font-size: 15px;
+  }
+
+  header span {
+    padding-left: 12px;
+  }
+
+  main {
+    padding: 24px 20px;
+  }
+
+  h1 {
+    font-size: 24px;
+  }
+}
+
+

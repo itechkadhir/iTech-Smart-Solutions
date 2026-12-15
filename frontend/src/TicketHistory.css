@@ -1,0 +1,405 @@
+﻿body:has(.ticket-history[open]) {
+  overflow: hidden;
+}
+
+.ticket-history {
+  width: min(680px, 94vw);
+  max-height: 88dvh;
+  border: 0;
+  border-radius: 18px;
+  padding: 0;
+  color: #172f29;
+  overflow-wrap: anywhere;
+  box-shadow: 0 24px 80px #021e1840;
+}
+
+.ticket-history::backdrop {
+  background: #071f1b85;
+  backdrop-filter: blur(3px);
+}
+
+.ticket-history[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.history-header {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 14px;
+  padding: 23px 24px;
+  background: #083e32;
+  color: white;
+}
+
+.customer-initials {
+  display: grid;
+  place-items: center;
+  background: #cef4df;
+  color: #09543e;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.history-header h2 {
+  font-size: 21px;
+}
+
+.history-header p {
+  margin-top: 5px;
+  color: #bee3d6;
+}
+
+.history-header button {
+  width: 40px;
+  padding: 0;
+  border-radius: 50%;
+  background: #ffffff12;
+}
+
+.history-header button:hover {
+  background: #ffffff26;
+}
+
+.history-header button:focus-visible {
+  outline: 2px solid #b9ebda;
+  outline-offset: 1px;
+}
+
+.history-list {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 14px 24px 24px;
+  background: #f5f8f7;
+  font-size: 14px;
+}
+
+.history-toolbar,
+.history-toolbar h2,
+.job-heading strong,
+.job-heading time,
+.job-badges,
+.history-status,
+.status-options {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.history-toolbar {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  min-height: 40px;
+  margin-bottom: 10px;
+}
+
+.history-toolbar h2 {
+  font-size: 16px;
+}
+
+.history-toolbar span {
+  padding: 3px 8px;
+  border-radius: 12px;
+  background: #dfeee8;
+  color: #155b46;
+  font-size: 12px;
+}
+
+.history-toolbar button {
+  padding: 0 6px;
+  font-size: 13px;
+  color: #39594e;
+}
+
+.history-list details {
+  border: 1px solid #d9e4df;
+  background: white;
+  border-radius: 12px;
+  box-shadow: 0 2px 4px #16372b05;
+}
+
+.history-list details + details {
+  margin-top: 12px;
+}
+
+.history-list summary {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  list-style: none;
+  cursor: pointer;
+  padding: 17px 20px;
+  gap: 12px;
+  border-radius: 12px;
+}
+
+.history-list summary::-webkit-details-marker {
+  display: none;
+}
+
+.history-list summary:hover {
+  background: #f4faf7;
+}
+
+.history-chevron,
+.job-heading svg {
+  flex: none;
+  color: #337661;
+}
+
+.history-list details[open] .history-chevron {
+  transform: rotate(180deg);
+}
+
+.job-heading strong {
+  font-size: 16px;
+  letter-spacing: -0.3px;
+}
+
+.job-heading time {
+  margin-top: 6px;
+  color: #576d66;
+  font-size: 12px;
+}
+
+.job-badges {
+  flex-wrap: wrap;
+}
+
+.history-status {
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 620;
+  border-radius: 16px;
+  padding: 5px 10px;
+  background: #e7f0ff;
+  color: #24559b;
+}
+
+.history-status::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  border-radius: 50%;
+}
+
+.history-status[data-status="Completed"] {
+  color: #09664b;
+  background: #def6e9;
+}
+
+.history-status[data-status="Pending"] {
+  color: #855106;
+  background: #fff3d7;
+}
+
+.history-info {
+  padding: 18px 20px;
+  border-top: 1px solid #e1e9e6;
+}
+
+.history-info h3 {
+  margin: 0 0 6px;
+  font-size: 15px;
+  font-weight: 640;
+}
+
+.history-info p {
+  color: #475e56;
+  font-size: 14px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.history-info dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 22px;
+  margin: 18px 0;
+}
+
+.history-info dl + dl {
+  padding-top: 16px;
+  border-top: 1px solid #e7eeeb;
+}
+
+.history-info dt {
+  color: #5b7169;
+  font-size: 12px;
+}
+
+.history-info dd {
+  margin: 4px 0 0;
+  font-weight: 520;
+}
+
+.status-options {
+  flex-wrap: wrap;
+  border-top: 1px solid #e1e9e6;
+  margin-top: 18px;
+  padding-top: 16px;
+}
+
+.status-options strong {
+  margin-right: auto;
+  font-size: 13px;
+}
+
+.status-options button {
+  padding: 0 14px;
+  font-size: 13px;
+  gap: 7px;
+  border: 1px solid #cedbd5;
+}
+
+.status-options button:first-of-type[aria-pressed="true"] {
+  background: #fff3d7;
+  color: #784700;
+  border-color: #e9bc68;
+}
+
+.status-options .primary {
+  border-color: transparent;
+}
+
+@media (max-width: 600px) {
+  .history-header {
+    padding: 16px 14px;
+    gap: 10px;
+  }
+
+  .history-header h2 {
+    font-size: 17px;
+  }
+
+  .customer-initials {
+    width: 38px;
+    height: 38px;
+    font-size: 14px;
+  }
+
+  .history-list {
+    padding: 8px 12px 14px;
+  }
+
+  .history-list summary {
+    grid-template-columns: 1fr auto;
+    padding: 14px;
+  }
+
+  .job-badges {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
+  .history-info {
+    padding: 14px;
+  }
+
+  .history-info dl {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .status-options strong {
+    width: 100%;
+  }
+
+  .status-options button {
+    flex: 1;
+    padding: 0 6px;
+    gap: 4px;
+  }
+}
+
+.tickets .priority-badge {
+  display: inline-block;
+  padding: 4px 9px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 650;
+  background: #edf1f3;
+  color: #45525d;
+}
+
+
+
+.priority-badge[data-priority="Low"] {
+  background: #dcf5e8;
+  color: #09553b;
+}
+
+.priority-badge[data-priority="Medium"] {
+  background: #fff1c9;
+  color: #784700;
+}
+
+.priority-badge[data-priority="High"] {
+  background: #ffe3cf;
+  color: #9a3508;
+}
+
+.priority-badge[data-priority="Urgent"] {
+  background: #b42335;
+  color: white;
+}
+
+.history-actions .row-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (max-width: 980px) {
+  .history-actions .row-buttons {
+    flex-direction: column;
+  }
+}
+
+@media (max-width: 580px) {
+  .history-actions .row-buttons {
+    width: 100%;
+    flex-direction: row;
+  }
+
+  .history-actions .row-buttons button {
+    flex: 1 1 126px;
+    padding: 0 6px;
+    font-size: 13px;
+    gap: 4px;
+  }
+}
+
+.ticket-history .feedback-form,
+.saved-feedback {
+  margin-top: 14px;
+  padding: 12px;
+  background: #f2f8f5;
+  border-radius: 8px;
+}
+
+.ticket-history .feedback-form {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.tickets .feedback-form textarea {
+  height: auto;
+  min-height: 84px;
+  padding: 10px;
+  resize: vertical;
+}
+
+.feedback-form .actions button {
+  padding: 0 10px;
+}
+
+.saved-feedback p {
+  margin-top: 6px;
+}
+
