@@ -1,0 +1,262 @@
+.panel.results {
+  container-type: inline-size;
+  padding: 0;
+  --avatar-bg: var(--selected);
+  --avatar-text: var(--accent);
+}
+
+.results[data-type="Company"] {
+  --avatar-bg: light-dark(#e5eeff, #233d55);
+  --avatar-text: light-dark(#295895, #b5d7ff);
+}
+
+.history-title,
+.history-title h2,
+.row-meta,
+.row-badges,
+.row-details summary,
+.history-actions,
+.row-buttons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.history-title {
+  justify-content: space-between;
+  padding: 12px 20px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--border);
+  background: var(--inset);
+  border-radius: 14px 14px 0 0;
+}
+
+.history-title h2 {
+  font-size: 17px;
+}
+
+.history-title h2 svg {
+  color: var(--avatar-text);
+  flex: none;
+}
+
+.history-title .customer-type {
+  background: var(--track);
+}
+
+.history-title .customer-type button {
+  height: 38px;
+  padding: 0 14px;
+}
+
+.history-title h2 span {
+  flex: none;
+  border-radius: 16px;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 560;
+  padding: 4px 10px;
+}
+
+.results article {
+  padding: 20px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.results article + article {
+  border-top: 1px solid var(--border);
+}
+
+.row-customer {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 12px;
+  align-items: center;
+}
+
+.row-avatar {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: var(--avatar-bg);
+  color: var(--avatar-text);
+  font-weight: 680;
+}
+
+.row-customer h3 {
+  margin: 0;
+  font-size: 17px;
+  letter-spacing: -0.35px;
+  font-weight: 650;
+}
+
+.row-meta {
+  margin-top: 5px;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.row-meta strong {
+  color: var(--accent);
+  font-weight: 620;
+}
+
+.row-meta time {
+  border-left: 1px solid var(--outline);
+  padding-left: 10px;
+}
+
+.row-badges {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.row-request {
+  margin: 18px 0 10px;
+}
+
+.row-request > strong {
+  font-weight: 600;
+}
+
+.row-request p {
+  margin-top: 4px;
+  font-size: 14px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.row-details summary {
+  cursor: pointer;
+  width: fit-content;
+  min-height: 38px;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 570;
+  list-style: none;
+}
+
+.row-details summary::-webkit-details-marker {
+  display: none;
+}
+
+.row-details[open] summary svg,
+.history-toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.row-details dl {
+  margin: 0 0 14px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  padding: 14px;
+  gap: 14px;
+  border-radius: 9px;
+  background: var(--inset);
+}
+
+.row-details dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.row-details dd {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+}
+
+.history-actions {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.history-actions .row-buttons button {
+  font-size: 13px;
+  gap: 6px;
+  padding: 0 12px;
+  height: 40px;
+}
+
+.results .history-toggle {
+  width: 100%;
+  border-radius: 0 0 14px 14px;
+  border-top: 1px solid var(--border);
+  color: var(--accent);
+  font-size: 13px;
+}
+
+.results .history-toggle:hover {
+  background: var(--inset);
+}
+
+.empty-history {
+  text-align: center;
+  padding: 28px;
+}
+
+@container (max-width: 525px) {
+  .history-title .customer-type {
+    width: 100%;
+  }
+
+  .history-title .customer-type button {
+    height: 44px;
+    padding: 0 3px;
+  }
+
+  .row-badges {
+    flex-direction: column;
+    align-items: flex-end;
+  }
+}
+
+@container (max-width: 475px) {
+  .row-customer {
+    grid-template-columns: auto 1fr;
+  }
+
+  .row-badges {
+    grid-column: 1 / -1;
+    flex-direction: row;
+  }
+
+  .history-title {
+    padding: 14px;
+    flex-wrap: wrap;
+  }
+
+  .history-title h2 {
+    font-size: 15px;
+  }
+
+  .results article {
+    padding: 16px 14px 8px;
+  }
+
+  .row-buttons {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .history-actions .row-buttons button {
+    flex: 1 1 114px;
+    padding: 0 4px;
+    height: 44px;
+  }
+
+  .history-actions .ticket-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .row-details summary {
+    min-height: 44px;
+  }
+}

@@ -1,4 +1,5 @@
-﻿import { useRef, useState } from 'react'
+import ChoicePicker from './ChoicePicker'
+import { useRef, useState } from 'react'
 import {
   CalendarDays,
   CalendarRange,
@@ -6,7 +7,6 @@ import {
   ChevronDown,
   ChevronRight,
   Clock3,
-  Eye,
   Phone,
   Plus,
   Search,
@@ -16,8 +16,10 @@ import { completionSummary, customerKey, fiscalYear, fiscalYears, ticketGroups }
 import { sampleTickets } from './sampleTickets.js'
 import './tickets.css'
 import CustomerType from './CustomerType.jsx'
+import { DeleteTicket } from './TicketActions.jsx'
 import NewTicket from './NewTicket.jsx'
-import TicketHistory, { PriorityBadge } from './TicketHistory.jsx'
+import TicketList from './TicketList.jsx'
+import TicketHistory from './TicketHistory.jsx'
 
 const icons = [TicketPlus, Clock3, CalendarDays, CalendarRange]
 
@@ -85,7 +87,7 @@ function PeriodPicker({ years, period, onChange }) {
   )
 }
 
-function OverallCompletion({ tickets, years }) {
+function OverallCompletion({ tickets, years, type, onTypeChange }) {
   const [period, setPeriod] = useState(() => String(fiscalYear()))
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
@@ -93,13 +95,27 @@ function OverallCompletion({ tickets, years }) {
   const start = custom ? from : period + '-04-01'
   const end = custom ? to : (Number(period) + 1) + '-03-31'
   const valid = start && end && start <= end
-  const summary = valid ? completionSummary(tickets, start, end) : null
+  const selected = type === 'All' ? tickets : tickets.filter(ticket => ticket.type === type)
+  const summary = valid ? completionSummary(selected, start, end) : null
 
   return (
     <section className="panel">
       <div className="line">
         <h2>Overall completion</h2>
         <PeriodPicker years={years} period={period} onChange={setPeriod} />
+      </div>
+
+      <div className="customer-type completion-type" role="group" aria-label="Overall completion customer type">
+        {['All', 'Individual', 'Company'].map(option => (
+          <button
+            key={option}
+            type="button"
+            aria-pressed={type === option}
+            onClick={() => onTypeChange(option)}
+          >
+            {option}
+          </button>
+        ))}
       </div>
 
       {custom && (
@@ -135,31 +151,27 @@ function OverallCompletion({ tickets, years }) {
   )
 }
 
-function Overview({ tickets, years, filter, onFilter }) {
+function TicketOverview({ tickets, filter, onFilter }) {
   return (
-    <>
-      <section className="panel">
-        <h2>Ticket overview</h2>
-        {Object.entries(ticketGroups(tickets)).map(([label, group], index) => {
-          const Icon = icons[index]
-          return (
-            <button
-              key={label}
-              className="metric"
-              aria-pressed={filter === label}
-              onClick={() => onFilter(filter === label ? '' : label)}
-            >
-              <Icon size={18} />
-              {label}
-              <strong>{group.length}</strong>
-              <ChevronRight size={16} />
-            </button>
-          )
-        })}
-      </section>
-
-      <OverallCompletion tickets={tickets} years={years} />
-    </>
+    <section className="panel">
+      <h2>Ticket overview</h2>
+      {Object.entries(ticketGroups(tickets)).map(([label, group], index) => {
+        const Icon = icons[index]
+        return (
+          <button
+            key={label}
+            className="metric"
+            aria-pressed={filter === label}
+            onClick={() => onFilter(filter === label ? '' : label)}
+          >
+            <Icon size={18} />
+            {label}
+            <strong>{group.length}</strong>
+            <ChevronRight size={16} />
+          </button>
+        )
+      })}
+    </section>
   )
 }
 
@@ -169,98 +181,45 @@ const searchFilters = [
   { key: 'requestType', label: 'Request type', all: 'All request types' },
 ]
 
-function TicketFilters({ tickets }) {
+function TicketFilters({ tickets, query, onFilter }) {
   return searchFilters.map(({ key, label, all }) => {
     const values = tickets.map(ticket => ticket[key]).filter(Boolean)
     const options = [...new Set(values)].sort((a, b) => a.localeCompare(b))
 
     return (
-      <label key={key}>
-        {label}
-        <select name={key}>
-          <option value="">{all}</option>
-          {options.map(option => (
-            <option key={option} value={option}>{option}</option>
-          ))}
-        </select>
-      </label>
+      <ChoicePicker
+        key={key}
+        name={key}
+        label={label}
+        value={query?.[key] ?? ''}
+        options={[{ value: '', label: all }, ...options.map(value => ({ value, label: value }))]}
+        onChange={value => onFilter(key, value)}
+      />
     )
   })
 }
 
-function TicketList({ rows, type, onNewTicket, onViewTickets }) {
-  const history = [...rows].sort((a, b) => b.date - a.date)
-
-  return (
-    <div className="results">
-      <h2>{type ? type + " ticket history" : "Ticket history"}</h2>
-      <p role="status">
-        {rows.length ? `${rows.length} matching ticket${rows.length === 1 ? '' : 's'}` : 'No matching tickets'}
-      </p>
-      {history.map(ticket => (
-        <article key={ticket.id}>
-          <div>
-            <strong>{ticket.name}</strong>
-            <p>{ticket.type} · {ticket.requestType}</p>
-            <PriorityBadge priority={ticket.priority} />
-            <p>{ticket.issue}</p>
-            <details>
-              <summary>Ticket details</summary>
-              {ticket.feedback && <p>Customer feedback: {ticket.feedback}</p>}
-              {ticket.department && <p>Department: {ticket.department}</p>}
-              {ticket.customer && <p>Customer ID: {ticket.customer}</p>}
-              {ticket.contact && <p>Contact person: {ticket.contact}</p>}
-              {ticket.mobile && <p>Mobile: {ticket.mobile}</p>}
-              {ticket.email && <p>Email: {ticket.email}</p>}
-              {ticket.address && <p>Address: {ticket.address}</p>}
-              {ticket.product && <p>Product: {ticket.product}</p>}
-              {ticket.brand && <p>Brand: {ticket.brand}</p>}
-              {ticket.model && <p>Model: {ticket.model}</p>}
-            </details>
-          </div>
-          <div>
-            <strong>{ticket.id}</strong>
-            <p>{ticket.date.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</p>
-          </div>
-          <div className="history-actions">
-            <span>{ticket.status}</span>
-            <div className="row-buttons">
-              <button
-                type="button"
-                className="secondary"
-                aria-label={`View Tickets for ${ticket.name}`}
-                aria-haspopup="dialog"
-                onClick={() => onViewTickets(ticket)}
-              >
-                <Eye size={16} aria-hidden="true" /> View Tickets
-              </button>
-              <button
-                type="button"
-                className="secondary"
-                aria-label={`New Ticket for ${ticket.name}`}
-                aria-haspopup="dialog"
-                onClick={() => onNewTicket(ticket)}
-              >
-                <Plus size={16} aria-hidden="true" /> New Ticket
-              </button>
-            </div>
-          </div>
-        </article>
-      ))}
-    </div>
-  )
-}
-
 export default function ServiceTickets({ creating }) {
   const [tickets, setTickets] = useState(sampleTickets)
+  const [action, setAction] = useState(null)
+  const editing = action?.mode === 'edit' ? action.ticket : null
   const [historyCustomer, setHistoryCustomer] = useState(null)
   const [sourceTicket, setSourceTicket] = useState(null)
   const [showPhone, setShowPhone] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const [type, setType] = useState('Individual')
+  const [completionType, setCompletionType] = useState('All')
   const [filter, setFilter] = useState('')
   const [query, setQuery] = useState(null)
   const form = useRef(null)
+
+  function selectType(next) {
+    if (next === type) return
+    setType(next)
+    if (expanded) setCompletionType(next)
+    setShowPhone(false)
+    setQuery(expanded ? { name: '' } : null)
+  }
 
   function togglePhone() {
     if (showPhone && query?.mobile) {
@@ -270,6 +229,7 @@ export default function ServiceTickets({ creating }) {
   }
 
   function clearSearch() {
+    setCompletionType('All')
     setShowPhone(false)
     setFilter('')
     setQuery(null)
@@ -277,17 +237,38 @@ export default function ServiceTickets({ creating }) {
   }
 
   function closeTicket() {
+    setAction(null)
     setSourceTicket(null)
     if (creating) window.location.hash = 'tickets'
   }
 
-  function updateStatus(id, changes) {
+  function updateTicket(id, changes) {
     setTickets(current => current.map(ticket =>
       ticket.id === id ? { ...ticket, ...changes } : ticket
     ))
   }
 
-  function createTicket(data) {
+  function deleteTicket() {
+    setTickets(current => current.filter(ticket => ticket.id !== action.ticket.id))
+    setAction(null)
+    setHistoryCustomer(null)
+  }
+
+  function saveTicket(data) {
+    if (editing) {
+      const sameCustomer = editing.type === data.type
+        && editing.name === data.name
+        && editing.customer?.trim() === data.customer.trim()
+      updateTicket(editing.id, {
+        ...data,
+        historyKey: sameCustomer ? customerKey(editing) : undefined,
+      })
+      setHistoryCustomer(null)
+      selectType(data.type)
+      closeTicket()
+      return
+    }
+
     const ticket = {
       ...data,
       status: 'New',
@@ -300,19 +281,15 @@ export default function ServiceTickets({ creating }) {
     setTickets([ticket, ...tickets])
     closeTicket()
     clearSearch()
-    if (sourceTicket) {
-      setExpanded(true)
-      setType(ticket.type)
-      setQuery({ name: '' })
-    } else {
-      setExpanded(false)
-      setFilter('New tickets')
-    }
+    setExpanded(false)
+    setType(ticket.type)
   }
 
-  function search(event) {
-    event.preventDefault()
-    const fields = Object.fromEntries(new FormData(event.currentTarget))
+  function applySearch(key, value) {
+    if (!form.current.reportValidity()) return
+    setCompletionType(type)
+    const fields = Object.fromEntries(new FormData(form.current))
+    if (key) fields[key] = value
     setQuery({
       ...fields,
       name: fields.name.trim().toLowerCase(),
@@ -320,8 +297,8 @@ export default function ServiceTickets({ creating }) {
     })
   }
 
-  const matches = query === null ? tickets : tickets.filter(ticket => {
-    if (ticket.type !== type || !ticket.name.toLowerCase().includes(query.name)) {
+  const filteredTickets = query === null ? tickets : tickets.filter(ticket => {
+    if (!ticket.name.toLowerCase().includes(query.name)) {
       return false
     }
     if (query.mobile && !ticket.mobile?.replace(/\D/g, '').includes(query.mobile)) {
@@ -329,7 +306,11 @@ export default function ServiceTickets({ creating }) {
     }
     return searchFilters.every(({ key }) => !query[key] || ticket[key] === query[key])
   })
+  const matches = query === null
+    ? tickets
+    : filteredTickets.filter(ticket => ticket.type === type)
   const rows = filter ? ticketGroups(matches)[filter] : matches
+  const historyRows = rows.filter(ticket => ticket.type === type)
 
   return (
     <div className="tickets">
@@ -338,11 +319,12 @@ export default function ServiceTickets({ creating }) {
         <small>Includes sample tickets</small>
       </div>
       <div className="overview">
-        <Overview
-          tickets={matches}
+        <TicketOverview tickets={matches} filter={filter} onFilter={setFilter} />
+        <OverallCompletion
+          tickets={filteredTickets}
           years={fiscalYears(tickets)}
-          filter={filter}
-          onFilter={setFilter}
+          type={completionType}
+          onTypeChange={setCompletionType}
         />
         <section className="panel search-panel">
           <div className="line">
@@ -353,7 +335,10 @@ export default function ServiceTickets({ creating }) {
               onClick={() => {
                 setExpanded(!expanded)
                 clearSearch()
-                if (!expanded) setQuery({ name: '' })
+                if (!expanded) {
+                  setCompletionType(type)
+                  setQuery({ name: '' })
+                }
               }}
             >
               <Search size={17} /> Search <ChevronDown size={16} />
@@ -371,15 +356,7 @@ export default function ServiceTickets({ creating }) {
           </div>
           <div id="ticket-search" hidden={!expanded}>
             <div className="search-options">
-              <CustomerType
-                value={type}
-                onChange={next => {
-                  if (next === type) return
-                  setType(next)
-                  setShowPhone(false)
-                  setQuery({ name: '' })
-                }}
-              />
+              <CustomerType value={type} onChange={selectType} />
               <button
                 type="button"
                 className="phone-toggle"
@@ -394,9 +371,9 @@ export default function ServiceTickets({ creating }) {
             <form
               key={type}
               ref={form}
-              onSubmit={search}
-              onChange={event => {
-                if (event.target.tagName === 'SELECT') event.currentTarget.requestSubmit()
+              onSubmit={event => {
+                event.preventDefault()
+                applySearch()
               }}
             >
               <label>
@@ -417,7 +394,7 @@ export default function ServiceTickets({ creating }) {
                   />
                 </label>
               )}
-              <TicketFilters tickets={tickets} />
+              <TicketFilters tickets={tickets} query={query} onFilter={applySearch} />
               <div className="actions">
                 <button className="primary" type="submit">Search tickets</button>
                 <button type="button" onClick={clearSearch}>Clear</button>
@@ -425,31 +402,41 @@ export default function ServiceTickets({ creating }) {
               </div>
             </form>
           </div>
-          {(filter || query !== null) && (
-            <TicketList
-              rows={rows}
-              type={query !== null ? type : null}
-              onNewTicket={setSourceTicket}
-              onViewTickets={setHistoryCustomer}
-            />
-          )}
         </section>
       </div>
+      <TicketList
+        rows={historyRows}
+        type={type}
+        onTypeChange={selectType}
+        filterKey={JSON.stringify([type, filter, query])}
+        onNewTicket={setSourceTicket}
+        onViewTickets={setHistoryCustomer}
+        onAction={setAction}
+      />
       {historyCustomer && (
         <TicketHistory
           customer={historyCustomer}
           tickets={tickets}
-          onStatusChange={updateStatus}
+          onStatusChange={updateTicket}
+          onAction={setAction}
           onClose={() => setHistoryCustomer(null)}
         />
       )}
-      {(creating || sourceTicket) && (
+      {action?.mode === 'delete' && (
+        <DeleteTicket
+          ticket={action.ticket}
+          onCancel={() => setAction(null)}
+          onConfirm={deleteTicket}
+        />
+      )}
+      {(creating || sourceTicket || editing) && (
         <NewTicket
           tickets={tickets}
-          initialType={sourceTicket?.type ?? (expanded ? type : 'Individual')}
+          editing={editing}
+          initialType={editing?.type ?? sourceTicket?.type ?? type}
           sourceTicket={sourceTicket}
           onClose={closeTicket}
-          onCreate={createTicket}
+          onSave={saveTicket}
         />
       )}
     </div>

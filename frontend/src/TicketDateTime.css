@@ -1,0 +1,73 @@
+﻿.tickets .ticket-day button,
+.tickets .ticket-time button {
+  width: 100%;
+  padding: 0;
+  font-size: 14px;
+  color: var(--accent);
+}
+
+.tickets .ticket-day .day-trigger {
+  justify-content: space-between;
+  padding: 0 10px;
+  background: var(--input);
+  border: 1px solid var(--outline);
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 420;
+}
+
+.date-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  align-items: center;
+  margin-top: 8px;
+  padding: 4px;
+  background: var(--inset);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.month-controls {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 42px 1fr 42px;
+  text-align: center;
+  align-items: center;
+  font-size: 14px;
+}
+
+.date-grid > span {
+  color: var(--muted);
+  text-align: center;
+  padding-block: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.date-grid .today {
+  grid-column: 1 / -1;
+  border-top: 1px solid var(--border);
+}
+
+.time-controls {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr 1fr 1fr;
+  align-items: center;
+  gap: 5px;
+}
+
+.tickets .time-controls input {
+  text-align: center;
+  font-size: 16px;
+  padding: 0 2px;
+}
+
+.time-controls button {
+  background: var(--inset);
+}
+
+.tickets .ticket-day button[aria-pressed="true"],
+.tickets .ticket-time button[aria-pressed="true"] {
+  background: #09664b;
+  color: white;
+}

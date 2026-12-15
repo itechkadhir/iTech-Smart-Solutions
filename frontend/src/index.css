@@ -19,6 +19,13 @@ body {
   --bar-height: 76px;
 }
 
+.desktop-sidebar {
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  overflow-y: auto;
+}
+
 .sidebar {
   position: relative;
   width: min(258px, 86vw);
@@ -165,7 +172,7 @@ dialog::backdrop {
   display: none;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 1024px) {
   .desktop-sidebar,
   .desktop-toggle {
     display: none;

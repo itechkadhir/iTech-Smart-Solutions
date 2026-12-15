@@ -1,4 +1,5 @@
 ﻿.tickets {
+  container-type: inline-size;
   max-width: 1180px;
   margin: auto;
   display: grid;
@@ -149,8 +150,7 @@
   margin: 6px 0 18px;
 }
 
-.completion span,
-.results span {
+.completion span {
   font-size: 13px;
   color: var(--accent);
   font-weight: 590;
@@ -213,42 +213,6 @@
   background: var(--hover);
 }
 
-.results summary {
-  cursor: pointer;
-  font-size: 13px;
-  color: var(--accent);
-}
-
-.results {
-  margin-top: 24px;
-}
-
-.results article {
-  border-top: 1px solid var(--border);
-  display: grid;
-  grid-template-columns: 2fr 1fr auto;
-  align-items: center;
-  gap: 12px;
-  padding: 14px 0;
-  font-size: 14px;
-  overflow-wrap: anywhere;
-}
-
-.history-actions {
-  display: grid;
-  justify-items: end;
-  gap: 8px;
-}
-
-.history-actions .secondary {
-  padding: 0 12px;
-  gap: 6px;
-}
-
-.results p {
-  margin: 6px 0;
-}
-
 @media (max-width: 1200px) {
   .tickets section form {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -261,7 +225,7 @@
   }
 }
 
-@media (max-width: 1040px) {
+@container (max-width: 800px) {
   .overview {
     grid-template-columns: 1fr;
   }
@@ -272,24 +236,9 @@
     padding: 16px;
   }
 
-  .history-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-  }
-
-  .results article {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .completion {
     flex-wrap: wrap;
     padding: 22px 0 10px;
-  }
-
-  .tickets :is(input, textarea) {
-    font-size: 16px;
   }
 }
 
@@ -368,7 +317,11 @@
   display: none;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 1024px), (pointer: coarse) and (max-width: 1366px) {
+  .tickets :is(input, textarea) {
+    font-size: 16px;
+  }
+
   .fiscal-year {
     display: none;
   }
@@ -436,5 +389,30 @@
 
   .completion {
     min-height: 158px;
+  }
+}
+
+
+.completion-type {
+  margin-top: 14px;
+}
+
+.completion-type button {
+  height: 38px;
+  font-size: 13px;
+}
+
+.completion-type button:first-child {
+  flex: 0.65;
+}
+
+.completion-type + .completion {
+  min-height: 160px;
+}
+
+@media (max-width: 1024px), (pointer: coarse) and (max-width: 1366px) {
+  .completion-type button {
+    height: 44px;
+    padding: 0 2px;
   }
 }

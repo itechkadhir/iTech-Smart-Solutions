@@ -1,0 +1,107 @@
+.mobile-choice {
+  display: none;
+}
+
+@media (max-width: 1024px), (pointer: coarse) and (max-width: 1366px) {
+  #ticket-search form,
+  .ticket-section:has(.mobile-choice) {
+    align-items: start;
+  }
+
+  .tickets .choice-field,
+  header .theme-picker {
+    display: none;
+  }
+
+  .mobile-choice {
+    display: grid;
+    scroll-margin-block: 12px;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+    gap: 7px;
+    font-size: 13px;
+    font-weight: 560;
+  }
+
+  .mobile-choice.theme-choice {
+    position: relative;
+    margin-left: auto;
+    flex: none;
+    width: 44px;
+    color: var(--accent);
+  }
+
+  .tickets .mobile-choice > button,
+  .mobile-choice > button {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    width: 100%;
+    height: auto;
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 1px solid var(--outline);
+    background: var(--surface);
+    font-size: 14px;
+    font-weight: 420;
+    overflow-wrap: anywhere;
+    text-align: left;
+  }
+}
+
+.mobile-choice > button[aria-expanded="true"] {
+  border-color: var(--accent);
+}
+
+.mobile-choice:not(.theme-choice) > button[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.choice-options {
+  padding: 4px;
+  max-height: min(240px, 40dvh);
+  overflow-y: auto;
+  border: 1px solid var(--outline);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 4px 12px #00271d0d;
+}
+
+.theme-choice .choice-options {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 10;
+  width: min(172px, 85vw);
+}
+
+.mobile-choice .choice-options button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  height: auto;
+  padding: 10px;
+  justify-content: flex-start;
+  text-align: left;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 440;
+  overflow-wrap: anywhere;
+}
+
+.mobile-choice svg {
+  flex: none;
+}
+
+.choice-options button[aria-pressed="true"] {
+  background: var(--selected);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.choice-options button[aria-pressed="true"] svg:last-child {
+  margin-left: auto;
+}

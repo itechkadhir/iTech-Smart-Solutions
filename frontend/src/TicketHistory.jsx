@@ -9,6 +9,7 @@ import {
   Ticket,
   X,
 } from 'lucide-react'
+import { TicketActions } from './TicketActions.jsx'
 import { customerKey } from './tickets.js'
 import './TicketHistory.css'
 
@@ -43,7 +44,10 @@ function TicketFields({ ticket, fields }) {
 }
 
 
-export function PriorityBadge({ priority }) {
+export function PriorityBadge({ ticket }) {
+  if (ticket.status === 'Completed') return null
+
+  const { priority } = ticket
   return (
     <span className="priority-badge" data-priority={priority}>
       {priority ? priority + ' priority' : 'Priority not set'}
@@ -127,7 +131,7 @@ function TicketStatus({ ticket, onUpdate }) {
   )
 }
 
-function HistoryEntry({ ticket, expanded, onUpdate }) {
+function HistoryEntry({ ticket, expanded, onUpdate, onAction }) {
   const date = ticket.date.toLocaleString('en-IN', {
     day: 'numeric', month: 'short', year: 'numeric',
     hour: 'numeric', minute: '2-digit',
@@ -143,7 +147,7 @@ function HistoryEntry({ ticket, expanded, onUpdate }) {
           </time>
         </div>
         <div className="job-badges">
-          <PriorityBadge priority={ticket.priority} />
+          <PriorityBadge ticket={ticket} />
           <span className="history-status" data-status={ticket.status} aria-live="polite">
             {ticket.status}
           </span>
@@ -151,7 +155,10 @@ function HistoryEntry({ ticket, expanded, onUpdate }) {
         <ChevronDown className="history-chevron" size={18} />
       </summary>
       <div className="history-info">
-        <h3>{ticket.requestType}</h3>
+        <div className="line">
+          <h3>{ticket.requestType}</h3>
+          <TicketActions ticket={ticket} onAction={onAction} />
+        </div>
         <p>{ticket.issue}</p>
         <TicketFields ticket={ticket} fields={serviceFields} />
         <TicketFields ticket={ticket} fields={contactFields} />
@@ -161,7 +168,7 @@ function HistoryEntry({ ticket, expanded, onUpdate }) {
   )
 }
 
-export default function TicketHistory({ customer, tickets, onClose, onStatusChange }) {
+export default function TicketHistory({ customer, tickets, onClose, onStatusChange, onAction }) {
   const dialog = useRef(null)
   const [newestFirst, setNewestFirst] = useState(true)
   const key = customerKey(customer)
@@ -209,6 +216,7 @@ export default function TicketHistory({ customer, tickets, onClose, onStatusChan
             ticket={ticket}
             expanded={index === 0}
             onUpdate={onStatusChange}
+            onAction={onAction}
           />
         ))}
       </div>

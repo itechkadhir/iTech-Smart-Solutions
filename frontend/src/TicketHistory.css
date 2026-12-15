@@ -349,32 +349,6 @@
   color: white;
 }
 
-.history-actions .row-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-@media (max-width: 980px) {
-  .history-actions .row-buttons {
-    flex-direction: column;
-  }
-}
-
-@media (max-width: 580px) {
-  .history-actions .row-buttons {
-    width: 100%;
-    flex-direction: row;
-  }
-
-  .history-actions .row-buttons button {
-    flex: 1 1 126px;
-    padding: 0 6px;
-    font-size: 13px;
-    gap: 4px;
-  }
-}
-
 .ticket-history .feedback-form,
 .saved-feedback {
   margin-top: 14px;
