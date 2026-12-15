@@ -329,24 +329,14 @@
 
 
 
-.priority-badge[data-priority="Low"] {
+.priority-badge[data-priority="Normal"] {
   background: #dcf5e8;
   color: #09553b;
-}
-
-.priority-badge[data-priority="Medium"] {
-  background: #fff1c9;
-  color: #784700;
 }
 
 .priority-badge[data-priority="High"] {
   background: #ffe3cf;
   color: #9a3508;
-}
-
-.priority-badge[data-priority="Urgent"] {
-  background: #b42335;
-  color: white;
 }
 
 .ticket-history .feedback-form,

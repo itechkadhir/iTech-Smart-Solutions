@@ -7,13 +7,13 @@ import {
   ChevronDown,
   ChevronRight,
   Clock3,
-  Phone,
+  UserRound,
   Plus,
   Search,
   TicketPlus,
 } from 'lucide-react'
 import { completionSummary, customerKey, fiscalYear, fiscalYears, ticketGroups } from './tickets.js'
-import { sampleTickets } from './sampleTickets.js'
+import { useRecords } from './useRecords.js'
 import './tickets.css'
 import CustomerType from './CustomerType.jsx'
 import { DeleteTicket } from './TicketActions.jsx'
@@ -199,13 +199,13 @@ function TicketFilters({ tickets, query, onFilter }) {
   })
 }
 
-export default function ServiceTickets({ creating }) {
-  const [tickets, setTickets] = useState(sampleTickets)
+export default function ServiceTickets({ active, creating }) {
+  const { records: tickets, save, loading, error, retry } = useRecords('/tickets')
   const [action, setAction] = useState(null)
   const editing = action?.mode === 'edit' ? action.ticket : null
   const [historyCustomer, setHistoryCustomer] = useState(null)
   const [sourceTicket, setSourceTicket] = useState(null)
-  const [showPhone, setShowPhone] = useState(false)
+  const [showName, setShowName] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const [type, setType] = useState('Individual')
   const [completionType, setCompletionType] = useState('All')
@@ -217,20 +217,20 @@ export default function ServiceTickets({ creating }) {
     if (next === type) return
     setType(next)
     if (expanded) setCompletionType(next)
-    setShowPhone(false)
+    setShowName(false)
     setQuery(expanded ? { name: '' } : null)
   }
 
-  function togglePhone() {
-    if (showPhone && query?.mobile) {
-      setQuery({ ...query, mobile: '' })
+  function toggleName() {
+    if (showName && query?.name) {
+      setQuery({ ...query, name: '' })
     }
-    setShowPhone(!showPhone)
+    setShowName(!showName)
   }
 
   function clearSearch() {
     setCompletionType('All')
-    setShowPhone(false)
+    setShowName(false)
     setFilter('')
     setQuery(null)
     form.current?.reset()
@@ -243,26 +243,25 @@ export default function ServiceTickets({ creating }) {
   }
 
   function updateTicket(id, changes) {
-    setTickets(current => current.map(ticket =>
-      ticket.id === id ? { ...ticket, ...changes } : ticket
-    ))
+    return save('PATCH', id, changes)
   }
 
-  function deleteTicket() {
-    setTickets(current => current.filter(ticket => ticket.id !== action.ticket.id))
+  async function deleteTicket() {
+    if (!await save('DELETE', action.ticket.id)) return
     setAction(null)
     setHistoryCustomer(null)
   }
 
-  function saveTicket(data) {
+  async function saveTicket(data) {
     if (editing) {
       const sameCustomer = editing.type === data.type
         && editing.name === data.name
         && editing.customer?.trim() === data.customer.trim()
-      updateTicket(editing.id, {
+      const saved = await save('PUT', editing.id, {
         ...data,
         historyKey: sameCustomer ? customerKey(editing) : undefined,
       })
+      if (!saved) return
       setHistoryCustomer(null)
       selectType(data.type)
       closeTicket()
@@ -278,7 +277,7 @@ export default function ServiceTickets({ creating }) {
       ticket.historyKey = customerKey(sourceTicket)
     }
 
-    setTickets([ticket, ...tickets])
+    if (!await save('POST', null, ticket)) return
     closeTicket()
     clearSearch()
     setExpanded(false)
@@ -292,16 +291,30 @@ export default function ServiceTickets({ creating }) {
     if (key) fields[key] = value
     setQuery({
       ...fields,
-      name: fields.name.trim().toLowerCase(),
+      name: fields.name?.trim().toLowerCase() ?? '',
       mobile: fields.mobile?.replace(/\D/g, ''),
     })
   }
 
+  if (loading || error) {
+    return (
+      <div className="tickets">
+        <h1>Service Tickets</h1>
+        {loading ? <p role="status">Loading...</p> : (
+          <div className="line panel" role="alert">
+            {error}
+            <button className="secondary" onClick={retry}>Retry</button>
+          </div>
+        )}
+      </div>
+    )
+  }
+
   const filteredTickets = query === null ? tickets : tickets.filter(ticket => {
-    if (!ticket.name.toLowerCase().includes(query.name)) {
+    if (query.mobile && !ticket.mobile?.replace(/\D/g, '').includes(query.mobile)) {
       return false
     }
-    if (query.mobile && !ticket.mobile?.replace(/\D/g, '').includes(query.mobile)) {
+    if (!ticket.name.toLowerCase().includes(query.name)) {
       return false
     }
     return searchFilters.every(({ key }) => !query[key] || ticket[key] === query[key])
@@ -316,7 +329,6 @@ export default function ServiceTickets({ creating }) {
     <div className="tickets">
       <div className="line">
         <h1>Service Tickets</h1>
-        <small>Includes sample tickets</small>
       </div>
       <div className="overview">
         <TicketOverview tickets={matches} filter={filter} onFilter={setFilter} />
@@ -359,17 +371,17 @@ export default function ServiceTickets({ creating }) {
               <CustomerType value={type} onChange={selectType} />
               <button
                 type="button"
-                className="phone-toggle"
-                aria-expanded={showPhone}
-                aria-controls="phone-search"
-                onClick={togglePhone}
+                className="name-toggle"
+                aria-expanded={showName}
+                aria-controls="name-search"
+                onClick={toggleName}
               >
-                <Phone size={16} aria-hidden="true" />
-                {showPhone ? 'Remove phone filter' : 'Search by phone'}
+                <UserRound size={16} aria-hidden="true" />
+                {showName ? 'Remove name filter' : 'Search by name'}
               </button>
             </div>
             <form
-              key={type}
+              key={type + expanded}
               ref={form}
               onSubmit={event => {
                 event.preventDefault()
@@ -377,21 +389,21 @@ export default function ServiceTickets({ creating }) {
               }}
             >
               <label>
-                {type === 'Company' ? 'Company name' : 'Customer name'}
-                <input name="name" />
+                Phone number
+                <input
+                  name="mobile"
+                  type="tel"
+                  inputMode="tel"
+                  autoComplete="off"
+                  autoFocus={expanded}
+                  pattern=".*[0-9].*"
+                  title="Enter at least one digit"
+                />
               </label>
-              {showPhone && (
-                <label id="phone-search">
-                  Phone number
-                  <input
-                    name="mobile"
-                    type="tel"
-                    inputMode="tel"
-                    autoComplete="off"
-                    autoFocus
-                    pattern=".*[0-9].*"
-                    title="Enter at least one digit"
-                  />
+              {showName && (
+                <label id="name-search">
+                  {type === 'Company' ? 'Company name' : 'Customer name'}
+                  <input name="name" autoFocus />
                 </label>
               )}
               <TicketFilters tickets={tickets} query={query} onFilter={applySearch} />
@@ -413,7 +425,7 @@ export default function ServiceTickets({ creating }) {
         onViewTickets={setHistoryCustomer}
         onAction={setAction}
       />
-      {historyCustomer && (
+      {active && historyCustomer && (
         <TicketHistory
           customer={historyCustomer}
           tickets={tickets}
@@ -422,14 +434,14 @@ export default function ServiceTickets({ creating }) {
           onClose={() => setHistoryCustomer(null)}
         />
       )}
-      {action?.mode === 'delete' && (
+      {active && action?.mode === 'delete' && (
         <DeleteTicket
           ticket={action.ticket}
           onCancel={() => setAction(null)}
           onConfirm={deleteTicket}
         />
       )}
-      {(creating || sourceTicket || editing) && (
+      {active && (creating || sourceTicket || editing) && (
         <NewTicket
           tickets={tickets}
           editing={editing}

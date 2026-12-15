@@ -266,18 +266,18 @@
   margin-top: 20px;
 }
 
-.tickets .phone-toggle {
+.tickets .name-toggle {
   color: var(--accent);
   padding: 0 10px;
   font-size: 13px;
 }
 
-.phone-toggle[aria-expanded="true"] {
+.name-toggle[aria-expanded="true"] {
   background: var(--selected);
 }
 
 @media (min-width: 1201px) {
-  #ticket-search form:has(#phone-search) {
+  #ticket-search form:has(#name-search) {
     grid-template-columns: 1.1fr 1fr 0.9fr 1fr 1.3fr;
   }
 }

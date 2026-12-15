@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { Menu, PanelLeft, X } from 'lucide-react'
 import Sidebar from './Sidebar.jsx'
 import ThemePicker from './ThemePicker.jsx'
+import CustomerRegister from './CustomerRegister.jsx'
 import ServiceTickets from './ServiceTickets.jsx'
 
-function currentPage() {
-  const route = window.location.hash.slice(1)
-  return ['dashboard', 'new-ticket'].includes(route) ? route : 'tickets'
+function currentPage(hash = window.location.hash) {
+  const route = hash.slice(1)
+  return ['dashboard', 'new-ticket', 'customer-register'].includes(route) ? route : 'tickets'
 }
 
 export default function App() {
@@ -18,15 +19,29 @@ export default function App() {
     }
 
     window.addEventListener('hashchange', navigate)
-    return () => window.removeEventListener('hashchange', navigate)
+    window.addEventListener('popstate', navigate)
+    return () => {
+      window.removeEventListener('hashchange', navigate)
+      window.removeEventListener('popstate', navigate)
+    }
   }, [])
 
+  const register = page === 'customer-register'
   const dashboard = page === 'dashboard'
   useEffect(() => {
     window.scrollTo(0, 0)
-  }, [dashboard])
+  }, [dashboard, register])
   const [collapsed, setCollapsed] = useState(false)
   const drawer = useRef(null)
+
+  function selectPage(event) {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) return
+    event.preventDefault()
+    const hash = event.currentTarget.hash
+    setPage(currentPage(hash))
+    window.location.hash = hash
+    closeMenu()
+  }
 
   function closeMenu() {
     drawer.current.close()
@@ -35,7 +50,7 @@ export default function App() {
   return (
     <div className="app">
       <aside id="sidebar" className="desktop-sidebar" hidden={collapsed}>
-        <Sidebar page={page} />
+        <Sidebar page={page} onNavigate={selectPage} />
       </aside>
 
       <dialog
@@ -46,7 +61,7 @@ export default function App() {
           if (event.target === event.currentTarget) closeMenu()
         }}
       >
-        <Sidebar page={page} onClose={closeMenu}>
+        <Sidebar page={page} onNavigate={selectPage}>
           <button aria-label="Close menu" onClick={closeMenu}>
             <X size={22} />
           </button>
@@ -78,9 +93,12 @@ export default function App() {
         </header>
 
         <main>
-          {page === 'dashboard' && <h1>Dashboard</h1>}
-          <div hidden={page === 'dashboard'}>
-            <ServiceTickets creating={page === 'new-ticket'} />
+          {dashboard && <h1>Dashboard</h1>}
+          <div hidden={!register}>
+            <CustomerRegister active={register} />
+          </div>
+          <div hidden={dashboard || register}>
+            <ServiceTickets active={!dashboard && !register} creating={page === 'new-ticket'} />
           </div>
         </main>
       </div>

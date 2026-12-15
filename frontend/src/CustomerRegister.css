@@ -1,0 +1,68 @@
+.register .call-search {
+  display: flex;
+  align-items: center;
+  position: relative;
+  width: min(100%, 340px);
+}
+
+.call-search svg {
+  position: absolute;
+  left: 12px;
+  color: var(--muted);
+}
+
+.register .call-search input {
+  width: 100%;
+  padding-left: 38px;
+  font-size: 14px;
+}
+
+.call-empty {
+  display: grid;
+  justify-items: center;
+  padding: 56px 0;
+  text-align: center;
+  gap: 10px;
+}
+
+.call-empty svg,
+.call-row span {
+  color: var(--accent);
+}
+
+.call-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 16px;
+  padding: 18px 0;
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.call-row > div:first-child {
+  flex: 1 1 260px;
+}
+
+.call-row p {
+  margin: 6px 0 0;
+}
+
+.call-row .line {
+  font-size: 13px;
+}
+
+.call-row .line strong {
+  color: light-dark(#b43719, #ffa48d);
+}
+
+.register .ticket-section {
+  align-items: start;
+}
+
+.register input[type="datetime-local"] {
+  min-width: 0;
+  max-width: 100%;
+}

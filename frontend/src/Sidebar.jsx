@@ -1,6 +1,6 @@
-import { LayoutDashboard, Tickets } from 'lucide-react'
+import { BookUser, LayoutDashboard, Tickets } from 'lucide-react'
 
-export default function Sidebar({ page, onClose, children }) {
+export default function Sidebar({ page, onNavigate, children }) {
   return (
     <div className="sidebar">
       <div className="brand">
@@ -10,17 +10,25 @@ export default function Sidebar({ page, onClose, children }) {
       </div>
 
       <nav aria-label="Main">
-        <a href="#dashboard" aria-current={page === 'dashboard' ? 'page' : undefined} onClick={onClose}>
+        <a href="#dashboard" aria-current={page === 'dashboard' ? 'page' : undefined} onClick={onNavigate}>
           <LayoutDashboard size={20} aria-hidden="true" />
           Dashboard
         </a>
         <a
           href="#tickets"
-          aria-current={page === 'dashboard' ? undefined : 'page'}
-          onClick={onClose}
+          aria-current={['tickets', 'new-ticket'].includes(page) ? 'page' : undefined}
+          onClick={onNavigate}
         >
           <Tickets size={20} aria-hidden="true" />
           Service Tickets
+        </a>
+        <a
+          href="#customer-register"
+          aria-current={page === 'customer-register' ? 'page' : undefined}
+          onClick={onNavigate}
+        >
+          <BookUser size={20} aria-hidden="true" />
+          Customer Register
         </a>
       </nav>
 

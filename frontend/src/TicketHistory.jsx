@@ -64,7 +64,7 @@ function TicketStatus({ ticket, onUpdate }) {
     completeButton.current.focus()
   }
 
-  function saveFeedback(event) {
+  async function saveFeedback(event) {
     event.preventDefault()
     const form = event.currentTarget
     const feedback = form.elements.feedback.value.trim()
@@ -74,8 +74,7 @@ function TicketStatus({ ticket, onUpdate }) {
       return
     }
 
-    onUpdate(ticket.id, { status: 'Completed', feedback })
-    finishEditing()
+    if (await onUpdate(ticket.id, { status: 'Completed', feedback })) finishEditing()
   }
 
   return (
@@ -85,9 +84,8 @@ function TicketStatus({ ticket, onUpdate }) {
         <button
           type="button"
           aria-pressed={ticket.status === 'Pending'}
-          onClick={() => {
-            setEditing(false)
-            onUpdate(ticket.id, { status: 'Pending' })
+          onClick={async () => {
+            if (await onUpdate(ticket.id, { status: 'Pending' })) setEditing(false)
           }}
         >
           <Clock3 size={16} /> Pending

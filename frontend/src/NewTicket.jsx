@@ -20,7 +20,7 @@ function localTimestamp(now = new Date()) {
 export default function NewTicket({ tickets, onSave, initialType, sourceTicket, editing, onClose }) {
   const dialog = useRef(null)
   const [type, setType] = useState(initialType)
-  const [priority, setPriority] = useState(editing?.priority ?? 'Medium')
+  const [priority, setPriority] = useState(editing?.priority ?? 'Normal')
   const [[date, time]] = useState(() => localTimestamp(editing?.date))
   const customer = editing ?? sourceTicket
   const Icon = editing ? Pencil : TicketPlus
@@ -53,7 +53,6 @@ export default function NewTicket({ tickets, onSave, initialType, sourceTicket, 
       return
     }
 
-    dialog.current.close()
     onSave({
       ...fields,
       id: jobNumber,
@@ -131,7 +130,7 @@ export default function NewTicket({ tickets, onSave, initialType, sourceTicket, 
               name="priority"
               value={priority}
               onChange={setPriority}
-              options={['Low', 'Medium', 'High', 'Urgent'].map(value => ({ value, label: value }))}
+              options={['Normal', 'High'].map(value => ({ value, label: value }))}
             />
             <fieldset className="full">
               <legend>Request type</legend>
@@ -177,7 +176,6 @@ export default function NewTicket({ tickets, onSave, initialType, sourceTicket, 
           </section>
         </div>
         <div className="ticket-footer">
-          <small>Refreshing resets ticket changes.</small>
           <button type="button" onClick={close}>Cancel</button>
           <button className="primary" type="submit">
             <Check size={17} /> {editing ? 'Save changes' : 'Create ticket'}
