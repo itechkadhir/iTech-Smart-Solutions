@@ -3,7 +3,7 @@
   margin: auto;
   display: grid;
   gap: 22px;
-  color: #19332c;
+  color: var(--ink);
 }
 
 .tickets .line,
@@ -27,7 +27,7 @@
 
 .tickets small,
 .tickets p {
-  color: #60716d;
+  color: var(--muted);
   font-size: 13px;
   margin: 0;
 }
@@ -39,9 +39,9 @@
 }
 
 .panel {
-  border: 1px solid #dfe7e4;
+  border: 1px solid var(--border);
   border-radius: 15px;
-  background: white;
+  background: var(--surface);
   padding: 24px;
   box-shadow: 0 2px 4px #123c3105;
   min-width: 0;
@@ -70,11 +70,11 @@
 }
 
 .metric svg {
-  color: #168061;
+  color: var(--progress-color);
 }
 
 .metric:nth-of-type(2) svg:first-child {
-  color: #bc7410;
+  color: light-dark(#bc7410, #ffc364);
 }
 
 .metric strong {
@@ -84,17 +84,17 @@
 
 .metric[aria-pressed=true],
 .tickets .secondary {
-  background: #e3f5ed;
-  color: #07563e;
+  background: var(--selected);
+  color: var(--accent);
 }
 
 .fiscal-year {
   margin-left: auto;
   padding: 8px 10px;
-  border: 1px solid #cedbd5;
+  border: 1px solid var(--outline);
   border-radius: 8px;
-  background: white;
-  color: #07563e;
+  background: var(--surface);
+  color: var(--accent);
   font: inherit;
   font-size: 13px;
   font-weight: 560;
@@ -129,7 +129,7 @@
   width: clamp(118px, 12vw, 164px);
   aspect-ratio: 1;
   border-radius: 50%;
-  background: conic-gradient(#108360 var(--progress), #e4eee9 0);
+  background: conic-gradient(var(--progress-color) var(--progress), var(--track) 0);
   display: grid;
   place-items: center;
 }
@@ -140,7 +140,7 @@
   width: 80%;
   height: 80%;
   border-radius: 50%;
-  background: white;
+  background: var(--surface);
   font-size: clamp(24px, 2.4vw, 34px);
   letter-spacing: -1px;
 }
@@ -152,7 +152,7 @@
 .completion span,
 .results span {
   font-size: 13px;
-  color: #09674d;
+  color: var(--accent);
   font-weight: 590;
 }
 
@@ -174,10 +174,11 @@
 :is(.search-panel, .new-ticket) select,
 .tickets :is(input, textarea) {
   font: inherit;
+  background: var(--input);
   font-weight: 420;
   font-size: 14px;
   min-width: 0;
-  border: 1px solid #cedbd5;
+  border: 1px solid var(--outline);
   border-radius: 8px;
   height: 44px;
   padding: 0 12px;
@@ -186,7 +187,7 @@
 
 :is(.search-panel, .new-ticket) select {
   width: 100%;
-  background: white;
+  background: var(--surface);
   cursor: pointer;
 }
 
@@ -209,13 +210,13 @@
 }
 
 .tickets .secondary:hover {
-  background: #ccebdc;
+  background: var(--hover);
 }
 
 .results summary {
   cursor: pointer;
   font-size: 13px;
-  color: #09664b;
+  color: var(--accent);
 }
 
 .results {
@@ -223,7 +224,7 @@
 }
 
 .results article {
-  border-top: 1px solid #e1e9e6;
+  border-top: 1px solid var(--border);
   display: grid;
   grid-template-columns: 2fr 1fr auto;
   align-items: center;
@@ -304,7 +305,7 @@
   display: flex;
   gap: 4px;
   padding: 4px;
-  background: #eef3f1;
+  background: var(--inset);
   border-radius: 10px;
 }
 
@@ -317,13 +318,13 @@
 }
 
 .tickets .phone-toggle {
-  color: #07563e;
+  color: var(--accent);
   padding: 0 10px;
   font-size: 13px;
 }
 
 .phone-toggle[aria-expanded="true"] {
-  background: #e3f5ed;
+  background: var(--selected);
 }
 
 @media (min-width: 1201px) {
@@ -341,13 +342,13 @@
   flex: 1;
   min-width: 0;
   padding: 0 6px;
-  color: #496159;
+  color: var(--muted);
   gap: 6px;
 }
 
 .customer-type button[aria-pressed="true"] {
-  color: #07563e;
-  background: white;
+  color: var(--accent);
+  background: var(--surface);
   box-shadow: 0 1px 4px #14392c22;
 }
 
@@ -375,7 +376,7 @@
   .mobile-period {
     display: block;
     width: 100%;
-    color: #07563e;
+    color: var(--accent);
   }
 
   .mobile-period summary {
@@ -384,7 +385,7 @@
     gap: 9px;
     padding: 0 12px;
     min-height: 44px;
-    border: 1px solid #cedbd5;
+    border: 1px solid var(--outline);
     border-radius: 8px;
     font-size: 14px;
     font-weight: 560;
@@ -415,7 +416,7 @@
     padding: 0 5px;
     gap: 4px;
     font-size: 13px;
-    background: #f3f7f5;
+    background: var(--inset);
   }
 
   .mobile-period button[aria-pressed="true"] {

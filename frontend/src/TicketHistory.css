@@ -8,7 +8,7 @@
   border: 0;
   border-radius: 18px;
   padding: 0;
-  color: #172f29;
+  color: var(--ink);
   overflow-wrap: anywhere;
   box-shadow: 0 24px 80px #021e1840;
 }
@@ -74,7 +74,7 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 14px 24px 24px;
-  background: #f5f8f7;
+  background: var(--inset);
   font-size: 14px;
 }
 
@@ -112,12 +112,12 @@
 .history-toolbar button {
   padding: 0 6px;
   font-size: 13px;
-  color: #39594e;
+  color: var(--muted);
 }
 
 .history-list details {
-  border: 1px solid #d9e4df;
-  background: white;
+  border: 1px solid var(--border);
+  background: var(--surface);
   border-radius: 12px;
   box-shadow: 0 2px 4px #16372b05;
 }
@@ -142,13 +142,13 @@
 }
 
 .history-list summary:hover {
-  background: #f4faf7;
+  background: var(--inset);
 }
 
 .history-chevron,
 .job-heading svg {
   flex: none;
-  color: #337661;
+  color: var(--accent);
 }
 
 .history-list details[open] .history-chevron {
@@ -162,7 +162,7 @@
 
 .job-heading time {
   margin-top: 6px;
-  color: #576d66;
+  color: var(--muted);
   font-size: 12px;
 }
 
@@ -200,7 +200,7 @@
 
 .history-info {
   padding: 18px 20px;
-  border-top: 1px solid #e1e9e6;
+  border-top: 1px solid var(--border);
 }
 
 .history-info h3 {
@@ -210,7 +210,7 @@
 }
 
 .history-info p {
-  color: #475e56;
+  color: var(--muted);
   font-size: 14px;
   line-height: 1.5;
   white-space: pre-wrap;
@@ -225,11 +225,11 @@
 
 .history-info dl + dl {
   padding-top: 16px;
-  border-top: 1px solid #e7eeeb;
+  border-top: 1px solid var(--border);
 }
 
 .history-info dt {
-  color: #5b7169;
+  color: var(--muted);
   font-size: 12px;
 }
 
@@ -240,7 +240,7 @@
 
 .status-options {
   flex-wrap: wrap;
-  border-top: 1px solid #e1e9e6;
+  border-top: 1px solid var(--border);
   margin-top: 18px;
   padding-top: 16px;
 }
@@ -254,7 +254,7 @@
   padding: 0 14px;
   font-size: 13px;
   gap: 7px;
-  border: 1px solid #cedbd5;
+  border: 1px solid var(--outline);
 }
 
 .status-options button:first-of-type[aria-pressed="true"] {
@@ -379,7 +379,7 @@
 .saved-feedback {
   margin-top: 14px;
   padding: 12px;
-  background: #f2f8f5;
+  background: var(--inset);
   border-radius: 8px;
 }
 

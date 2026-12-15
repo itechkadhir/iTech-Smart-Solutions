@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Menu, PanelLeft, X } from 'lucide-react'
 import Sidebar from './Sidebar.jsx'
-
+import ThemePicker from './ThemePicker.jsx'
 import ServiceTickets from './ServiceTickets.jsx'
 
 function currentPage() {
@@ -74,6 +74,7 @@ export default function App() {
             <Menu size={23} />
           </button>
           <span>iTech Smart Solutions India ( P ) Ltd.</span>
+          <ThemePicker />
         </header>
 
         <main>

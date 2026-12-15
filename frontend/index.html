@@ -4,6 +4,16 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="/mark.svg" />
+    <script>
+      try {
+        const theme = localStorage.getItem('itech-theme')
+        if (theme === 'dark' || theme === 'system') {
+          document.documentElement.dataset.theme = theme
+        }
+      } catch {
+        // The default theme also works when browser storage is disabled.
+      }
+    </script>
     <title>iTech Smart Solutions India ( P ) Ltd.</title>
   </head>
   <body>
