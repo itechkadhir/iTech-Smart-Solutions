@@ -1,0 +1,43 @@
+﻿.ticket-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.ticket-actions button {
+  padding: 0 8px;
+  min-height: 40px;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--accent);
+}
+
+.ticket-actions .delete-action {
+  color: light-dark(#ac2230, #ff9eaa);
+}
+
+.delete-action:hover {
+  background: light-dark(#ffedef, #50232b);
+}
+
+.delete-ticket {
+  width: min(410px, 92vw);
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  color: var(--ink);
+  background: var(--surface);
+  padding: 22px;
+  overflow-wrap: anywhere;
+}
+
+.delete-ticket p {
+  margin: 14px 0 20px;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.delete-ticket .actions {
+  justify-content: flex-end;
+}
+

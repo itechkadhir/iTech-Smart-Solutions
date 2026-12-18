@@ -6,44 +6,18 @@ import {
   CheckCircle2,
   ChevronDown,
   Clock3,
+  FileText,
   Ticket,
   X,
 } from 'lucide-react'
+import { contactFields, serviceFields, TicketFields } from './TicketFields.jsx'
 import { customerKey } from './tickets.js'
 import './TicketHistory.css'
 
-const serviceFields = [
-  ['department', 'Department'],
-  ['product', 'Product'],
-  ['brand', 'Brand'],
-  ['model', 'Model number'],
-]
+export function PriorityBadge({ ticket }) {
+  if (ticket.status === 'Completed') return null
 
-const contactFields = [
-  ['contact', 'Contact person'],
-  ['mobile', 'Mobile number'],
-  ['email', 'Email'],
-  ['address', 'Address'],
-]
-
-function TicketFields({ ticket, fields }) {
-  const available = fields.filter(([key]) => ticket[key])
-  if (!available.length) return null
-
-  return (
-    <dl>
-      {available.map(([field, label]) => (
-        <div key={field}>
-          <dt>{label}</dt>
-          <dd>{ticket[field]}</dd>
-        </div>
-      ))}
-    </dl>
-  )
-}
-
-
-export function PriorityBadge({ priority }) {
+  const { priority } = ticket
   return (
     <span className="priority-badge" data-priority={priority}>
       {priority ? priority + ' priority' : 'Priority not set'}
@@ -60,18 +34,11 @@ function TicketStatus({ ticket, onUpdate }) {
     completeButton.current.focus()
   }
 
-  function saveFeedback(event) {
+  async function saveCompletion(event) {
     event.preventDefault()
-    const form = event.currentTarget
-    const feedback = form.elements.feedback.value.trim()
-    if (!feedback) {
-      form.elements.feedback.setCustomValidity('Enter customer feedback before saving.')
-      form.reportValidity()
-      return
-    }
+    const feedback = event.currentTarget.elements.feedback.value.trim()
 
-    onUpdate(ticket.id, { status: 'Completed', feedback })
-    finishEditing()
+    if (await onUpdate(ticket.id, { status: 'Completed', feedback })) finishEditing()
   }
 
   return (
@@ -81,9 +48,8 @@ function TicketStatus({ ticket, onUpdate }) {
         <button
           type="button"
           aria-pressed={ticket.status === 'Pending'}
-          onClick={() => {
-            setEditing(false)
-            onUpdate(ticket.id, { status: 'Pending' })
+          onClick={async () => {
+            if (await onUpdate(ticket.id, { status: 'Pending' })) setEditing(false)
           }}
         >
           <Clock3 size={16} /> Pending
@@ -100,20 +66,18 @@ function TicketStatus({ ticket, onUpdate }) {
         </button>
       </div>
       {editing ? (
-        <form className="feedback-form" onSubmit={saveFeedback}>
+        <form className="feedback-form" onSubmit={saveCompletion}>
           <label>
-            Customer feedback *
+            Customer feedback (optional)
             <textarea
               name="feedback"
               rows="3"
-              required
               autoFocus
               defaultValue={ticket.feedback ?? ''}
-              onInput={event => event.target.setCustomValidity('')}
             />
           </label>
           <div className="actions">
-            <button className="primary" type="submit">Save feedback</button>
+            <button className="primary" type="submit">Save as completed</button>
             <button type="button" onClick={finishEditing}>Cancel</button>
           </div>
         </form>
@@ -127,7 +91,7 @@ function TicketStatus({ ticket, onUpdate }) {
   )
 }
 
-function HistoryEntry({ ticket, expanded, onUpdate }) {
+function HistoryEntry({ ticket, expanded, onUpdate, onReport }) {
   const date = ticket.date.toLocaleString('en-IN', {
     day: 'numeric', month: 'short', year: 'numeric',
     hour: 'numeric', minute: '2-digit',
@@ -143,7 +107,7 @@ function HistoryEntry({ ticket, expanded, onUpdate }) {
           </time>
         </div>
         <div className="job-badges">
-          <PriorityBadge priority={ticket.priority} />
+          <PriorityBadge ticket={ticket} />
           <span className="history-status" data-status={ticket.status} aria-live="polite">
             {ticket.status}
           </span>
@@ -151,8 +115,19 @@ function HistoryEntry({ ticket, expanded, onUpdate }) {
         <ChevronDown className="history-chevron" size={18} />
       </summary>
       <div className="history-info">
-        <h3>{ticket.requestType}</h3>
-        <p>{ticket.issue}</p>
+        <div className="line">
+          <h3>{ticket.requestType}</h3>
+          <button
+            type="button"
+            className="secondary report-button"
+            aria-haspopup="dialog"
+            onClick={() => onReport(ticket)}
+          >
+            <FileText size={16} aria-hidden="true" />
+            Service Report
+          </button>
+        </div>
+        {ticket.issue && <p>{ticket.issue}</p>}
         <TicketFields ticket={ticket} fields={serviceFields} />
         <TicketFields ticket={ticket} fields={contactFields} />
         <TicketStatus ticket={ticket} onUpdate={onUpdate} />
@@ -161,14 +136,21 @@ function HistoryEntry({ ticket, expanded, onUpdate }) {
   )
 }
 
-export default function TicketHistory({ customer, tickets, onClose, onStatusChange }) {
+export default function TicketHistory({
+  customer,
+  tickets,
+  onClose,
+  onStatusChange,
+  onReport,
+}) {
   const dialog = useRef(null)
   const [newestFirst, setNewestFirst] = useState(true)
   const key = customerKey(customer)
   const history = tickets
-    .filter(ticket => ticket.type === customer.type && customerKey(ticket) === key)
+    .filter(ticket => customerKey(ticket) === key)
     .sort((a, b) => newestFirst ? b.date - a.date : a.date - b.date)
-  const initials = customer.name.trim().split(/\s+/).slice(0, 2)
+  const displayName = customer.name.trim() || 'Unnamed customer'
+  const initials = displayName.split(/\s+/).slice(0, 2)
     .map(word => word[0]).join('').toUpperCase()
   const SortIcon = newestFirst ? ArrowDownWideNarrow : ArrowUpNarrowWide
 
@@ -186,8 +168,8 @@ export default function TicketHistory({ customer, tickets, onClose, onStatusChan
       <div className="history-header">
         <span className="customer-initials" aria-hidden="true">{initials}</span>
         <div>
-          <h2 id="history-customer">{customer.name}</h2>
-          <p>{customer.type}{customer.customer && ` · ${customer.customer}`}</p>
+          <h2 id="history-customer">{displayName}</h2>
+          {customer.customer && <p>Customer ID · {customer.customer}</p>}
         </div>
         <button aria-label="Close history" onClick={() => dialog.current.close()}>
           <X size={20} />
@@ -209,6 +191,7 @@ export default function TicketHistory({ customer, tickets, onClose, onStatusChan
             ticket={ticket}
             expanded={index === 0}
             onUpdate={onStatusChange}
+            onReport={onReport}
           />
         ))}
       </div>

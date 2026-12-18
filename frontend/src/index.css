@@ -1,5 +1,7 @@
 ﻿@import '@fontsource-variable/inter/index.css';
 
+@import './theme.css';
+
 * {
   box-sizing: border-box;
 }
@@ -7,14 +9,21 @@
 body {
   margin: 0;
   font-family: 'Inter Variable', system-ui, sans-serif;
-  color: #152720;
-  background: #f6f8f9;
+  color: var(--ink);
+  background: var(--page);
 }
 
 .app {
   display: flex;
   min-height: 100dvh;
   --bar-height: 76px;
+}
+
+.desktop-sidebar {
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  overflow-y: auto;
 }
 
 .sidebar {
@@ -96,16 +105,16 @@ header {
   gap: 10px;
   min-height: var(--bar-height);
   padding: 8px 24px;
-  background: white;
-  border-bottom: 1px solid #e0e7e4;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
   font-size: 18px;
   font-weight: 630;
   letter-spacing: -0.4px;
 }
 
-header span {
+header > span {
   padding-left: 20px;
-  border-left: 1px solid #dce4e0;
+  border-left: 1px solid var(--border);
   line-height: 1.4;
 }
 
@@ -163,7 +172,7 @@ dialog::backdrop {
   display: none;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 1024px) {
   .desktop-sidebar,
   .desktop-toggle {
     display: none;
@@ -179,7 +188,7 @@ dialog::backdrop {
     font-size: 15px;
   }
 
-  header span {
+  header > span {
     padding-left: 12px;
   }
 

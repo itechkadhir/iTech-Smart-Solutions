@@ -1,25 +1,34 @@
+import ChoicePicker from './ChoicePicker'
 import { useEffect, useRef, useState } from 'react'
-import { Check, ClipboardList, ContactRound, TicketPlus, X } from 'lucide-react'
-import CustomerType from './CustomerType.jsx'
+import { Check, ClipboardList, ContactRound, Pencil, TicketPlus, X } from 'lucide-react'
+import CustomerPicker from './CustomerPicker.jsx'
 import './NewTicket.css'
+import TicketDateTime from './TicketDateTime.jsx'
 
 const requestTypes = [
-  'Service request / Calls',
+  'Service request',
   'Product sales',
   'New project / Installation',
   'AMC',
 ]
 
-function localTimestamp() {
-  const now = new Date()
+function localTimestamp(now = new Date()) {
   const local = new Date(now.getTime() - now.getTimezoneOffset() * 60000)
   return local.toISOString().slice(0, 16).split('T')
 }
 
-export default function NewTicket({ tickets, onCreate, initialType, sourceTicket, onClose }) {
+export default function NewTicket({
+  tickets,
+  onSave,
+  initialCustomer,
+  editing,
+  onClose,
+}) {
   const dialog = useRef(null)
-  const [type, setType] = useState(initialType)
-  const [[date, time]] = useState(localTimestamp)
+  const [priority, setPriority] = useState(editing?.priority ?? 'Normal')
+  const [[initialDay, initialTime]] = useState(() => localTimestamp(editing?.date))
+  const customer = editing ?? initialCustomer
+  const Icon = editing ? Pencil : TicketPlus
 
   useEffect(() => {
     dialog.current.showModal()
@@ -30,6 +39,12 @@ export default function NewTicket({ tickets, onCreate, initialType, sourceTicket
     onClose()
   }
 
+  function fillCustomer(record, fields) {
+    for (const key of ['customer', 'name', 'contact', 'mobile', 'email', 'address']) {
+      fields.namedItem(key).value = record[key]
+    }
+  }
+
   function submit(event) {
     event.preventDefault()
     const form = event.currentTarget
@@ -37,37 +52,27 @@ export default function NewTicket({ tickets, onCreate, initialType, sourceTicket
     const { day, time, ...fields } = data
     const jobNumber = fields.id.trim()
 
-    if (tickets.some(ticket => ticket.id === jobNumber)) {
+    if (jobNumber && tickets.some(ticket => ticket.id !== editing?.id && ticket.id === jobNumber)) {
       form.elements.namedItem('id').setCustomValidity('This job number is already in use.')
       form.reportValidity()
       return
     }
 
-    if (!fields.issue.trim()) {
-      form.elements.issue.setCustomValidity('Describe the request.')
-      form.reportValidity()
-      return
-    }
-
-    dialog.current.close()
-    onCreate({
+    onSave({
       ...fields,
       id: jobNumber,
       department: fields.department.trim(),
       name: fields.name.trim(),
-      type,
-      date: new Date(day + 'T' + time),
+      issue: fields.issue.trim(),
+      date: new Date((day || initialDay) + 'T' + (time || initialTime)),
     })
   }
 
   return (
     <dialog className="new-ticket" ref={dialog} aria-labelledby="new-title" onCancel={close}>
       <div className="ticket-heading">
-        <span className="ticket-symbol"><TicketPlus size={22} /></span>
-        <div>
-          <h2 id="new-title">New Ticket</h2>
-          <p>{sourceTicket ? `Follow-up for ${sourceTicket.name}` : 'Fields marked * are required'}</p>
-        </div>
+        <span className="ticket-symbol"><Icon size={22} /></span>
+        <h2 id="new-title">{editing ? 'Edit Ticket' : 'New Ticket'}</h2>
         <button type="button" aria-label="Close" onClick={close}>
           <X size={20} />
         </button>
@@ -75,43 +80,41 @@ export default function NewTicket({ tickets, onCreate, initialType, sourceTicket
       <form onSubmit={submit}>
         <div className="ticket-fields">
           <section className="ticket-section">
-            <div className="line full">
-              <h3><ContactRound size={18} /> Customer details</h3>
-              <CustomerType value={type} onChange={setType} />
-            </div>
+            <h3 className="full"><ContactRound size={18} /> Customer details</h3>
+            {!editing && <CustomerPicker onSelect={fillCustomer} />}
             <label>
-              <span>Job number</span>
+              Job number
               <input
                 name="id"
-                required
-                pattern=".*\S.*"
+                defaultValue={editing?.id}
+                placeholder={editing?.id || 'Generated automatically'}
                 autoComplete="off"
                 onInput={event => event.target.setCustomValidity('')}
               />
             </label>
             <label>
               Customer ID
-              <input name="customer" defaultValue={sourceTicket?.customer ?? ''} />
+              <input name="customer" defaultValue={customer?.customer ?? ''} />
             </label>
             <label>
-              <span>{type === 'Company' ? 'Company name' : 'Customer name'}</span>
-              <input name="name" defaultValue={sourceTicket?.name ?? ''} required pattern=".*\S.*" />
+              Company name
+              <input name="name" defaultValue={customer?.name ?? ''} />
             </label>
             <label>
               Contact person
-              <input name="contact" defaultValue={sourceTicket?.contact ?? ''} />
+              <input name="contact" defaultValue={customer?.contact ?? ''} />
             </label>
             <label>
               Mobile number
-              <input name="mobile" defaultValue={sourceTicket?.mobile ?? ''} type="tel" autoComplete="tel" />
+              <input name="mobile" defaultValue={customer?.mobile ?? ''} type="tel" autoComplete="tel" />
             </label>
             <label>
               Email ID
-              <input name="email" defaultValue={sourceTicket?.email ?? ''} type="email" autoComplete="email" />
+              <input name="email" defaultValue={customer?.email ?? ''} type="email" autoComplete="email" />
             </label>
             <label className="full">
               Address
-              <textarea name="address" defaultValue={sourceTicket?.address ?? ''} rows="2" autoComplete="street-address" />
+              <textarea name="address" defaultValue={customer?.address ?? ''} rows="2" autoComplete="street-address" />
             </label>
           </section>
 
@@ -119,17 +122,15 @@ export default function NewTicket({ tickets, onCreate, initialType, sourceTicket
             <h3 className="full"><ClipboardList size={18} /> Request details</h3>
             <label>
               Department
-              <input name="department" />
+              <input name="department" defaultValue={editing?.department} />
             </label>
-            <label>
-              Priority
-              <select name="priority" defaultValue="Medium">
-                <option>Low</option>
-                <option>Medium</option>
-                <option>High</option>
-                <option>Urgent</option>
-              </select>
-            </label>
+            <ChoicePicker
+              label="Priority"
+              name="priority"
+              value={priority}
+              onChange={setPriority}
+              options={['Normal', 'High'].map(value => ({ value, label: value }))}
+            />
             <fieldset className="full">
               <legend>Request type</legend>
               <div className="request-types">
@@ -139,7 +140,7 @@ export default function NewTicket({ tickets, onCreate, initialType, sourceTicket
                       type="radio"
                       name="requestType"
                       value={option}
-                      defaultChecked={option === requestTypes[0]}
+                      defaultChecked={option === (editing?.requestType ?? requestTypes[0])}
                     />
                     {option}
                   </label>
@@ -149,41 +150,32 @@ export default function NewTicket({ tickets, onCreate, initialType, sourceTicket
             <div className="product-fields full">
               <label>
                 Product
-                <input name="product" />
+                <input name="product" defaultValue={editing?.product} />
               </label>
               <label>
                 Brand
-                <input name="brand" />
+                <input name="brand" defaultValue={editing?.brand} />
               </label>
               <label>
                 Model number
-                <input name="model" />
+                <input name="model" defaultValue={editing?.model} />
               </label>
             </div>
             <label className="full">
-              <span>Problem or service needed</span>
+              Problem or service needed
               <textarea
                 name="issue"
+                defaultValue={editing?.issue}
                 rows="3"
-                required
-                onInput={event => event.target.setCustomValidity('')}
               />
             </label>
-            <label>
-              <span>Date</span>
-              <input name="day" type="date" defaultValue={date} required />
-            </label>
-            <label>
-              <span>Time</span>
-              <input name="time" type="time" defaultValue={time} required />
-            </label>
+            <TicketDateTime date={initialDay} time={initialTime} />
           </section>
         </div>
         <div className="ticket-footer">
-          <small>Refreshing clears new tickets.</small>
           <button type="button" onClick={close}>Cancel</button>
           <button className="primary" type="submit">
-            <Check size={17} /> Create ticket
+            <Check size={17} /> {editing ? 'Save changes' : 'Create ticket'}
           </button>
         </div>
       </form>
