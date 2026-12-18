@@ -8,9 +8,87 @@ import TicketDateTime from './TicketDateTime.jsx'
 const requestTypes = [
   'Service request',
   'Product sales',
-  'New project / Installation',
+  'Project',
   'AMC',
 ]
+
+const serviceCategories = ['Software', 'Hardware', 'None']
+
+function RequestOptions({ label, name, options, value, onChange }) {
+  return (
+    <fieldset className="full">
+      <legend>{label}</legend>
+      <div className="request-types">
+        {options.map(option => (
+          <label key={option}>
+            <input
+              type="radio"
+              name={name}
+              value={option}
+              checked={value === option}
+              onChange={() => onChange(option)}
+            />
+            {option}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  )
+}
+
+function RequestFields({ editing }) {
+  const [requestType, setRequestType] = useState(editing?.requestType ?? '')
+  const [category, setCategory] = useState(editing?.serviceCategory ?? '')
+  const isService = requestType === 'Service request'
+  const showDetails = requestType && (
+    !isService || category || editing?.requestType === 'Service request'
+  )
+
+  return (
+    <>
+      <RequestOptions
+        label="Request type"
+        name="requestType"
+        options={requestTypes}
+        value={requestType}
+        onChange={setRequestType}
+      />
+      {isService && (
+        <RequestOptions
+          label="Type"
+          name="serviceCategory"
+          options={serviceCategories}
+          value={category}
+          onChange={setCategory}
+        />
+      )}
+      <div className="request-details full" hidden={!showDetails}>
+        <div className="product-fields">
+          <label>
+            Product
+            <input name="product" defaultValue={editing?.product} />
+          </label>
+          <label>
+            Brand
+            <input name="brand" defaultValue={editing?.brand} />
+          </label>
+          <label>
+            Model number
+            <input name="model" defaultValue={editing?.model} />
+          </label>
+        </div>
+        <label>
+          Problem or service needed
+          <textarea
+            name="issue"
+            defaultValue={editing?.issue}
+            rows="3"
+          />
+        </label>
+      </div>
+    </>
+  )
+}
 
 function localTimestamp(now = new Date()) {
   const local = new Date(now.getTime() - now.getTimezoneOffset() * 60000)
@@ -131,44 +209,7 @@ export default function NewTicket({
               onChange={setPriority}
               options={['Normal', 'High'].map(value => ({ value, label: value }))}
             />
-            <fieldset className="full">
-              <legend>Request type</legend>
-              <div className="request-types">
-                {requestTypes.map(option => (
-                  <label key={option}>
-                    <input
-                      type="radio"
-                      name="requestType"
-                      value={option}
-                      defaultChecked={option === (editing?.requestType ?? requestTypes[0])}
-                    />
-                    {option}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-            <div className="product-fields full">
-              <label>
-                Product
-                <input name="product" defaultValue={editing?.product} />
-              </label>
-              <label>
-                Brand
-                <input name="brand" defaultValue={editing?.brand} />
-              </label>
-              <label>
-                Model number
-                <input name="model" defaultValue={editing?.model} />
-              </label>
-            </div>
-            <label className="full">
-              Problem or service needed
-              <textarea
-                name="issue"
-                defaultValue={editing?.issue}
-                rows="3"
-              />
-            </label>
+            <RequestFields editing={editing} />
             <TicketDateTime date={initialDay} time={initialTime} />
           </section>
         </div>

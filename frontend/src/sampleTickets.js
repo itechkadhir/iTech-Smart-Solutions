@@ -22,7 +22,7 @@ export function sampleTickets() {
     {
       name: 'Nila Design Studio', contact: 'Uma Ravi',
       date: new Date(year, month, now.getDate() - 3, 14), status: 'Pending', priority: 'High',
-      department: 'Installation', requestType: 'New project / Installation',
+      department: 'Installation', requestType: 'Project',
       product: 'Plotter', issue: 'Schedule installation after the site inspection.',
     },
     {
@@ -49,7 +49,7 @@ export function sampleTickets() {
     {
       name: 'Coral Lane Books', contact: 'Arul Mani',
       date: new Date(year, quarter - 1, 21, 14), status: 'Completed', priority: 'High',
-      department: 'Installation', requestType: 'New project / Installation',
+      department: 'Installation', requestType: 'Project',
       product: 'Label printer', issue: 'Configured barcode printing at the checkout counter.',
     },
     {

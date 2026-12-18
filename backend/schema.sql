@@ -21,6 +21,10 @@ CREATE TABLE IF NOT EXISTS tickets (
   createdAt TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP(6)
 );
 
+ALTER TABLE tickets
+  ADD COLUMN IF NOT EXISTS serviceCategory ENUM('Software','Hardware','None') NULL
+  AFTER requestType;
+
 CREATE TABLE IF NOT EXISTS service_reports (
   ticketId VARCHAR(100) PRIMARY KEY,
   details JSON NOT NULL,

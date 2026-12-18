@@ -107,8 +107,21 @@ function directoryCustomer(data, index) {
   }
 }
 
+function currentRequestType(value) {
+  if (value === 'New project / Installation') return 'Project'
+  if (value === 'Service request / Calls') return 'Service request'
+  return value
+}
+
 function ticket(data, previousId) {
   const id = jobNumber(data, previousId)
+  const requestType = choice(currentRequestType(read(data, 'requestType')) || 'Service request', [
+    'Service request',
+    'Product sales',
+    'Project',
+    'AMC',
+  ])
+  const category = read(data, 'serviceCategory')
   const date = read(data, 'date', 30)
     || new Date().toISOString().slice(0, 16) + ':00.000Z'
   check(/^\d{4}-\d\d-\d\dT\d\d:\d\d:00\.000Z$/.test(date), 'Invalid ticket time.')
@@ -117,12 +130,10 @@ function ticket(data, previousId) {
     date: timestamp(date.slice(0, 16)),
     department: read(data, 'department'),
     priority: choice(read(data, 'priority') || 'Normal', ['Normal', 'High']),
-    requestType: choice(read(data, 'requestType') || 'Service request', [
-      'Service request',
-      'Product sales',
-      'New project / Installation',
-      'AMC',
-    ]),
+    requestType,
+    serviceCategory: requestType === 'Service request' && category
+      ? choice(category, ['Software', 'Hardware', 'None'])
+      : null,
     product: read(data, 'product'),
     brand: read(data, 'brand'),
     model: read(data, 'model'),
@@ -132,13 +143,9 @@ function ticket(data, previousId) {
 }
 
 function formatTicket(row) {
-  // Display the current label for tickets saved with the previous wording.
-  const requestType = row.requestType === 'Service request / Calls'
-    ? 'Service request'
-    : row.requestType
   return {
     ...row,
-    requestType,
+    requestType: currentRequestType(row.requestType),
     date: row.date.slice(0, 16).replace(' ', 'T') + ':00.000Z',
   }
 }
