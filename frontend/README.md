@@ -27,6 +27,10 @@ All customers and tickets use Company. Excel imports ignore legacy customer type
 
 On **New Ticket**, open **Search** and enter all or part of a mobile number. Matching saved customers appear above ticket history, including customers without tickets. Choose **New Ticket** beside a match to start with their saved details. Status, department and request type filter ticket history only.
 
+## Ticket request details
+
+In **New Ticket**, select **Service request** and choose **Software**, **Hardware**, or **None** under **Type** to reveal the product, brand, model number and problem fields. **Product sales**, **Project** and **AMC** show those fields directly. The selection is optional. A saved service type appears in **View Tickets**. Changing the request to a different category clears the service type when you save.
+
 ## Service Report
 
 In **Ticket history**, select **View Tickets**, expand the job and choose **Service Report**. The customer details and reported problem come from that ticket. The date, serial number and product start with the ticket values. New reports default to **On-Call Service**. Older reports keep their saved service type until you change it.

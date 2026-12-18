@@ -1,5 +1,6 @@
 export const serviceFields = [
   ['department', 'Department'],
+  ['serviceCategory', 'Type'],
   ['product', 'Product'],
   ['brand', 'Brand'],
   ['model', 'Model number'],

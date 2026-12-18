@@ -204,6 +204,12 @@ body:has(.new-ticket[open]) {
   color: var(--accent);
 }
 
+.request-details:not([hidden]) {
+  display: grid;
+  gap: 12px;
+}
+
+.request-types:has(input[name="serviceCategory"]),
 .product-fields {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
@@ -253,6 +259,7 @@ body:has(.new-ticket[open]) {
 
   .ticket-section,
   .product-fields,
+  .request-types:has(input[name="serviceCategory"]),
   .request-types {
     grid-template-columns: minmax(0, 1fr);
   }
