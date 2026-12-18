@@ -19,6 +19,15 @@ app.use((req, res, next) => {
   }
   next()
 })
+app.get('/api/health', async (req, res) => {
+  try {
+    await db.query('SELECT 1')
+    res.json({ status: 'ok' })
+  } catch {
+    res.status(503).json({ status: 'unavailable' })
+  }
+})
+
 app.post('/api/customers/import', express.json({ limit: '5mb' }), importCustomers)
 app.use(express.json({ limit: '128kb' }))
 
