@@ -8,6 +8,7 @@ import { loadServiceReport, saveServiceReport } from './useRecords.js'
 import './ServiceReport.css'
 
 const defaultEngineer = 'R. Kadhirvelan'
+const defaultServiceType = 'On-Call Service'
 const customerFields = [
   ['name', 'Company name'],
   ...contactFields,
@@ -19,7 +20,7 @@ function initialReport(ticket) {
     date: ticket.date.toLocaleDateString('sv-SE'),
     serial: ticket.id,
     product: [ticket.product, ticket.brand, ticket.model].filter(Boolean).join(' '),
-    serviceType: ticket.requestType ?? '',
+    serviceType: defaultServiceType,
     action: '',
     recommendation: '',
     charges: '',
@@ -224,7 +225,14 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
           </label>
           <label>
             Type of service call
-            <input {...field('serviceType')} />
+            <select {...field('serviceType')}>
+              {report.serviceType !== defaultServiceType && (
+                <option hidden value={report.serviceType}>
+                  {report.serviceType || 'Not specified'}
+                </option>
+              )}
+              <option>{defaultServiceType}</option>
+            </select>
           </label>
           <label className="report-wide">
             Action taken by the service engineer

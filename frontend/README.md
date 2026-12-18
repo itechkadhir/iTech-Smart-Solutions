@@ -29,7 +29,7 @@ On **New Ticket**, open **Search** and enter all or part of a mobile number. Mat
 
 ## Service Report
 
-In **Ticket history**, select **View Tickets**, expand the job and choose **Service Report**. The customer details and reported problem come from that ticket. The date, serial number, product and service type start with the ticket values and can be changed for the report.
+In **Ticket history**, select **View Tickets**, expand the job and choose **Service Report**. The customer details and reported problem come from that ticket. The date, serial number and product start with the ticket values. New reports default to **On-Call Service**. Older reports keep their saved service type until you change it.
 
 Enter the work done, recommendations and charges. **Add 18% GST** updates the total and the amount in words. The service engineer defaults to R. Kadhirvelan. Choose **Other** to enter a different name. The printed report reserves blank space for a handwritten signature and seal.
 
