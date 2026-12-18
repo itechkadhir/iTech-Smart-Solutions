@@ -50,7 +50,7 @@ function MobileDate({ day, onChange }) {
         trigger.current.focus()
       }
     }}>
-      <legend>Date *</legend>
+      <legend>Date</legend>
       <input type="hidden" name="day" value={day} />
       <button
         type="button"
@@ -100,8 +100,9 @@ function MobileDate({ day, onChange }) {
   )
 }
 
-function MobileTime({ time, onChange }) {
+function MobileTime({ time, initialTime, onChange }) {
   const [hours, minutes] = time.split(':')
+  const [initialHour, initialMinute] = initialTime.split(':')
   const [hour, setHour] = useState(() => pad(Number(hours) % 12 || 12))
   const [minute, setMinute] = useState(minutes ?? '')
   const [period, setPeriod] = useState(Number(hours) >= 12 ? 'PM' : 'AM')
@@ -110,9 +111,11 @@ function MobileTime({ time, onChange }) {
     setHour(h)
     setMinute(m)
     setPeriod(meridiem)
-    if (Number(h) >= 1 && Number(h) <= 12 && m && Number(m) < 60) {
-      const hour24 = Number(h) % 12 + (meridiem === 'PM' ? 12 : 0)
-      onChange(pad(hour24) + ':' + pad(m))
+    const hour12 = h ? Number(h) : Number(initialHour) % 12 || 12
+    const minuteValue = m || initialMinute
+    if (hour12 >= 1 && hour12 <= 12 && Number(minuteValue) < 60) {
+      const hour24 = hour12 % 12 + (meridiem === 'PM' ? 12 : 0)
+      onChange(pad(hour24) + ':' + pad(minuteValue))
     } else {
       onChange('')
     }
@@ -120,7 +123,7 @@ function MobileTime({ time, onChange }) {
 
   return (
     <fieldset className="ticket-time">
-      <legend>Time *</legend>
+      <legend>Time</legend>
       <input type="hidden" name="time" value={time} />
       <div className="time-controls">
         <input
@@ -129,7 +132,6 @@ function MobileTime({ time, onChange }) {
           pattern="0?[1-9]|1[0-2]"
           title="Enter an hour from 1 to 12"
           maxLength={2}
-          required
           value={hour}
           onFocus={event => event.target.select()}
           onChange={event => update(event.target.value, minute, period)}
@@ -141,7 +143,6 @@ function MobileTime({ time, onChange }) {
           pattern="[0-5]?[0-9]"
           title="Enter minutes from 00 to 59"
           maxLength={2}
-          required
           value={minute}
           onFocus={event => event.target.select()}
           onBlur={() => minute && setMinute(pad(minute))}
@@ -171,7 +172,7 @@ export default function TicketDateTime({ date, time }) {
     return (
       <>
         <MobileDate day={day || date} onChange={setDay} />
-        <MobileTime time={clock || time} onChange={setClock} />
+        <MobileTime time={clock || time} initialTime={time} onChange={setClock} />
       </>
     )
   }
@@ -179,12 +180,12 @@ export default function TicketDateTime({ date, time }) {
   return (
     <>
       <label>
-        <span>Date</span>
-        <input name="day" type="date" value={day} onChange={event => setDay(event.target.value)} required />
+        Date
+        <input name="day" type="date" value={day} onChange={event => setDay(event.target.value)} />
       </label>
       <label>
-        <span>Time</span>
-        <input name="time" type="time" value={clock} onChange={event => setClock(event.target.value)} required />
+        Time
+        <input name="time" type="time" value={clock} onChange={event => setClock(event.target.value)} />
       </label>
     </>
   )

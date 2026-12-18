@@ -1,0 +1,42 @@
+# Local credentials and environment settings
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Dependencies, builds and test output
+node_modules/
+dist/
+.vite/
+coverage/
+*.log
+
+# Customer imports and generated service reports
+*.xls
+*.xlsx
+*.csv
+Service-Report-*.pdf
+/frontend/output/
+/frontend/tmp/
+/backend/uploads/
+
+# Local databases and backups
+backups/
+*.sql.gz
+*.dump
+*.bak
+*.sqlite*
+*.db
+itech_service*.sql
+*.backup.sql
+*.dump.sql
+
+# Local editor and operating system files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+Desktop.ini

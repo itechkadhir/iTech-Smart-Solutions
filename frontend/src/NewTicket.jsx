@@ -1,12 +1,12 @@
 import ChoicePicker from './ChoicePicker'
 import { useEffect, useRef, useState } from 'react'
 import { Check, ClipboardList, ContactRound, Pencil, TicketPlus, X } from 'lucide-react'
-import CustomerType from './CustomerType.jsx'
+import CustomerPicker from './CustomerPicker.jsx'
 import './NewTicket.css'
 import TicketDateTime from './TicketDateTime.jsx'
 
 const requestTypes = [
-  'Service request / Calls',
+  'Service request',
   'Product sales',
   'New project / Installation',
   'AMC',
@@ -17,12 +17,17 @@ function localTimestamp(now = new Date()) {
   return local.toISOString().slice(0, 16).split('T')
 }
 
-export default function NewTicket({ tickets, onSave, initialType, sourceTicket, editing, onClose }) {
+export default function NewTicket({
+  tickets,
+  onSave,
+  initialCustomer,
+  editing,
+  onClose,
+}) {
   const dialog = useRef(null)
-  const [type, setType] = useState(initialType)
   const [priority, setPriority] = useState(editing?.priority ?? 'Normal')
-  const [[date, time]] = useState(() => localTimestamp(editing?.date))
-  const customer = editing ?? sourceTicket
+  const [[initialDay, initialTime]] = useState(() => localTimestamp(editing?.date))
+  const customer = editing ?? initialCustomer
   const Icon = editing ? Pencil : TicketPlus
 
   useEffect(() => {
@@ -34,6 +39,12 @@ export default function NewTicket({ tickets, onSave, initialType, sourceTicket, 
     onClose()
   }
 
+  function fillCustomer(record, fields) {
+    for (const key of ['customer', 'name', 'contact', 'mobile', 'email', 'address']) {
+      fields.namedItem(key).value = record[key]
+    }
+  }
+
   function submit(event) {
     event.preventDefault()
     const form = event.currentTarget
@@ -41,14 +52,8 @@ export default function NewTicket({ tickets, onSave, initialType, sourceTicket, 
     const { day, time, ...fields } = data
     const jobNumber = fields.id.trim()
 
-    if (tickets.some(ticket => ticket.id !== editing?.id && ticket.id === jobNumber)) {
+    if (jobNumber && tickets.some(ticket => ticket.id !== editing?.id && ticket.id === jobNumber)) {
       form.elements.namedItem('id').setCustomValidity('This job number is already in use.')
-      form.reportValidity()
-      return
-    }
-
-    if (!fields.issue.trim()) {
-      form.elements.issue.setCustomValidity('Describe the request.')
       form.reportValidity()
       return
     }
@@ -58,8 +63,8 @@ export default function NewTicket({ tickets, onSave, initialType, sourceTicket, 
       id: jobNumber,
       department: fields.department.trim(),
       name: fields.name.trim(),
-      type,
-      date: new Date(day + 'T' + time),
+      issue: fields.issue.trim(),
+      date: new Date((day || initialDay) + 'T' + (time || initialTime)),
     })
   }
 
@@ -67,10 +72,7 @@ export default function NewTicket({ tickets, onSave, initialType, sourceTicket, 
     <dialog className="new-ticket" ref={dialog} aria-labelledby="new-title" onCancel={close}>
       <div className="ticket-heading">
         <span className="ticket-symbol"><Icon size={22} /></span>
-        <div>
-          <h2 id="new-title">{editing ? 'Edit Ticket' : 'New Ticket'}</h2>
-          <p>{sourceTicket ? `Follow-up for ${sourceTicket.name}` : 'Fields marked * are required'}</p>
-        </div>
+        <h2 id="new-title">{editing ? 'Edit Ticket' : 'New Ticket'}</h2>
         <button type="button" aria-label="Close" onClick={close}>
           <X size={20} />
         </button>
@@ -78,17 +80,14 @@ export default function NewTicket({ tickets, onSave, initialType, sourceTicket, 
       <form onSubmit={submit}>
         <div className="ticket-fields">
           <section className="ticket-section">
-            <div className="line full">
-              <h3><ContactRound size={18} /> Customer details</h3>
-              <CustomerType value={type} onChange={setType} />
-            </div>
+            <h3 className="full"><ContactRound size={18} /> Customer details</h3>
+            {!editing && <CustomerPicker onSelect={fillCustomer} />}
             <label>
-              <span>Job number</span>
+              Job number
               <input
                 name="id"
                 defaultValue={editing?.id}
-                required
-                pattern=".*\S.*"
+                placeholder={editing?.id || 'Generated automatically'}
                 autoComplete="off"
                 onInput={event => event.target.setCustomValidity('')}
               />
@@ -98,8 +97,8 @@ export default function NewTicket({ tickets, onSave, initialType, sourceTicket, 
               <input name="customer" defaultValue={customer?.customer ?? ''} />
             </label>
             <label>
-              <span>{type === 'Company' ? 'Company name' : 'Customer name'}</span>
-              <input name="name" defaultValue={customer?.name ?? ''} required pattern=".*\S.*" />
+              Company name
+              <input name="name" defaultValue={customer?.name ?? ''} />
             </label>
             <label>
               Contact person
@@ -163,16 +162,14 @@ export default function NewTicket({ tickets, onSave, initialType, sourceTicket, 
               </label>
             </div>
             <label className="full">
-              <span>Problem or service needed</span>
+              Problem or service needed
               <textarea
                 name="issue"
                 defaultValue={editing?.issue}
                 rows="3"
-                required
-                onInput={event => event.target.setCustomValidity('')}
               />
             </label>
-            <TicketDateTime date={date} time={time} />
+            <TicketDateTime date={initialDay} time={initialTime} />
           </section>
         </div>
         <div className="ticket-footer">

@@ -41,12 +41,3 @@
   justify-content: flex-end;
 }
 
-.tickets .confirm-delete {
-  background: #b42335;
-  color: white;
-}
-
-.tickets .confirm-delete:hover {
-  background: #94182c;
-}
-

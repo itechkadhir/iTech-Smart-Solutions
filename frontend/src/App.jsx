@@ -2,12 +2,70 @@ import { useEffect, useRef, useState } from 'react'
 import { Menu, PanelLeft, X } from 'lucide-react'
 import Sidebar from './Sidebar.jsx'
 import ThemePicker from './ThemePicker.jsx'
-import CustomerRegister from './CustomerRegister.jsx'
+import CustomerDirectory from './CustomerDirectory.jsx'
+import { useRecords } from './useRecords.js'
+import Dashboard from './Dashboard.jsx'
 import ServiceTickets from './ServiceTickets.jsx'
 
 function currentPage(hash = window.location.hash) {
   const route = hash.slice(1)
-  return ['dashboard', 'new-ticket', 'customer-register'].includes(route) ? route : 'tickets'
+  const pages = ['dashboard', 'new-ticket', 'customer-register']
+  return pages.includes(route) ? route : 'tickets'
+}
+
+function TicketPages({ page }) {
+  const { records, save, loading, error, retry } = useRecords('/tickets')
+  const dashboard = page === 'dashboard'
+  const [ticketView, setTicketView] = useState({
+    revision: 0,
+    group: '',
+  })
+
+  function openGroup(label) {
+    // Start a fresh search even when the same dashboard count is reopened.
+    setTicketView((previous) => ({
+      revision: previous.revision + 1,
+      group: label,
+    }))
+    window.location.hash = 'tickets'
+  }
+
+  if (loading || error) {
+    return (
+      <div className="tickets">
+        <h1>{dashboard ? 'Dashboard' : 'New Ticket'}</h1>
+        {loading ? (
+          <p role="status">Loading...</p>
+        ) : (
+          <div className="line panel" role="alert">
+            {error}
+            <button className="secondary" onClick={retry}>Retry</button>
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  return (
+    <>
+      <div hidden={!dashboard}>
+        <Dashboard
+          tickets={records}
+          onOpenGroup={openGroup}
+        />
+      </div>
+      <div hidden={dashboard}>
+        <ServiceTickets
+          key={ticketView.revision}
+          initialGroup={ticketView.group}
+          active={page === 'tickets' || page === 'new-ticket'}
+          creating={page === 'new-ticket'}
+          tickets={records}
+          save={save}
+        />
+      </div>
+    </>
+  )
 }
 
 export default function App() {
@@ -93,12 +151,9 @@ export default function App() {
         </header>
 
         <main>
-          {dashboard && <h1>Dashboard</h1>}
-          <div hidden={!register}>
-            <CustomerRegister active={register} />
-          </div>
-          <div hidden={dashboard || register}>
-            <ServiceTickets active={!dashboard && !register} creating={page === 'new-ticket'} />
+          {register && <CustomerDirectory />}
+          <div hidden={register}>
+            <TicketPages page={page} />
           </div>
         </main>
       </div>

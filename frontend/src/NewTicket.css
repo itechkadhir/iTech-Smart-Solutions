@@ -44,13 +44,6 @@ body:has(.new-ticket[open]) {
   font-size: 21px;
 }
 
-.ticket-heading p {
-  margin-top: 3px;
-  color: #bee3d6;
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-
 .ticket-symbol {
   display: grid;
   flex: none;
@@ -132,16 +125,9 @@ body:has(.new-ticket[open]) {
   color: var(--accent);
 }
 
-.ticket-section > .line,
 .ticket-section > h3 {
   padding-bottom: 12px;
   border-bottom: 1px solid var(--border);
-}
-
-.ticket-section .customer-type button {
-  height: 32px;
-  font-size: 13px;
-  padding: 0 10px;
 }
 
 .ticket-section label,
@@ -149,11 +135,6 @@ body:has(.new-ticket[open]) {
   min-width: 0;
   gap: 6px;
   color: var(--ink);
-}
-
-.ticket-section label:has(:required) > span::after {
-  content: ' *';
-  color: light-dark(#b42335, #ff9898);
 }
 
 .ticket-section :is(input:not([type="radio"]), select, textarea) {
@@ -276,19 +257,9 @@ body:has(.new-ticket[open]) {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .ticket-section .customer-type {
-    width: 100%;
-  }
-
-  .ticket-section .customer-type button,
   .request-types label,
   .ticket-section :is(input:not([type="radio"]), select) {
     min-height: 42px;
-  }
-
-  .ticket-section .customer-type button {
-    padding: 0 3px;
-    font-size: 12px;
   }
 
   .ticket-footer {

@@ -32,11 +32,13 @@ export function fiscalYears(tickets) {
 }
 
 export function completionSummary(tickets, start, end) {
-  const from = new Date(start + 'T00:00:00')
-  const until = new Date(end + 'T00:00:00')
-  until.setDate(until.getDate() + 1)
+  const from = start ? new Date(start + 'T00:00:00') : null
+  const until = end ? new Date(end + 'T00:00:00') : null
+  if (until) until.setDate(until.getDate() + 1)
 
-  const current = tickets.filter(({ date }) => date >= from && date < until)
+  const current = tickets.filter(({ date }) =>
+    (!from || date >= from) && (!until || date < until)
+  )
   const completed = current.filter(ticket => ticket.status === 'Completed').length
 
   return {

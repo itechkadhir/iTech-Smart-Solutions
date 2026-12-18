@@ -43,7 +43,8 @@ export function DeleteTicket({ ticket, onCancel, onConfirm }) {
     >
       <h2 id="delete-title">Delete ticket?</h2>
       <p id="delete-description">
-        This removes ticket <strong>{ticket.id}</strong> for <strong>{ticket.name}</strong>
+        This removes ticket <strong>{ticket.id}</strong>
+        {ticket.name.trim() && <> for <strong>{ticket.name}</strong></>}
         {' '}and its feedback permanently.
       </p>
       <div className="actions">

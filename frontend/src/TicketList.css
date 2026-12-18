@@ -1,11 +1,6 @@
 .panel.results {
   container-type: inline-size;
   padding: 0;
-  --avatar-bg: var(--selected);
-  --avatar-text: var(--accent);
-}
-
-.results[data-type="Company"] {
   --avatar-bg: light-dark(#e5eeff, #233d55);
   --avatar-text: light-dark(#295895, #b5d7ff);
 }
@@ -14,9 +9,7 @@
 .history-title h2,
 .row-meta,
 .row-badges,
-.row-details summary,
-.history-actions,
-.row-buttons {
+.history-actions {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -38,15 +31,6 @@
 .history-title h2 svg {
   color: var(--avatar-text);
   flex: none;
-}
-
-.history-title .customer-type {
-  background: var(--track);
-}
-
-.history-title .customer-type button {
-  height: 38px;
-  padding: 0 14px;
 }
 
 .history-title h2 span {
@@ -133,43 +117,8 @@
   white-space: pre-wrap;
 }
 
-.row-details summary {
-  cursor: pointer;
-  width: fit-content;
-  min-height: 38px;
-  color: var(--accent);
-  font-size: 13px;
-  font-weight: 570;
-  list-style: none;
-}
-
-.row-details summary::-webkit-details-marker {
-  display: none;
-}
-
-.row-details[open] summary svg,
 .history-toggle[aria-expanded="true"] svg {
   transform: rotate(180deg);
-}
-
-.row-details dl {
-  margin: 0 0 14px;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
-  padding: 14px;
-  gap: 14px;
-  border-radius: 9px;
-  background: var(--inset);
-}
-
-.row-details dt {
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.row-details dd {
-  margin: 4px 0 0;
-  white-space: pre-wrap;
 }
 
 .history-actions {
@@ -177,7 +126,7 @@
   flex-wrap: wrap;
 }
 
-.history-actions .row-buttons button {
+.history-actions > button.primary {
   font-size: 13px;
   gap: 6px;
   padding: 0 12px;
@@ -202,15 +151,6 @@
 }
 
 @container (max-width: 525px) {
-  .history-title .customer-type {
-    width: 100%;
-  }
-
-  .history-title .customer-type button {
-    height: 44px;
-    padding: 0 3px;
-  }
-
   .row-badges {
     flex-direction: column;
     align-items: flex-end;
@@ -240,13 +180,8 @@
     padding: 16px 14px 8px;
   }
 
-  .row-buttons {
+  .history-actions > button.primary {
     width: 100%;
-    flex-wrap: wrap;
-  }
-
-  .history-actions .row-buttons button {
-    flex: 1 1 114px;
     padding: 0 4px;
     height: 44px;
   }
@@ -254,9 +189,5 @@
   .history-actions .ticket-actions {
     width: 100%;
     justify-content: space-between;
-  }
-
-  .row-details summary {
-    min-height: 44px;
   }
 }

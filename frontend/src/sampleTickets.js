@@ -10,7 +10,7 @@ export function sampleTickets() {
   const records = [
     {
       name: 'Anika Raman', date: now, status: 'New', priority: 'High',
-      department: 'Support', requestType: 'Service request / Calls',
+      department: 'Support', requestType: 'Service request',
       product: 'Laser printer', issue: 'Paper jams when printing double-sided pages.',
     },
     {
@@ -27,12 +27,12 @@ export function sampleTickets() {
     },
     {
       name: 'Vijay Menon', date: new Date(year, month, now.getDate() - 6, 10),
-      status: 'Pending', priority: 'High', department: 'Support', requestType: 'Service request / Calls',
+      status: 'Pending', priority: 'High', department: 'Support', requestType: 'Service request',
       product: 'Scanner', issue: 'Replacement feed roller requested.',
     },
     {
       name: 'Asha Dev', date: new Date(year, month - 1, 24, 12), status: 'Completed', priority: 'Normal',
-      department: 'Support', requestType: 'Service request / Calls',
+      department: 'Support', requestType: 'Service request',
       product: 'Inkjet printer', issue: 'Cleaned print heads and verified colour output.',
     },
     {
@@ -54,7 +54,7 @@ export function sampleTickets() {
     },
     {
       name: 'Rohan Iyer', date: new Date(year, quarter - 2, 11, 11), status: 'Completed', priority: 'Normal',
-      department: 'Support', requestType: 'Service request / Calls',
+      department: 'Support', requestType: 'Service request',
       product: 'Printer', issue: 'Restored wireless printing.',
     },
     {
@@ -65,7 +65,7 @@ export function sampleTickets() {
     },
     {
       name: 'Kavya Nair', date: new Date(previousYearEnd, 2, 31, 17), status: 'Completed', priority: 'Normal',
-      department: 'Support', requestType: 'Service request / Calls',
+      department: 'Support', requestType: 'Service request',
       product: 'Scanner', issue: 'Resolved streaks on scanned documents.',
     },
     {
@@ -80,7 +80,7 @@ export function sampleTickets() {
     ...record,
     id: 'DEMO-' + (101 + index),
     customer: 'TEST-' + (201 + index),
-    type: record.contact ? 'Company' : 'Individual',
+    type: 'Company',
     email: 'customer' + (201 + index) + '@example.com',
   })).sort((a, b) => b.date - a.date)
 }

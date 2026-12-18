@@ -1,0 +1,41 @@
+.tickets .customer-matches {
+  margin-top: 20px;
+  border-top: 1px solid var(--border);
+  padding-top: 18px;
+}
+
+.customer-matches h3 {
+  margin: 0 0 6px;
+  font-size: 16px;
+  letter-spacing: -0.3px;
+}
+
+.customer-match {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+
+.customer-match + .customer-match {
+  border-top: 1px solid var(--border);
+}
+
+.customer-match p {
+  margin-top: 5px;
+  line-height: 1.5;
+}
+
+@container (max-width: 480px) {
+  .customer-match {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .tickets .customer-match button {
+    width: 100%;
+  }
+}

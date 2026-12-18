@@ -15,20 +15,20 @@ export default function Sidebar({ page, onNavigate, children }) {
           Dashboard
         </a>
         <a
-          href="#tickets"
-          aria-current={['tickets', 'new-ticket'].includes(page) ? 'page' : undefined}
-          onClick={onNavigate}
-        >
-          <Tickets size={20} aria-hidden="true" />
-          Service Tickets
-        </a>
-        <a
           href="#customer-register"
           aria-current={page === 'customer-register' ? 'page' : undefined}
           onClick={onNavigate}
         >
           <BookUser size={20} aria-hidden="true" />
-          Customer Register
+          Add Customer
+        </a>
+        <a
+          href="#tickets"
+          aria-current={['tickets', 'new-ticket'].includes(page) ? 'page' : undefined}
+          onClick={onNavigate}
+        >
+          <Tickets size={20} aria-hidden="true" />
+          New Ticket
         </a>
       </nav>
 
