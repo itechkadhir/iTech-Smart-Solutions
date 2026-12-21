@@ -1,13 +1,43 @@
 import { createHash, randomBytes } from 'node:crypto'
 import express from 'express'
 import mysql from 'mysql2/promise'
-import { validateReport } from './serviceReports.js'
+import { existingCustomerIds, insertCustomers } from './customerLookup.js'
+import { searchCustomers, searchTickets, ticketHistory, ticketPage } from './search.js'
+import { customerKey } from '../shared/customerKey.mjs'
+import {
+  recordPageSize,
+  ticketAmountFields,
+  ticketAmountPattern,
+  validOptions,
+} from '../shared/recordOptions.mjs'
+import {
+  activityCursor,
+  customerActivity,
+  customerPage,
+  dashboardRows,
+  ticketRows,
+  ticketTimestamp,
+} from './readModels.js'
+import { registerCatalog } from './products/master.js'
+import { resolveTicketProducts, saveTicket, ticketProducts } from './products/tickets.js'
+import { sameReportProducts, validateReport } from './serviceReports.js'
+import { tasksCalendar } from './tc/routes.mjs'
+import { teamAccess } from './tc/team.mjs'
 
 const { DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME, PORT } = process.env
 const db = mysql.createPool({
   host: DB_HOST, port: Number(DB_PORT), user: DB_USER, password: DB_PASSWORD,
   database: DB_NAME, dateStrings: true, charset: 'utf8mb4', connectionLimit: 5,
 })
+let signatures
+if (process.env.SIGNING_ENABLED === 'true') {
+  try {
+    const { startSigning } = await import('./signing/start.js')
+    signatures = await startSigning(db, process.env)
+  } catch {
+    console.warn('Temporary signing unavailable. Check the signing origin and port.')
+  }
+}
 const app = express()
 app.disable('x-powered-by')
 app.use((req, res, next) => {
@@ -19,6 +49,24 @@ app.use((req, res, next) => {
   }
   next()
 })
+const teamPool = process.env.TC_DB_USER
+  ? mysql.createPool({
+      host: DB_HOST,
+      port: Number(DB_PORT),
+      database: DB_NAME,
+      user: process.env.TC_DB_USER,
+      password: process.env.TC_DB_PASSWORD,
+      charset: 'utf8mb4',
+      connectionLimit: 5,
+    })
+  : db
+const team = teamAccess({
+  pool: teamPool,
+  port: PORT,
+  enabled: () => (process.env.TC_ENABLED ?? 'true') === 'true',
+})
+app.use('/api/tc', tasksCalendar(team))
+
 app.get('/api/health', async (req, res) => {
   try {
     await db.query('SELECT 1')
@@ -27,6 +75,15 @@ app.get('/api/health', async (req, res) => {
     res.status(503).json({ status: 'unavailable' })
   }
 })
+
+if (signatures) {
+  app.locals.prepareAgreement = async (data) => {
+    const values = ticket(data)
+    const lines = await resolveTicketProducts(db, values, data, { check, read })
+    return { values, lines }
+  }
+  app.use('/api/signatures', signatures)
+}
 
 app.post('/api/customers/import', express.json({ limit: '5mb' }), importCustomers)
 app.use(express.json({ limit: '128kb' }))
@@ -66,11 +123,13 @@ function customer(data) {
   return { email, address: read(data, 'address', 12000) }
 }
 
+const customerTypes = ['Company', 'Individual']
+
 function ticketCustomer(data) {
   return {
     customer: read(data, 'customer'),
     name: read(data, 'name'),
-    type: choice(read(data, 'type') || 'Company', ['Company']),
+    type: choice(read(data, 'type') || 'Company', customerTypes),
     contact: read(data, 'contact'),
     mobile: read(data, 'mobile', 50),
     ...customer(data),
@@ -122,6 +181,23 @@ function currentRequestType(value) {
   return value
 }
 
+function ticketTime(value) {
+  check(typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:00\.000Z$/.test(value), 'Invalid ticket time.')
+  return timestamp(value.slice(0, 16))
+}
+
+function ticketAmounts(data) {
+  const amounts = {}
+  for (const [key, label] of ticketAmountFields) {
+    // Omitted fields from older clients must not clear existing amounts.
+    if (data[key] === undefined) continue
+    const value = read(data, key, 13)
+    check(!value || ticketAmountPattern.test(value), 'Invalid amount for ' + label + '.')
+    amounts[key] = value ? Number(value).toFixed(2) : null
+  }
+  return amounts
+}
+
 function ticket(data, previousId) {
   const id = jobNumber(data, previousId)
   const requestType = choice(currentRequestType(read(data, 'requestType')) || 'Service request', [
@@ -133,14 +209,24 @@ function ticket(data, previousId) {
   const category = read(data, 'serviceCategory')
   const date = read(data, 'date', 30)
     || new Date().toISOString().slice(0, 16) + ':00.000Z'
-  check(/^\d{4}-\d\d-\d\dT\d\d:\d\d:00\.000Z$/.test(date), 'Invalid ticket time.')
+  const details = ticketCustomer(data)
+  // Omit hidden GST and leave existing values intact for older edit clients.
+  if (details.type === 'Company' && data.gst !== undefined) {
+    details.gst = read(data, 'gst', 50)
+  }
+  if (previousId && data.type === undefined) delete details.type
+
   return {
-    id, ...ticketCustomer(data),
-    date: timestamp(date.slice(0, 16)),
+    id, ...details,
+    ...ticketAmounts(data),
+    date: ticketTime(date),
+    ...(data.promisedAt !== undefined && {
+      promisedAt: data.promisedAt === null ? null : ticketTime(data.promisedAt),
+    }),
     department: read(data, 'department'),
     priority: choice(read(data, 'priority') || 'Normal', ['Normal', 'High']),
     requestType,
-    serviceCategory: requestType === 'Service request' && category
+    serviceCategory: ['Service request', 'Product sales'].includes(requestType) && category
       ? choice(category, ['Software', 'Hardware', 'None'])
       : null,
     product: read(data, 'product'),
@@ -155,28 +241,149 @@ function formatTicket(row) {
   return {
     ...row,
     requestType: currentRequestType(row.requestType),
-    date: row.date.slice(0, 16).replace(' ', 'T') + ':00.000Z',
+    date: ticketTimestamp(row.date),
+    ...(row.promisedAt && { promisedAt: ticketTimestamp(row.promisedAt) }),
   }
 }
 
+registerCatalog(app, db, { check, read })
+
 app.get('/api/tickets', async (req, res) => {
-  const [rows] = await db.query('SELECT * FROM tickets ORDER BY createdAt DESC')
-  res.json(rows.map(formatTicket))
+  if (req.query.view === 'dashboard') {
+    const zone = read(req.query, 'zone', 100)
+    return res.json(await dashboardRows(db, zone))
+  }
+  if (req.query.view === 'filters') {
+    const [rows] = await db.query(
+      'SELECT DISTINCT status, CONVERT(department USING utf8mb4) COLLATE utf8mb4_bin AS department, requestType FROM tickets',
+    )
+    return res.json(rows.map(row => ({
+      ...row,
+      requestType: currentRequestType(row.requestType),
+    })))
+  }
+  res.json(await ticketRows(db, req.query.view, formatTicket))
+})
+
+function searchFields(body) {
+  const mobile = read(body, 'mobile', 12000)
+  check(!mobile || /^\d+$/.test(mobile), 'Invalid search number.')
+  return {
+    term: read(body, 'term', 12000).toLowerCase(),
+    name: read(body, 'name', 12000).toLowerCase(),
+    mobile,
+  }
+}
+
+function displayOptions(module, body = {}) {
+  check(body && validOptions(module, body), 'Invalid sort or filter.')
+  const { sort, statuses, priorities, paged = false, before } = body
+  check(typeof paged === 'boolean' && !(paged && body.expanded), 'Invalid paging mode.')
+  const options = { sort, statuses, priorities, paged }
+  if (paged && module !== 'customers' && before != null) {
+    options.cursor = activityCursor(before, sort)
+    check(options.cursor, 'Invalid cursor.')
+  }
+  return options
+}
+
+// Keep search terms, job numbers and customer details out of URLs.
+app.post('/api/customers/search', async (req, res) => {
+  if (req.body?.presence === true) {
+    const [rows] = await db.query('SELECT 1 FROM customers LIMIT 1')
+    return res.json({ rows: [], hasCustomers: Boolean(rows.length), total: 0, next: null })
+  }
+  const { before, history } = req.body ?? {}
+  const options = displayOptions('customers', req.body)
+  const serial = value => Number.isInteger(value) && value > 0 && value < 2 ** 32
+  if (before != null) {
+    if (options.sort === 'az' || options.sort === 'za') {
+      check(Array.isArray(before) && before.length === 3 && [0, 1].includes(before[0]) &&
+        typeof before[1] === 'string' && before[1].length <= 510 && serial(before[2]), 'Invalid cursor.')
+    } else check(serial(before), 'Invalid cursor.')
+  }
+  const search = { ...searchFields(req.body), ...options }
+  if (history === true && req.body.customerType !== undefined) {
+    search.customerType = choice(req.body.customerType, ['', ...customerTypes])
+  }
+  if (search.paged && history === true && !search.sort && !search.customerType &&
+      !search.term && !search.name && !search.mobile) {
+    return res.json(await customerPage(db, before ?? 4294967296, recordPageSize))
+  }
+  res.json(await searchCustomers(db, search, before, history === true))
+})
+
+app.post('/api/tickets/search', async (req, res) => {
+  const search = { ...searchFields(req.body), ...displayOptions('tickets', req.body) }
+  search.expanded = req.body?.expanded === true
+  for (const key of ['department', 'status', 'requestType', 'groupStatus']) {
+    search[key] = read(req.body, key)
+  }
+  for (const key of ['from', 'until']) {
+    if (req.body?.[key]) search[key] = timestamp(req.body[key])
+  }
+  res.json(await searchTickets(db, search, formatTicket))
+})
+
+app.post('/api/tickets/page', async (req, res) => {
+  const ids = req.body?.ids
+  check(Array.isArray(ids) && ids.length <= 60 &&
+    ids.every(id => typeof id === 'string' && id.length <= 100), 'Invalid ticket page.')
+  res.json(await ticketPage(db, ids, formatTicket))
+})
+
+app.post('/api/tickets/history', async (req, res) => {
+  const key = read(req.body, 'key', 4096)
+  check(key, 'Invalid history key.')
+  const options = displayOptions('activity', req.body)
+  const result = await ticketHistory(db, key, options)
+  const rows = (options.paged ? result.rows : result)
+    .map(row => ({ ...row, date: ticketTimestamp(row.date) }))
+  res.json(options.paged ? { ...result, rows } : rows)
+})
+
+// A ticket can be reassigned. Never show its original signature under another customer.
+function signatureCustomer(ticket) {
+  return createHash('sha256').update(JSON.stringify([customerKey(ticket), ticket.name])).digest()
+}
+
+app.get('/api/tickets/:id', async (req, res) => {
+  const query = req.query.view === 'history'
+    ? `SELECT t.*, s.customerHash, s.strokes FROM tickets t
+         LEFT JOIN ticket_signatures s ON s.ticketId = t.id WHERE t.id = ?`
+    : 'SELECT * FROM tickets WHERE id = ?'
+  const [[record]] = await db.execute(query, [req.params.id])
+  check(record, 'Ticket no longer exists. Refresh the page.', 404)
+  const { customerHash, strokes, ...row } = record
+  if (customerHash?.equals(signatureCustomer(row))) {
+    row.creationSignature = typeof strokes === 'string' ? JSON.parse(strokes) : strokes
+  }
+  const products = await ticketProducts(db, row)
+  if (products.length) row.products = products
+  res.json(formatTicket(row))
 })
 
 app.post('/api/tickets', async (req, res) => {
-  const values = ticket(req.body)
-  await db.query('INSERT INTO tickets SET ?', [values])
+  check(signatures, 'Customer signing is unavailable. Contact the administrator.', 503)
+  const { agreement, ...draft } = req.body ?? {}
+  const values = ticket(draft)
+  const required = 'Customer agreement is required for this ticket. Request a new signature.'
+  check(typeof agreement === 'string', required, 403)
+  await saveTicket(db, values, draft, null, {
+    check,
+    read,
+    authorizeCreation(lines) {
+      const signature = signatures.consumeAgreement(agreement, draft, lines)
+      check(signature, required, 403)
+      return { ...signature, customerHash: signatureCustomer(values) }
+    },
+  })
   res.status(201).json(formatTicket({ ...values, status: 'New' }))
 })
 
 app.put('/api/tickets/:id', async (req, res) => {
   const values = ticket(req.body, req.params.id)
-  const [result] = await db.query(
-    'UPDATE tickets SET ? WHERE id = ?',
-    [values, req.params.id],
-  )
-  check(result.affectedRows, 'Ticket no longer exists. Refresh the page.', 404)
+  await saveTicket(db, values, req.body, req.params.id, { check, read })
   res.json(formatTicket(values))
 })
 
@@ -195,6 +402,22 @@ app.get('/api/tickets/:id/report', async (req, res) => {
 app.put('/api/tickets/:id/report', async (req, res) => {
   const error = validateReport(req.body)
   check(!error, error)
+  const prices = req.body.pricing?.products
+  if (prices) {
+    const [[ticket]] = await db.execute(
+      `SELECT t.id, t.product, t.brand, t.model, r.details FROM tickets t
+       LEFT JOIN service_reports r ON r.ticketId = t.id WHERE t.id = ?`,
+      [req.params.id],
+    )
+    check(ticket, 'Ticket no longer exists. Refresh the page.', 404)
+    const saved = typeof ticket.details === 'string' ? JSON.parse(ticket.details) : ticket.details
+    const previous = saved?.pricing?.products
+    // Keep historical prices attached to their original product descriptions and quantities.
+    if (!previous || !sameReportProducts(prices, previous)) {
+      const products = await ticketProducts(db, ticket)
+      check(sameReportProducts(prices, products), 'Ticket products changed. Reopen the ticket.', 409)
+    }
+  }
   const [result] = await db.execute(
     `INSERT INTO service_reports (ticketId, details)
      SELECT id, ? FROM tickets WHERE id = ?
@@ -206,6 +429,12 @@ app.put('/api/tickets/:id/report', async (req, res) => {
 })
 
 app.get('/api/customers', async (req, res) => {
+  if (req.query.view === 'page') {
+    const { before } = req.query
+    check(before === undefined || (typeof before === 'string' &&
+      /^[1-9]\d{0,9}$/.test(before) && Number(before) <= 4294967295), 'Invalid cursor.')
+    return res.json(await customerPage(db, Number(before ?? 4294967296)))
+  }
   const [rows] = await db.query('SELECT * FROM customers ORDER BY serial DESC')
   res.json(rows)
 })
@@ -225,20 +454,24 @@ async function updateCustomer(serial, changes) {
 
 app.put('/api/customers/:serial', async (req, res) => {
   const data = req.body
-  const fields = ['name', 'contact', 'mobile', 'email', 'gst', 'address']
+  const fields = ['name', 'contact', 'mobile', 'email', 'address']
+  if (data?.type !== undefined) fields.push('type')
+  if (data?.type !== 'Individual' || data.gst !== undefined) fields.push('gst')
   check(
     data && Object.keys(data).length === fields.length &&
       fields.every(key => typeof data[key] === 'string' && data[key].isWellFormed()),
-    'Send only the six customer details. Use empty text for blank fields.',
+    'Send only customer details. Use empty text for blank fields.',
   )
   const details = {
     name: read(data, 'name'),
     contact: read(data, 'contact'),
     mobile: read(data, 'mobile', 50),
-    gst: read(data, 'gst', 50),
     ...customer(data),
   }
+  // Leave the saved GST untouched while the field is hidden.
+  if (data.type !== 'Individual') details.gst = read(data, 'gst', 50)
   check(Object.values(details).some(Boolean), 'Enter at least one customer detail.')
+  if (data.type !== undefined) details.type = choice(data.type, customerTypes)
   await updateCustomer(req.params.serial, details)
   res.json(details)
 })
@@ -263,23 +496,18 @@ app.patch('/api/customers/:serial/history', async (req, res) => {
 })
 
 app.get('/api/customers/:serial/history', async (req, res) => {
-  const { serial } = req.params
-  const [rows] = await db.execute(
-    `SELECT t.id AS reference, t.date AS occurred,
-            t.issue AS description, t.status
-       FROM customers c JOIN tickets t
-         ON BINARY t.customer = c.customer
-         OR (t.customer = '' AND c.name <> '' AND BINARY LOWER(t.name) = LOWER(c.name)
-             AND ((c.mobile <> '' AND BINARY t.mobile = c.mobile)
-               OR (c.email <> '' AND BINARY LOWER(t.email) = LOWER(c.email))))
-      WHERE c.serial = ?
-      ORDER BY t.date DESC, t.createdAt DESC`,
-    [serial],
-  )
-  res.json(rows.map(row => ({
-    ...row,
-    occurred: row.occurred.replace(' ', 'T') + 'Z',
-  })))
+  const paged = req.query.view === 'page'
+  const cursor = paged && activityCursor(req.query.before)
+  check(!paged || req.query.before === undefined || cursor, 'Invalid cursor.')
+  res.json(await customerActivity(db, req.params.serial, paged, cursor))
+})
+
+app.post('/api/customers/:serial/history', async (req, res) => {
+  const options = displayOptions('activity', req.body)
+  const before = req.body?.before
+  const cursor = options.cursor ?? (before == null ? null : activityCursor(before, options.sort))
+  check(before == null || cursor, 'Invalid cursor.')
+  res.json(await customerActivity(db, req.params.serial, true, cursor, options))
 })
 
 async function importCustomers(req, res) {
@@ -294,28 +522,8 @@ async function importCustomers(req, res) {
   try {
     await connection.beginTransaction()
     // Preserve workbook order and avoid spending serial numbers on known IDs.
-    const [existing] = await connection.query(
-      `SELECT customer, name, contact, mobile, email, address, whatsapp, gst
-         FROM customers
-        WHERE customer IN (?) OR (customer LIKE 'CUST-%' AND name IN (?))`,
-      [rows.map(row => row.customer), rows.map(row => row.name)],
-    )
-    const seen = new Set(existing.map(row => row.customer))
-    // A migrated customer keeps its original ID even when the current hash differs.
-    for (const row of existing) {
-      if (/^CUST-[0-9A-F]{20}$/.test(row.customer)) seen.add(generatedCustomerId(row))
-    }
-    for (const row of rows) {
-      if (seen.has(row.customer)) continue
-      seen.add(row.customer)
-      try {
-        const [result] = await connection.query('INSERT INTO customers SET ?', [row])
-        check(!result.warningStatus, 'Could not store all customer details. No customers were imported.')
-        imported++
-      } catch (error) {
-        if (error.code !== 'ER_DUP_ENTRY') throw error
-      }
-    }
+    const seen = await existingCustomerIds(connection, rows, generatedCustomerId)
+    imported = await insertCustomers(connection, rows, seen)
     await connection.commit()
   } catch (error) {
     await connection.rollback()

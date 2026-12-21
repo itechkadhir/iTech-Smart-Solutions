@@ -1,6 +1,21 @@
-import { BookUser, LayoutDashboard, Tickets } from 'lucide-react'
+import { BookUser, CalendarDays, LayoutDashboard, ListChecks, Package, Tickets } from 'lucide-react'
+import LayoutGrip, { useLayoutOrder } from './LayoutGrip.jsx'
 
-export default function Sidebar({ page, onNavigate, children }) {
+const links = {
+  dashboard: { label: 'Dashboard', icon: LayoutDashboard },
+  'customer-register': { label: 'Add Customer', icon: BookUser },
+  tickets: { label: 'New Ticket', icon: Tickets },
+  tasks: { label: 'Tasks', icon: ListChecks, team: true },
+  calendar: { label: 'Calendar', icon: CalendarDays, team: true },
+  'master-data': { label: 'Master Data', icon: Package },
+}
+
+export function useNavigationOrder() {
+  return useLayoutOrder('navigation', Object.keys(links))
+}
+
+export default function Sidebar({ navigation, page, onNavigate, showTasks = false, children }) {
+  const active = page === 'new-ticket' ? 'tickets' : page.split('/')[0]
   return (
     <div className="sidebar">
       <div className="brand">
@@ -10,26 +25,23 @@ export default function Sidebar({ page, onNavigate, children }) {
       </div>
 
       <nav aria-label="Main">
-        <a href="#dashboard" aria-current={page === 'dashboard' ? 'page' : undefined} onClick={onNavigate}>
-          <LayoutDashboard size={20} aria-hidden="true" />
-          Dashboard
-        </a>
-        <a
-          href="#customer-register"
-          aria-current={page === 'customer-register' ? 'page' : undefined}
-          onClick={onNavigate}
-        >
-          <BookUser size={20} aria-hidden="true" />
-          Add Customer
-        </a>
-        <a
-          href="#tickets"
-          aria-current={['tickets', 'new-ticket'].includes(page) ? 'page' : undefined}
-          onClick={onNavigate}
-        >
-          <Tickets size={20} aria-hidden="true" />
-          New Ticket
-        </a>
+        {navigation.order.map(route => {
+          const { label, icon: Icon, team } = links[route]
+          if (team && !showTasks) return null
+          return (
+            <div key={route} className="nav-item" data-layout-item={route}>
+              <a
+                href={'#' + route}
+                aria-current={active === route ? 'page' : undefined}
+                onClick={onNavigate}
+              >
+                <Icon size={20} aria-hidden="true" />
+                {label}
+              </a>
+              <LayoutGrip label={label} onMove={navigation.move} />
+            </div>
+          )
+        })}
       </nav>
 
       <svg className="waves" viewBox="0 0 260 250" aria-hidden="true">
@@ -43,4 +55,3 @@ export default function Sidebar({ page, onNavigate, children }) {
     </div>
   )
 }
-

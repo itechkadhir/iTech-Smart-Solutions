@@ -68,10 +68,6 @@ nav a {
   transition: background 150ms;
 }
 
-nav a + a {
-  margin-top: 6px;
-}
-
 nav a[aria-current] {
   background: #17664e;
 }
@@ -200,5 +196,3 @@ dialog::backdrop {
     font-size: 24px;
   }
 }
-
-

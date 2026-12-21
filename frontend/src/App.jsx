@@ -1,21 +1,30 @@
 import { useEffect, useRef, useState } from 'react'
 import { Menu, PanelLeft, X } from 'lucide-react'
-import Sidebar from './Sidebar.jsx'
+import ProductMaster from './ProductMaster.jsx'
+import Sidebar, { useNavigationOrder } from './Sidebar.jsx'
 import ThemePicker from './ThemePicker.jsx'
 import CustomerDirectory from './CustomerDirectory.jsx'
-import { useRecords } from './useRecords.js'
+import { useRead, useTicketSave } from './useRecords.js'
 import Dashboard from './Dashboard.jsx'
 import ServiceTickets from './ServiceTickets.jsx'
+import { Feature, featureRoute, useFeature } from './tc/Feature.jsx'
 
 function currentPage(hash = window.location.hash) {
   const route = hash.slice(1)
-  const pages = ['dashboard', 'new-ticket', 'customer-register']
+  if (featureRoute(route)) return route
+  const pages = ['dashboard', 'new-ticket', 'customer-register', 'master-data']
   return pages.includes(route) ? route : 'tickets'
 }
 
-function TicketPages({ page }) {
-  const { records, save, loading, error, retry } = useRecords('/tickets')
+function TicketPages({ page, visible }) {
   const dashboard = page === 'dashboard'
+  const [revision, setRevision] = useState(0)
+  const save = useTicketSave(() => setRevision(n => n + 1))
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  const { data, error, retry } = useRead('/tickets?view=dashboard&zone=' + encodeURIComponent(zone), {
+    enabled: dashboard,
+    revision,
+  })
   const [ticketView, setTicketView] = useState({
     revision: 0,
     group: '',
@@ -30,37 +39,36 @@ function TicketPages({ page }) {
     window.location.hash = 'tickets'
   }
 
-  if (loading || error) {
-    return (
-      <div className="tickets">
-        <h1>{dashboard ? 'Dashboard' : 'New Ticket'}</h1>
-        {loading ? (
-          <p role="status">Loading...</p>
-        ) : (
-          <div className="line panel" role="alert">
-            {error}
-            <button className="secondary" onClick={retry}>Retry</button>
-          </div>
-        )}
-      </div>
-    )
-  }
-
   return (
     <>
+      {dashboard && !data && (
+        <div className="tickets">
+          <h1>Dashboard</h1>
+          {!error ? (
+            <p role="status">Loading...</p>
+          ) : (
+            <div className="line panel" role="alert">
+              {error}
+              <button className="secondary" onClick={retry}>Retry</button>
+            </div>
+          )}
+        </div>
+      )}
       <div hidden={!dashboard}>
-        <Dashboard
-          tickets={records}
-          onOpenGroup={openGroup}
-        />
+        {data && (
+          <Dashboard
+            tickets={data.map(row => ({ ...row, date: new Date(row.date) }))}
+            onOpenGroup={openGroup}
+          />
+        )}
       </div>
       <div hidden={dashboard}>
         <ServiceTickets
           key={ticketView.revision}
           initialGroup={ticketView.group}
-          active={page === 'tickets' || page === 'new-ticket'}
+          active={visible && !dashboard}
           creating={page === 'new-ticket'}
-          tickets={records}
+          revision={revision}
           save={save}
         />
       </div>
@@ -69,7 +77,12 @@ function TicketPages({ page }) {
 }
 
 export default function App() {
-  const [page, setPage] = useState(currentPage)
+  const [route, setPage] = useState(currentPage)
+  const { policy, revoke, suspended } = useFeature()
+  const showTasks = policy?.enabled === true
+  const checkingFeature = featureRoute(route) && policy === undefined
+  const page = !showTasks && featureRoute(route) ? 'tickets' : route
+  const activeFeature = featureRoute(page)
 
   useEffect(() => {
     function navigate() {
@@ -86,9 +99,12 @@ export default function App() {
 
   const register = page === 'customer-register'
   const dashboard = page === 'dashboard'
+  const master = page === 'master-data'
+  const showTickets = !master && !register && !activeFeature && !checkingFeature
   useEffect(() => {
     window.scrollTo(0, 0)
-  }, [dashboard, register])
+  }, [dashboard, register, master])
+  const navigation = useNavigationOrder()
   const [collapsed, setCollapsed] = useState(false)
   const drawer = useRef(null)
 
@@ -108,7 +124,7 @@ export default function App() {
   return (
     <div className="app">
       <aside id="sidebar" className="desktop-sidebar" hidden={collapsed}>
-        <Sidebar page={page} onNavigate={selectPage} />
+        <Sidebar navigation={navigation} page={page} onNavigate={selectPage} showTasks={showTasks} />
       </aside>
 
       <dialog
@@ -119,7 +135,7 @@ export default function App() {
           if (event.target === event.currentTarget) closeMenu()
         }}
       >
-        <Sidebar page={page} onNavigate={selectPage}>
+        <Sidebar navigation={navigation} page={page} onNavigate={selectPage} showTasks={showTasks}>
           <button aria-label="Close menu" onClick={closeMenu}>
             <X size={22} />
           </button>
@@ -152,12 +168,21 @@ export default function App() {
 
         <main>
           {register && <CustomerDirectory />}
-          <div hidden={register}>
-            <TicketPages page={page} />
+          {master && <ProductMaster />}
+          {activeFeature && (
+            <Feature
+              key={policy.binding}
+              page={page}
+              policy={policy}
+              revoke={revoke}
+              suspended={suspended}
+            />
+          )}
+          <div hidden={!showTickets}>
+            <TicketPages page={page} visible={showTickets} />
           </div>
         </main>
       </div>
     </div>
   )
 }
-

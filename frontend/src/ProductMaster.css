@@ -1,0 +1,36 @@
+.product-master > .line {
+  margin-bottom: 14px;
+}
+
+.product-master h2 {
+  margin-right: auto;
+}
+
+.product-master .record-tools {
+  min-width: 0;
+}
+
+.master-record {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  border-top: 1px solid var(--border);
+}
+
+.master-record p {
+  color: var(--muted);
+}
+
+@container (max-width: 600px) {
+  .master-record > div:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .master-record > .customer-menu {
+    grid-column: 2;
+  }
+}

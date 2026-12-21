@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { reportAmounts } from '../src/reportAmounts.js'
+import { reportDefinition } from '../src/reportDefinition.js'
+import { reportPricing, pricedAmounts, priceValue, selectTax, unitAmounts } from '../src/reportPricing.js'
 
 test('GST is added to both totals only when selected', () => {
   assert.deepEqual(reportAmounts('1200', true), {
@@ -41,4 +43,145 @@ test('blank charges are optional and distinct from zero or invalid amounts', () 
   for (const invalid of ['-1', '0.005', 'abc', '1e3', '999999999999999999']) {
     assert.equal(reportAmounts(invalid, true), null)
   }
+})
+
+test('advances reduce the balance only after GST is rounded', () => {
+  const taxed = reportAmounts('1000', true, '300.25')
+  assert.equal(taxed.gst, '₹180.00')
+  assert.equal(taxed.total, '₹1,180.00')
+  assert.equal(taxed.advance, '₹300.25')
+  assert.equal(taxed.balance, '₹879.75')
+  assert.equal(taxed.words, reportAmounts('1000', true).words)
+  assert.equal(reportAmounts('1000', false, '300.25').balance, '₹699.75')
+  assert.equal(reportAmounts('0.25', true, '0.29').balance, '₹0.01')
+  assert.equal(reportAmounts('100', true, '118.00').balance, '₹0.00')
+  assert.equal(reportAmounts('100', false, '0.00').balance, '₹100.00')
+  assert.deepEqual(reportAmounts('100', true, null), reportAmounts('100', true))
+  assert.equal(reportAmounts('', true, '35.25').advance, '₹35.25')
+  assert.equal(reportAmounts('', true, '35.25').balance, undefined)
+})
+
+test('report PDF keeps the total and shows the advance and signed balance separately', () => {
+  const report = { date: '2026-12-21', recommendation: 'Check wiring' }
+  function fields(advance) {
+    const amounts = reportAmounts('100', true, advance)
+    const pdf = reportDefinition({}, report, amounts, '', [])
+    const rows = pdf.content.find(item => item.table).table.body
+    return Object.fromEntries(rows.map(([label, , value]) => [
+      label.text,
+      Array.isArray(value.text) ? value.text.map(part => part.text ?? part).join('') : value.text,
+    ]))
+  }
+  const rows = fields('120.50')
+  assert.equal(rows["Service Engineer's Recommendation"], 'Check wiring')
+  assert.equal(rows['Total Amount'], '₹118.00')
+  assert.equal(rows['Advance Amount'], '₹120.50')
+  assert.equal(rows['Balance Amount'], '-₹2.50')
+  assert.ok(!('Advance Amount' in fields(null)))
+  assert.ok(!('Balance Amount' in fields(null)))
+})
+
+test('prices work in both directions, including previously saved 1.18 percent rates', () => {
+  const { service } = reportPricing({ charges: '1000' })
+  for (const [rates, gross] of [
+    [{ sgst: 9 }, '1090.00'],
+    [{ sgst: 18 }, '1180.00'],
+    [{ cgst: 18 }, '1180.00'],
+    [{ sgst: 9, cgst: 9 }, '1180.00'],
+    [{ tax118: true }, '1011.80'],
+  ]) {
+    const line = { ...service, ...rates }
+    assert.equal(priceValue(line, true), gross)
+    assert.equal(priceValue({ ...line, price: gross, inclusive: true }, false), '1000.00')
+  }
+  const reverse = unitAmounts({ ...service, inclusive: true, sgst: 9, cgst: 9, price: '0.03' })
+  assert.equal(reverse.total, 3)
+  assert.equal(reverse.base + reverse.taxes.reduce((sum, [, tax]) => sum + tax, 0), 3)
+})
+
+test('old reports retain their total and split the tax without rounding it twice', () => {
+  const legacy = { charges: '0.25', includeGST: true }
+  const amounts = pricedAmounts(legacy)
+  assert.equal(amounts.total, '₹0.30')
+  assert.deepEqual(amounts.taxes, [['SGST (9%)', '₹0.03'], ['CGST (9%)', '₹0.02']])
+  const { service } = reportPricing(legacy)
+  assert.equal(selectTax(service, 'cgst', 18).sgst, 0)
+  assert.equal(selectTax(service, 'sgst', 18).cgst, 0)
+  const previous = { ...service, sgst: 0, cgst: 0, tax118: true }
+  assert.equal(selectTax(previous, 'sgst', 9).tax118, false)
+  assert.equal(selectTax(previous, 'cgst', 0).tax118, false)
+})
+
+test('mixed products and service use their own rates, then subtract the advance once', () => {
+  const pricing = reportPricing({ charges: '500' }, [
+    { id: 4, product: 'Printer', quantity: 2 },
+    { id: 7, product: 'Router', quantity: 1 },
+  ])
+  pricing.service.sgst = 9
+  pricing.service.cgst = 9
+  Object.assign(pricing.products[0], { price: '118', inclusive: true, sgst: 18 })
+  Object.assign(pricing.products[1], { price: '100', tax118: true })
+  const amounts = pricedAmounts({ pricing }, '100')
+  assert.equal(amounts.base, '₹800.00')
+  assert.equal(amounts.total, '₹927.18')
+  assert.equal(amounts.balance, '₹827.18')
+  assert.equal(amounts.lines[1].total, '₹236.00')
+  const pdf = reportDefinition({}, { date: '2026-12-21', pricing }, amounts, '', [])
+  const [, products, table] = pdf.content.filter(item => item.table).map(item => item.table)
+  assert.deepEqual(productCells(products), [
+    ['Product Name', 'Quantity', 'Unit Price', 'SGST', 'CGST', 'Total Amount'],
+    ['Printer', '2', '₹100.00', '18%  ₹36.00', '—', '₹236.00'],
+    ['Router\nTax (1.18%)', '1', '₹100.00', '—', '—', '₹101.18'],
+    ['Service charge', '1', '₹500.00', '9%  ₹45.00', '9%  ₹45.00', '₹590.00'],
+  ])
+  const labels = table.body.map(row => row[0].text)
+  assert.deepEqual(labels.slice(0, 3), ['Before Tax', 'Tax', 'Total Amount'])
+  assert.ok(!labels.includes('Service charge'))
+  const breakdown = table.body[labels.indexOf('Tax')][2].text.join('')
+  for (const label of ['SGST (18%)', 'CGST (9%)', 'Tax (1.18%)']) {
+    assert.ok(breakdown.includes(label))
+  }
+})
+
+function productCells(table) {
+  return table.body.map(row => row.map(({ text }) =>
+    Array.isArray(text) ? text.map(part => part.text ?? part).join('') : text,
+  ))
+}
+
+test('PDF shows each product once with quantity-adjusted taxes, even without a service charge', () => {
+  const pricing = reportPricing({ charges: '' }, [
+    { id: 1, product: 'Adapter', quantity: 3 },
+    { id: 2, product: 'Cable', quantity: 2 },
+    { id: 3, product: 'Switch', quantity: 1 },
+    { id: 4, product: 'Case', quantity: 1 },
+  ])
+  Object.assign(pricing.products[0], { price: '0.25', sgst: 9, cgst: 9 })
+  Object.assign(pricing.products[1], { price: '100', cgst: 18 })
+  pricing.products[2].price = '0'
+  const report = { date: '2026-12-21', pricing }
+  const pdf = reportDefinition({}, report, pricedAmounts(report), '', [])
+  const [, products, summary] = pdf.content.filter(item => item.table).map(item => item.table)
+  assert.equal(products.headerRows, 1)
+  assert.deepEqual(productCells(products).slice(1), [
+    ['Adapter', '3', '₹0.25', '9%  ₹0.09', '9%  ₹0.06', '₹0.90'],
+    ['Cable', '2', '₹100.00', '—', '18%  ₹36.00', '₹236.00'],
+    ['Switch', '1', '₹0.00', '—', '—', '₹0.00'],
+    ['Case', '1', '—', '—', '—', '—'],
+  ])
+  assert.equal(summary.body[0][0].text, 'Before Tax')
+})
+
+test('PDF includes a service-only charge with inclusive pricing or an explicit zero', () => {
+  const pricing = reportPricing({ charges: '118' })
+  const report = { date: '2026-12-21', pricing }
+  Object.assign(pricing.service, { inclusive: true, cgst: 18 })
+  function serviceRow() {
+    const pdf = reportDefinition({}, report, pricedAmounts(report), '', [])
+    const items = pdf.content.find(item => item.table?.headerRows).table
+    return productCells(items).at(-1)
+  }
+  assert.deepEqual(serviceRow(), ['Service charge', '1', '₹100.00', '—', '18%  ₹18.00', '₹118.00'])
+  Object.assign(pricing.service, { price: '0', cgst: 0 })
+  assert.deepEqual(serviceRow(), ['Service charge', '1', '₹0.00', '—', '—', '₹0.00'])
 })

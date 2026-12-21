@@ -117,10 +117,6 @@
   white-space: pre-wrap;
 }
 
-.history-toggle[aria-expanded="true"] svg {
-  transform: rotate(180deg);
-}
-
 .history-actions {
   justify-content: space-between;
   flex-wrap: wrap;
@@ -133,21 +129,95 @@
   height: 40px;
 }
 
-.results .history-toggle {
-  width: 100%;
-  border-radius: 0 0 14px 14px;
-  border-top: 1px solid var(--border);
-  color: var(--accent);
-  font-size: 13px;
-}
-
-.results .history-toggle:hover {
-  background: var(--inset);
-}
-
 .empty-history {
   text-align: center;
   padding: 28px;
+}
+
+.ticket-rows {
+  display: contents;
+}
+
+.results[data-view="grid"] .ticket-rows {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  gap: 14px;
+  padding: 14px 14px 0;
+}
+
+.results[data-view="grid"] {
+  padding-bottom: 14px;
+}
+
+.results[data-view="grid"] article {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  min-width: 0;
+  gap: 16px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.results[data-view="grid"] .row-customer {
+  grid-template-columns: auto minmax(0, 1fr);
+  row-gap: 8px;
+}
+
+.results[data-view="grid"] .row-badges {
+  grid-column: 2;
+  flex-direction: row;
+}
+
+.results[data-view="grid"] .row-request {
+  margin: 0;
+}
+
+.results .row-request .issue-toggle {
+  padding: 0;
+  min-height: 32px;
+  font-size: 13px;
+  color: var(--accent);
+}
+
+.results[data-view="grid"] .history-actions {
+  margin-top: auto;
+  flex-direction: row;
+  align-items: center;
+}
+
+.results[data-view="grid"] .history-actions .primary,
+.results[data-view="grid"] .ticket-actions {
+  width: 100%;
+  justify-content: center;
+}
+
+@container (min-width: 760px) {
+  .results article {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 20px;
+  }
+
+  .row-customer {
+    grid-template-columns: auto minmax(0, 1fr);
+    row-gap: 8px;
+  }
+
+  .row-badges {
+    grid-column: 2;
+  }
+
+  .row-request {
+    margin: 0;
+  }
+
+  .history-actions {
+    flex-direction: column;
+    gap: 4px;
+  }
 }
 
 @container (max-width: 525px) {

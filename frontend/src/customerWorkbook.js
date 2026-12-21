@@ -94,7 +94,8 @@ export function importFields(headers) {
   const matches = matchColumns(headers)
   return [
     ...customerFields,
-    ...optionalColumns.filter(({ key }) => key in matches),
+    // Keep legacy IDs for duplicate checks without offering them as visible fields.
+    ...optionalColumns.filter(({ key }) => key !== 'customer' && key in matches),
   ]
 }
 
@@ -117,7 +118,7 @@ export function matchColumns(headers) {
   return mapping
 }
 
-export async function openWorkbook(file) {
+export async function openWorkbook(file, library) {
   if (!/\.xlsx?$/i.test(file.name) || file.size > 10 * 1024 * 1024) {
     throw new Error('Choose an .xlsx or .xls file up to 10 MB.')
   }
@@ -127,7 +128,8 @@ export async function openWorkbook(file) {
   if (!zip && !ole)
     throw new Error('This file is not a valid Excel workbook.')
 
-  const { read, utils } = await import('xlsx')
+  const { read, utils } = library ?? await import('xlsx')
+  const started = performance.now()
   let book
   try {
     book = read(bytes, {
@@ -141,9 +143,11 @@ export async function openWorkbook(file) {
       'Could not read the workbook. Try an unprotected Excel file.',
     )
   }
+  performance.measure('customers.parse', { start: started })
   if (!book.SheetNames.length) throw new Error('No worksheets found.')
 
   function sheet(name) {
+    const started = performance.now()
     const data = book.Sheets[name]
     if (!data?.['!ref']) return { rows: [], header: 0 }
     const range = utils.decode_range(data['!fullref'] || data['!ref'])
@@ -175,6 +179,7 @@ export async function openWorkbook(file) {
         }
       }
     }
+    performance.measure('customers.convert', { start: started })
     return { rows, header }
   }
   return { names: book.SheetNames, sheet }
@@ -188,8 +193,9 @@ export function prepareCustomers(rows, header, mapping) {
     for (const { key, label, max = 255 } of columns) {
       row[key] = rows[index][mapping[key]] || ''
       if (row[key].length > max) {
+        const field = key === 'customer' ? `column ${mapping[key] + 1}` : label
         errors.push(
-          `Row ${index + 1} exceeds ${max} characters for ${label}.`,
+          `Row ${index + 1} exceeds ${max} characters for ${field}.`,
         )
       }
     }

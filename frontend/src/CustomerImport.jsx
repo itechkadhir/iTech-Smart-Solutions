@@ -1,17 +1,16 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { workbookReader } from './workbookReader.js'
 import { FileSpreadsheet } from 'lucide-react'
 import CustomerDialog from './CustomerDialog.jsx'
 import {
   importFields,
   matchColumns,
-  openWorkbook,
   prepareCustomers,
 } from './customerWorkbook.js'
 import { saveCustomers } from './useRecords.js'
 
-function SheetPreview({ book, saving, onSave }) {
-  const [name, setName] = useState(book.names[0])
-  const sheet = useMemo(() => book.sheet(name), [book, name])
+function SheetPreview({ book, saving, onSave, onSheet }) {
+  const { name, sheet } = book
 
   return (
     <>
@@ -21,7 +20,7 @@ function SheetPreview({ book, saving, onSave }) {
           <select
             value={name}
             disabled={saving}
-            onChange={(event) => setName(event.target.value)}
+            onChange={(event) => onSheet(event.target.value)}
           >
             {book.names.map((item) => (
               <option key={item}>{item}</option>
@@ -48,6 +47,7 @@ function ColumnMapping({ sheet, saving, onSave }) {
   const [header, setHeader] = useState(sheet.header)
   const [mapping, setMapping] = useState(() => matchColumns(rows[header]))
   const columns = importFields(rows[header])
+  const visibleColumn = (_, index) => index !== mapping.customer
   const { customers, errors } = useMemo(
     () => prepareCustomers(rows, header, mapping),
     [rows, header, mapping],
@@ -81,7 +81,7 @@ function ColumnMapping({ sheet, saving, onSave }) {
               key={index}
               value={index}
             >
-              Row {index + 1} · {row.filter(Boolean).slice(0, 3).join(', ')}
+              Row {index + 1} · {row.filter(visibleColumn).filter(Boolean).slice(0, 3).join(', ')}
             </option>
           ))}
         </select>
@@ -99,7 +99,7 @@ function ColumnMapping({ sheet, saving, onSave }) {
               onChange={(event) => changeColumn(key, event.target.value)}
             >
               <option value="">Skip</option>
-              {rows[header].map((title, index) => (
+              {rows[header].map((title, index) => index !== mapping.customer && (
                 <option
                   key={index}
                   value={index}
@@ -141,10 +141,7 @@ function ColumnMapping({ sheet, saving, onSave }) {
               </tbody>
             </table>
           </div>
-          <p>
-            Serial numbers are assigned automatically. Existing customer IDs
-            and identical rows without IDs are skipped.
-          </p>
+          <p>Duplicate customers are skipped.</p>
         </>
       ) : (
         <p role="status">
@@ -178,20 +175,42 @@ export default function CustomerImport({ onClose, onImported }) {
   const [reading, setReading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const reader = useRef(null)
+  const input = useRef(null)
 
-  async function chooseFile(event) {
+  useEffect(() => () => {
+    reader.current?.close()
+    reader.current = null
+  }, [])
+
+  function chooseFile(event) {
     const file = event.target.files[0]
+    reader.current?.close()
     setBook(null)
     setError('')
     if (!file) return
+    reader.current = workbookReader(file)
+    readSheet()
+  }
+
+  async function readSheet(name) {
+    const current = reader.current
+    const start = performance.now()
     setReading(true)
     try {
-      setBook(await openWorkbook(file))
+      const data = await current.read(name)
+      if (reader.current !== current) return
+      if (data.error) throw new Error(data.error)
+      setBook(data)
+      requestAnimationFrame(() => performance.measure('customers.preview', { start }))
     } catch (err) {
+      if (reader.current !== current) return
       setError(err.message)
-      event.target.value = ''
+      input.current.value = ''
+      current.close()
+      setBook(null)
     } finally {
-      setReading(false)
+      if (reader.current === current) setReading(false)
     }
   }
 
@@ -219,6 +238,7 @@ export default function CustomerImport({ onClose, onImported }) {
         <label>
           Excel file (.xlsx or .xls, up to 10 MB)
           <input
+            ref={input}
             type="file"
             accept=".xlsx,.xls"
             disabled={reading || saving}
@@ -229,7 +249,8 @@ export default function CustomerImport({ onClose, onImported }) {
         {book && (
           <SheetPreview
             book={book}
-            saving={saving}
+            onSheet={readSheet}
+            saving={saving || reading}
             onSave={save}
           />
         )}

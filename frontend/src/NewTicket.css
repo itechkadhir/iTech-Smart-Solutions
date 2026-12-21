@@ -18,6 +18,12 @@ body:has(.new-ticket[open]) {
   box-shadow: 0 24px 80px #021e1840;
 }
 
+@media (min-width: 1025px) and (pointer: fine), (min-width: 1367px) {
+  .new-ticket:has(.new-ticket-customer) {
+    width: 860px;
+  }
+}
+
 .new-ticket::backdrop {
   background: #071f1b85;
   backdrop-filter: blur(3px);
@@ -104,6 +110,10 @@ body:has(.new-ticket[open]) {
   border-radius: 12px;
 }
 
+.new-ticket-customer {
+  grid-template-columns: minmax(212px, 1fr) repeat(2, minmax(0, 1fr));
+}
+
 .ticket-section + .ticket-section {
   margin-top: 14px;
 }
@@ -160,6 +170,18 @@ body:has(.new-ticket[open]) {
   line-height: 1.4;
 }
 
+.tickets .ticket-section .option-field > label > button {
+  height: 38px;
+  padding: 0 10px;
+}
+
+@media (max-width: 1024px), (pointer: coarse) and (max-width: 1366px) {
+  .tickets .ticket-section .option-field > label > button {
+    height: 44px;
+    padding: 0 12px;
+  }
+}
+
 .ticket-section fieldset {
   margin: 0;
   padding: 0;
@@ -209,8 +231,7 @@ body:has(.new-ticket[open]) {
   gap: 12px;
 }
 
-.request-types:has(input[name="serviceCategory"]),
-.product-fields {
+.request-types:has(input[name="serviceCategory"]) {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
@@ -282,4 +303,22 @@ body:has(.new-ticket[open]) {
     flex: auto;
     padding: 0 8px;
   }
+}
+
+.ticket-agreement .actions {
+  grid-column: auto;
+  align-self: end;
+}
+
+.ticket-agreement .actions:empty {
+  display: none;
+}
+
+.ticket-agreement small {
+  overflow-wrap: anywhere;
+}
+
+.new-ticket .ticket-footer button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
 }

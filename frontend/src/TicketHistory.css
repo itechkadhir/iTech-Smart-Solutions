@@ -101,18 +101,12 @@
   font-size: 16px;
 }
 
-.history-toolbar span {
+.history-toolbar h2 span {
   padding: 3px 8px;
   border-radius: 12px;
   background: #dfeee8;
   color: #155b46;
   font-size: 12px;
-}
-
-.history-toolbar button {
-  padding: 0 6px;
-  font-size: 13px;
-  color: var(--muted);
 }
 
 .history-list details {
@@ -257,14 +251,26 @@
   border: 1px solid var(--outline);
 }
 
-.status-options button:first-of-type[aria-pressed="true"] {
+.status-options button:first-of-type {
   background: #fff3d7;
   color: #784700;
   border-color: #e9bc68;
 }
 
+.status-options button:first-of-type[aria-pressed="true"] {
+  background: #855106;
+  color: white;
+  border-color: #855106;
+}
+
 .status-options .primary {
   border-color: transparent;
+}
+
+.status-options .primary[aria-pressed="false"]:not(:hover) {
+  background: #def6e9;
+  color: #09664b;
+  border-color: #8ed1b7;
 }
 
 @media (max-width: 600px) {
@@ -339,7 +345,6 @@
   color: #9a3508;
 }
 
-.ticket-history .feedback-form,
 .saved-feedback {
   margin-top: 14px;
   padding: 12px;
@@ -347,23 +352,6 @@
   border-radius: 8px;
 }
 
-.ticket-history .feedback-form {
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-}
-
-.tickets .feedback-form textarea {
-  height: auto;
-  min-height: 84px;
-  padding: 10px;
-  resize: vertical;
-}
-
-.feedback-form .actions button {
-  padding: 0 10px;
-}
-
 .saved-feedback p {
   margin-top: 6px;
 }
-

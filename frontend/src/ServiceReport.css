@@ -79,19 +79,23 @@
   resize: vertical;
 }
 
-.report-grid .gst-option {
-  display: flex;
-  align-self: end;
-  align-items: center;
-  min-height: 44px;
-  cursor: pointer;
+.report-price {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
 }
 
-.tickets .gst-option input {
-  width: 18px;
-  height: 18px;
-  margin: 0;
-  accent-color: var(--accent);
+.report-price legend {
+  padding: 0 0 10px;
+  font-weight: 600;
+  max-width: 100%;
+}
+
+.report-rates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
 }
 
 .report-total {

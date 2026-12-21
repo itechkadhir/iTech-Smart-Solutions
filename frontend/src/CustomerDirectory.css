@@ -24,7 +24,12 @@
   min-width: 0;
 }
 
+.customer-form label[hidden] {
+  display: none;
+}
+
 .customer-form label:first-child,
+.customer-form label:has(input[name="name"]),
 .customer-form label:last-child {
   grid-column: 1 / -1;
 }
@@ -45,33 +50,57 @@
   color: light-dark(#a22b1b, #ffad98);
 }
 
-.tickets .directory-search {
-  position: relative;
-  width: min(100%, 320px);
-  align-items: center;
-}
-
-.directory-search svg {
-  position: absolute;
-  left: 12px;
-  color: var(--muted);
-}
-
-.tickets .directory-search input {
-  padding-left: 38px;
-}
-
 .customer-record {
   padding: clamp(16px, 4vw, 24px);
   font-size: 14px;
   overflow-wrap: anywhere;
 }
 
-.customer-record h3 {
+.activity-toolbar {
   border-top: 1px solid var(--border);
   padding-top: 18px;
-  font-size: 16px;
   margin: 0 0 12px;
+}
+
+.activity-toolbar h3 {
+  font-size: 16px;
+  margin: 0;
+}
+
+.directory-bar h2 {
+  margin-right: auto;
+}
+
+.customer-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 255px), 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.customer-cards .customer-row,
+.customer-cards .customer-match {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  margin: 0;
+  align-items: start;
+  background: var(--surface);
+}
+
+.customer-cards .customer-match {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.tickets .customer-cards .customer-summary {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+
+.customer-cards > button {
+  grid-column: 1 / -1;
 }
 
 .customer-activity {
@@ -105,8 +134,7 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .customer-actions,
-  .tickets .directory-search {
+  .customer-actions {
     width: 100%;
   }
 
@@ -135,7 +163,7 @@
   border-top: 1px solid var(--border);
 }
 
-.customer-row:first-of-type {
+:not(.customer-cards) > .customer-row:first-of-type {
   margin-top: 16px;
 }
 
@@ -156,6 +184,14 @@
   font-size: 13px;
   font-weight: 450;
   color: var(--muted);
+}
+
+@container (min-width: 540px) {
+  .tickets .customer-summary {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-items: center;
+    gap: 16px;
+  }
 }
 
 .customer-menu {
@@ -247,9 +283,15 @@
 
 .customer-record dl {
   display: grid;
-  grid-template-columns: minmax(0, 130px) minmax(0, 1fr);
   gap: 10px;
   margin: 0 0 18px;
+}
+
+.customer-record dl > div {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  min-width: 0;
 }
 
 .customer-record dt {
@@ -261,14 +303,26 @@
   white-space: pre-wrap;
 }
 
-@container (max-width: 360px) {
+@container (min-width: 560px) {
   .customer-record dl {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 5px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
-  .customer-record dd:not(:last-child) {
-    margin-bottom: 8px;
+  .customer-record dl > div:last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@container (360px < width < 560px) {
+  .customer-record dl > div {
+    grid-template-columns: minmax(0, 130px) minmax(0, 1fr);
+    gap: 10px;
+  }
+}
+
+@container (max-width: 360px) {
+  .customer-record dl {
+    gap: 13px;
   }
 }
 
@@ -326,6 +380,7 @@ body:has(.customer-dialog[open]) {
   min-width: 0;
 }
 
+.customer-form select,
 .import-body select,
 .tickets .import-body input[type="file"] {
   width: 100%;

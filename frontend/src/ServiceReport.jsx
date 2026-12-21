@@ -1,14 +1,21 @@
 import { useEffect, useRef, useState } from 'react'
 import { Download, FileText, Printer, Save } from 'lucide-react'
+import SignatureSection from './signing/SignatureSection.jsx'
 import CustomerDialog from './CustomerDialog.jsx'
+import OptionPopup from './OptionPopup.jsx'
 import { contactFields, TicketFields } from './TicketFields.jsx'
-import { reportAmounts } from './reportAmounts.js'
+import ReportCharges from './ReportCharges.jsx'
+import { pricedAmounts, priceValue, reportPricing } from './reportPricing.js'
 import { serviceTerms } from './serviceTerms.js'
 import { loadServiceReport, saveServiceReport } from './useRecords.js'
+import { serviceCallTypes } from '../../shared/recordOptions.mjs'
 import './ServiceReport.css'
 
 const defaultEngineer = 'R. Kadhirvelan'
-const defaultServiceType = 'On-Call Service'
+const defaultServiceType = serviceCallTypes[0]
+const serviceOptions = serviceCallTypes.map(value => ({ value, label: value }))
+const loadPdf = () => import('./reportPdf.js')
+const preparePdf = () => loadPdf().catch(() => {})
 const customerFields = [
   ['name', 'Company name'],
   ...contactFields,
@@ -23,53 +30,14 @@ function initialReport(ticket) {
     serviceType: defaultServiceType,
     action: '',
     recommendation: '',
-    charges: '',
+    charges: ticket.approximateServiceCharge ?? '',
     includeGST: false,
     engineer: defaultEngineer,
     otherEngineer: '',
   }
 }
 
-function Charges({ report, amounts, onChange }) {
-  return (
-    <>
-      <label>
-        Charges (₹)
-        <input
-          name="charges"
-          inputMode="decimal"
-          placeholder="0.00"
-          value={report.charges}
-          onChange={onChange}
-          aria-invalid={!amounts}
-          aria-describedby={!amounts ? 'charges-error' : undefined}
-        />
-      </label>
-      <label className="gst-option">
-        <input
-          type="checkbox"
-          name="includeGST"
-          checked={report.includeGST}
-          onChange={onChange}
-        />
-        Add 18% GST
-      </label>
-      {amounts ? (
-        <output className="report-total">
-          {amounts.gst && <span>GST (18%) {amounts.gst}</span>}
-          <strong>Total amount {amounts.total || '—'}</strong>
-          {amounts.words}
-        </output>
-      ) : (
-        <p role="alert" id="charges-error">
-          Enter a non-negative amount with up to two decimal places.
-        </p>
-      )}
-    </>
-  )
-}
-
-export default function ServiceReport({ ticket, onClose }) {
+export default function ServiceReport({ ticket, onClose, onServiceTypeChange }) {
   const [saved, setSaved] = useState(undefined)
   const [failed, setFailed] = useState(false)
 
@@ -112,7 +80,10 @@ export default function ServiceReport({ ticket, onClose }) {
     <ReportEditor
       ticket={ticket}
       saved={saved}
-      onSaved={setSaved}
+      onSaved={report => {
+        setSaved(report)
+        if (report.serviceType !== saved?.serviceType) onServiceTypeChange?.()
+      }}
       onClose={onClose}
     />
   )
@@ -122,9 +93,26 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
   const [report, setReport] = useState(() => saved ?? initialReport(ticket))
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
+  // Never include the signature in the saved report or its API payload.
+  const signature = useRef(null)
+  const signedUrls = useRef(new Set())
   const printButton = useRef(null)
-  const amounts = reportAmounts(report.charges, report.includeGST)
+  const pricing = reportPricing(report, ticket.products)
+  const amounts = pricedAmounts(report, ticket.advanceAmount)
   const dirty = report !== saved
+
+  useEffect(() => {
+    const urls = signedUrls.current
+    function release() {
+      for (const url of urls) URL.revokeObjectURL(url)
+      urls.clear()
+    }
+    window.addEventListener('pagehide', release)
+    return () => {
+      release()
+      window.removeEventListener('pagehide', release)
+    }
+  }, [report])
 
   useEffect(() => {
     function printShortcut(event) {
@@ -139,18 +127,23 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
 
   async function runAction(action) {
     if (!amounts || busy) return
+    const ink = signature.current
     const print = action === 'print'
+    const preview = action === 'preview'
+    const display = print || preview
     // Open during the click so popup blockers allow the PDF viewer.
-    const viewer = print ? window.open('', '_blank') : null
-    if (print && !viewer) {
-      setError('Allow pop-ups to print, or save the PDF and print it from your device.')
+    const viewer = display ? window.open('', '_blank') : null
+    if (display && !viewer) {
+      setError(preview
+        ? 'Allow pop-ups to preview the service report.'
+        : 'Allow pop-ups to print, or save the PDF and print it from your device.')
       return
     }
 
     setError('')
     setBusy(action)
     try {
-      if (!print && dirty) {
+      if (!display && dirty) {
         await saveServiceReport(ticket.id, report)
         onSaved(report)
       }
@@ -162,14 +155,37 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
 
     try {
       if (action === 'save') return
-      const { createReportPdf } = await import('./reportPdf.js')
-      const pdf = createReportPdf(ticket, report, amounts)
-      if (viewer) {
-        await pdf.print(viewer)
-      } else {
-        const serial = (report.serial || ticket.id).replace(/[^\w.-]+/g, '-')
-        await pdf.download(`Service-Report-${serial}.pdf`)
-      }
+      const start = performance.now()
+      const { createReportPdf } = await loadPdf()
+      const render = performance.now()
+      performance.measure('report.load', { start, end: render })
+      const pdf = createReportPdf(ticket, report, amounts, ink)
+      const serial = (report.serial || ticket.id).replace(/[^\w.-]+/g, '-')
+      const filename = `Service-Report-${serial}.pdf`
+      if (ink || preview) {
+        // Release temporary PDF URLs when the report changes or closes.
+        if (print) (await pdf.getStream()).setOpenActionAsPrint()
+        const blob = await pdf.getBlob()
+        if (ink !== signature.current) {
+          viewer?.close()
+          return
+        }
+        const url = URL.createObjectURL(blob)
+        const urls = signedUrls.current
+        urls.add(url)
+        setTimeout(() => {
+          if (urls.delete(url)) URL.revokeObjectURL(url)
+        }, 60000)
+        if (viewer) viewer.location.replace(url)
+        else {
+          const anchor = document.createElement('a')
+          anchor.href = url
+          anchor.download = filename
+          anchor.click()
+        }
+      } else if (viewer) await pdf.print(viewer)
+      else await pdf.download(filename)
+      performance.measure('report.' + action, { start: render })
     } catch {
       viewer?.close()
       setError('Could not prepare the PDF. Please try again.')
@@ -178,13 +194,26 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
     }
   }
 
+  function updateField(name, value) {
+    if (report[name] === value) return
+    signature.current = null
+    setError('')
+    setReport(previous => {
+      if (name === 'pricing') {
+        return {
+          ...previous,
+          pricing: value,
+          charges: priceValue(value.service, false),
+          includeGST: false,
+        }
+      }
+      return { ...previous, [name]: value }
+    })
+  }
+
   function update(event) {
     const { name, value, type, checked } = event.target
-    setError('')
-    setReport(previous => ({
-      ...previous,
-      [name]: type === 'checkbox' ? checked : value,
-    }))
+    updateField(name, type === 'checkbox' ? checked : value)
   }
 
   function field(name) {
@@ -223,33 +252,28 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
             Service product description
             <input {...field('product')} />
           </label>
-          <label>
-            Type of service call
-            <select {...field('serviceType')}>
-              {report.serviceType !== defaultServiceType && (
-                <option hidden value={report.serviceType}>
-                  {report.serviceType || 'Not specified'}
-                </option>
-              )}
-              <option>{defaultServiceType}</option>
-            </select>
-          </label>
+          <OptionPopup
+            label="Type of service call"
+            value={report.serviceType}
+            options={serviceOptions}
+            onChange={value => updateField('serviceType', value)}
+          />
           <label className="report-wide">
             Action taken by the service engineer
             <textarea rows="3" {...field('action')} />
           </label>
           <label className="report-wide">
-            Recommended action
+            Service engineer&apos;s recommendation
             <textarea rows="2" {...field('recommendation')} />
           </label>
         </div>
 
         <h3>Charges and service engineer</h3>
         <div className="report-grid">
-          <Charges
-            report={report}
+          <ReportCharges
+            pricing={pricing}
             amounts={amounts}
-            onChange={update}
+            onChange={value => updateField('pricing', value)}
           />
           <label>
             Service engineer
@@ -275,6 +299,15 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
             ))}
           </ol>
         </details>
+        <SignatureSection
+          ticket={ticket}
+          report={report}
+          amounts={amounts}
+          dirty={dirty}
+          signature={signature}
+          onPreview={() => runAction('preview')}
+          busy={Boolean(busy)}
+        />
         <p>Save Report stores the details for this ticket. Save PDF also downloads a copy.</p>
       </div>
       <div className="report-actions">
@@ -289,6 +322,8 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
         <button
           type="button"
           ref={printButton}
+          onFocus={preparePdf}
+          onPointerEnter={preparePdf}
           className="secondary"
           disabled={!amounts || Boolean(busy)}
           onClick={() => runAction('print')}
@@ -300,6 +335,8 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
           type="button"
           className="secondary"
           disabled={!amounts || Boolean(busy)}
+          onFocus={preparePdf}
+          onPointerEnter={preparePdf}
           onClick={() => runAction('pdf')}
         >
           <Download size={17} aria-hidden="true" />

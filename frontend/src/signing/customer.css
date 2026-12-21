@@ -1,0 +1,112 @@
+.signing-page {
+  max-width: 800px;
+  padding: clamp(10px, 3vw, 28px);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.signing-page img {
+  width: min(210px, 75%);
+  background: white;
+  border-radius: 8px;
+}
+
+.signing-page h1 {
+  margin: 18px 0 8px;
+}
+
+.signing-page dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 12px;
+  padding-block: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.signing-page dt {
+  color: var(--muted);
+}
+
+.signing-page dd {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.signing-page ol {
+  padding-left: 22px;
+  font-size: 14px;
+}
+
+.signing-page li + li {
+  margin-top: 10px;
+}
+
+.signing-page fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  margin: 0;
+  padding: 18px 0;
+  min-width: 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.signing-page label {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+}
+
+.signing-page textarea {
+  padding: 10px 12px;
+  height: 88px;
+  resize: vertical;
+}
+
+.signing-page canvas {
+  display: block;
+  width: 100%;
+  background: white;
+  border: 1px solid var(--outline);
+  border-radius: 8px;
+  touch-action: none;
+  margin-top: 8px;
+}
+
+.signing-page .sign-consent {
+  grid-template-columns: auto 1fr;
+}
+
+.signing-page input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--accent);
+}
+
+.signing-page p,
+.signing-page .actions {
+  margin-block: 12px;
+}
+
+.signing-page p[role='alert'] {
+  color: light-dark(#a22b1b, #ffad98);
+}
+
+.signing-page button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+@media (max-width: 520px) {
+  .signing-page dl > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3px;
+  }
+
+  .signing-page input,
+  .signing-page textarea {
+    font-size: 16px;
+    width: 100%;
+  }
+}

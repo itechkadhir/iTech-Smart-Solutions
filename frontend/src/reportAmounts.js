@@ -27,7 +27,7 @@ function inWords(value) {
   return remainder ? prefix + ' ' + inWords(remainder) : prefix
 }
 
-const currency = new Intl.NumberFormat('en-IN', {
+export const currency = new Intl.NumberFormat('en-IN', {
   style: 'currency',
   currency: 'INR',
 })
@@ -42,20 +42,34 @@ function amountInWords(total) {
   return whole + ' and ' + fraction + ' Only'
 }
 
-export function reportAmounts(charges, includeGST) {
-  if (charges === '') return { base: '', gst: '', total: '', words: '' }
+export function formatTotals(base, tax, advanceAmount) {
+  const hasAdvance = advanceAmount != null && advanceAmount !== ''
+  const advance = hasAdvance ? Math.round(Number(advanceAmount) * 100) : 0
+  if (!Number.isSafeInteger(advance) || advance < 0) return null
 
-  // Calculate in integer paise and round the tax once.
-  if (!/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(charges)) return null
-  const base = Math.round(Number(charges) * 100)
-  if (!Number.isSafeInteger(base * 118)) return null
+  const amounts = { base: '', gst: '', total: '', words: '' }
+  if (hasAdvance) amounts.advance = currency.format(advance / 100)
+  if (base === null) return amounts
 
-  const gst = includeGST ? Math.round(base * 18 / 100) : 0
-  const total = base + gst
-  return {
-    base: currency.format(base / 100),
-    gst: includeGST ? currency.format(gst / 100) : '',
-    total: currency.format(total / 100),
-    words: amountInWords(total),
-  }
+  const total = base + tax
+  amounts.base = currency.format(base / 100)
+  amounts.gst = tax !== null ? currency.format(tax / 100) : ''
+  amounts.total = currency.format(total / 100)
+  amounts.words = amountInWords(total)
+  if (hasAdvance) amounts.balance = currency.format((total - advance) / 100)
+  return amounts
+}
+
+export function parsePrice(value) {
+  if (typeof value !== 'string' || value.length > 32 ||
+      !/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(value)) return null
+  const paise = Math.round(Number(value) * 100)
+  return Number.isSafeInteger(paise * 118) ? paise : null
+}
+
+export function reportAmounts(charges, includeGST, advanceAmount) {
+  if (charges === '') return formatTotals(null, null, advanceAmount)
+  const base = parsePrice(charges)
+  if (base === null) return null
+  return formatTotals(base, includeGST ? Math.round(base * 18 / 100) : null, advanceAmount)
 }

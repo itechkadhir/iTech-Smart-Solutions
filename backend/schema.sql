@@ -1,6 +1,6 @@
 CREATE TABLE IF NOT EXISTS tickets (
   id VARCHAR(100) PRIMARY KEY,
-  type ENUM('Company') NOT NULL DEFAULT 'Company',
+  type ENUM('Company','Individual') NOT NULL DEFAULT 'Company',
   customer VARCHAR(255) NOT NULL,
   name VARCHAR(255) NOT NULL,
   contact VARCHAR(255) NOT NULL,
@@ -23,7 +23,23 @@ CREATE TABLE IF NOT EXISTS tickets (
 
 ALTER TABLE tickets
   ADD COLUMN IF NOT EXISTS serviceCategory ENUM('Software','Hardware','None') NULL
-  AFTER requestType;
+  AFTER requestType,
+  ADD COLUMN IF NOT EXISTS gst VARCHAR(50) NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS promisedAt DATETIME NULL;
+
+ALTER TABLE tickets
+  ADD COLUMN IF NOT EXISTS approximateServiceCharge DECIMAL(12,2) UNSIGNED NULL,
+  ADD COLUMN IF NOT EXISTS advanceAmount DECIMAL(12,2) UNSIGNED NULL;
+
+CREATE TABLE IF NOT EXISTS ticket_signatures (
+  ticketId VARCHAR(100) PRIMARY KEY,
+  strokes JSON NOT NULL,
+  signedAt DATETIME(3) NOT NULL,
+  consentVersion SMALLINT UNSIGNED NOT NULL,
+  customerHash BINARY(32) NOT NULL,
+  summaryHash BINARY(32) NOT NULL,
+  FOREIGN KEY (ticketId) REFERENCES tickets(id) ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS service_reports (
   ticketId VARCHAR(100) PRIMARY KEY,
@@ -35,7 +51,7 @@ CREATE TABLE IF NOT EXISTS service_reports (
 CREATE TABLE IF NOT EXISTS customers (
   customer VARCHAR(255) COLLATE utf8mb4_bin PRIMARY KEY,
   name VARCHAR(255) NOT NULL,
-  type ENUM('Company') NOT NULL DEFAULT 'Company',
+  type ENUM('Company','Individual') NOT NULL DEFAULT 'Company',
   contact VARCHAR(255) NOT NULL,
   mobile VARCHAR(50) NOT NULL,
   whatsapp VARCHAR(50) NOT NULL,

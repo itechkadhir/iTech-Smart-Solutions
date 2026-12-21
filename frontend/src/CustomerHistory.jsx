@@ -1,20 +1,22 @@
-import { Fragment } from 'react'
+import { useState } from 'react'
+import RecordTools from './RecordTools.jsx'
 import { Eye } from 'lucide-react'
 import CustomerDialog from './CustomerDialog.jsx'
 import { customerFields } from './customerWorkbook.js'
-import { useRecords } from './useRecords.js'
+import { useRecordPage } from './usePages.js'
+import Pagination from './Pagination.jsx'
 
 const dateFormat = new Intl.DateTimeFormat('en-IN', {
   dateStyle: 'medium',
   timeStyle: 'short',
 })
 
-function Activity({ serial }) {
-  const { records, loading, error, retry } = useRecords(
+function Activity({ serial, options }) {
+  const filtered = options.sort || options.statuses?.length || options.priorities?.length
+  const { records, loading, error, retry, pagination } = useRecordPage(
     `/customers/${serial}/history`,
+    { params: options },
   )
-
-  if (loading) return <p role="status">Loading history…</p>
   if (error)
     return (
       <div
@@ -25,8 +27,21 @@ function Activity({ serial }) {
         <button onClick={retry}>Retry</button>
       </div>
     )
-  if (!records.length) return <p>No tickets yet.</p>
+  return (
+    <>
+      <Pagination label="Customer ticket history pages" pagination={pagination} />
+      {loading ? (
+        <p role="status">Loading history…</p>
+      ) : records.length ? (
+        <ActivityRows records={records} />
+      ) : (
+        <p>{filtered ? 'No matching tickets' : 'No tickets yet.'}</p>
+      )}
+    </>
+  )
+}
 
+function ActivityRows({ records }) {
   return (
     <ol className="customer-activity">
       {records.map(({ reference, description, occurred, status }) => (
@@ -48,6 +63,7 @@ function Activity({ serial }) {
 }
 
 export default function CustomerHistory({ customer, onClose }) {
+  const [options, setOptions] = useState({})
   return (
     <CustomerDialog
       title="Customer details"
@@ -57,17 +73,18 @@ export default function CustomerHistory({ customer, onClose }) {
     >
       <div className="customer-record">
         <dl>
-          <dt>S.No.</dt>
-          <dd>{customer.serial}</dd>
           {customerFields.map(({ key, label }) => (
-            <Fragment key={key}>
+            <div key={key}>
               <dt>{label}</dt>
               <dd>{customer[key] || '—'}</dd>
-            </Fragment>
+            </div>
           ))}
         </dl>
-        <h3>Ticket history</h3>
-        <Activity serial={customer.serial} />
+        <div className="line activity-toolbar">
+          <h3>Ticket history</h3>
+          <RecordTools module="activity" options={options} onChange={setOptions} />
+        </div>
+        <Activity serial={customer.serial} options={options} />
       </div>
     </CustomerDialog>
   )
