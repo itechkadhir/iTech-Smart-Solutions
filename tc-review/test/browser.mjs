@@ -117,6 +117,8 @@ async function ticketReads(browser, origin, user) {
   await dialog.getByLabel('Job number').waitFor()
   assert.equal(await dialog.getByLabel('Find a saved customer').count(), 0)
   assert.equal(await dialog.getByLabel('Customer name').inputValue(), 'Test fixture')
+  assert.equal(await dialog.getByLabel('Customer type').inputValue(), 'Company')
+  assert.equal(await dialog.getByLabel('GST number').inputValue(), 'SYNTHETIC-GST')
   assert.equal(reads.filter(path => path === '/api/customers').length, 0)
   assert.ok(!reads.slice(beforeDialog).includes('/api/customers/search'))
   await dialog.getByRole('button', { name: 'Close', exact: true }).click()

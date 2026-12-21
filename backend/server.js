@@ -110,11 +110,11 @@ function customer(data) {
 
 const customerTypes = ['Company', 'Individual']
 
-function ticketCustomer(data, allowedTypes = ['Company']) {
+function ticketCustomer(data) {
   return {
     customer: read(data, 'customer'),
     name: read(data, 'name'),
-    type: choice(read(data, 'type') || 'Company', allowedTypes),
+    type: choice(read(data, 'type') || 'Company', customerTypes),
     contact: read(data, 'contact'),
     mobile: read(data, 'mobile', 50),
     ...customer(data),
@@ -142,7 +142,7 @@ function directoryCustomer(data, index) {
   try {
     check(data && typeof data === 'object' && !Array.isArray(data), 'Expected a customer record.')
     const row = {
-      ...ticketCustomer(data, customerTypes),
+      ...ticketCustomer(data),
       whatsapp: read(data, 'whatsapp', 50),
       gst: read(data, 'gst', 50),
     }
@@ -166,6 +166,11 @@ function currentRequestType(value) {
   return value
 }
 
+function ticketTime(value) {
+  check(typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:00\.000Z$/.test(value), 'Invalid ticket time.')
+  return timestamp(value.slice(0, 16))
+}
+
 function ticket(data, previousId) {
   const id = jobNumber(data, previousId)
   const requestType = choice(currentRequestType(read(data, 'requestType')) || 'Service request', [
@@ -177,10 +182,19 @@ function ticket(data, previousId) {
   const category = read(data, 'serviceCategory')
   const date = read(data, 'date', 30)
     || new Date().toISOString().slice(0, 16) + ':00.000Z'
-  check(/^\d{4}-\d\d-\d\dT\d\d:\d\d:00\.000Z$/.test(date), 'Invalid ticket time.')
+  const details = ticketCustomer(data)
+  // Omit hidden GST and leave existing values intact for older edit clients.
+  if (details.type === 'Company' && data.gst !== undefined) {
+    details.gst = read(data, 'gst', 50)
+  }
+  if (previousId && data.type === undefined) delete details.type
+
   return {
-    id, ...ticketCustomer(data),
-    date: timestamp(date.slice(0, 16)),
+    id, ...details,
+    date: ticketTime(date),
+    ...(data.promisedAt !== undefined && {
+      promisedAt: data.promisedAt === null ? null : ticketTime(data.promisedAt),
+    }),
     department: read(data, 'department'),
     priority: choice(read(data, 'priority') || 'Normal', ['Normal', 'High']),
     requestType,
@@ -200,6 +214,7 @@ function formatTicket(row) {
     ...row,
     requestType: currentRequestType(row.requestType),
     date: ticketTimestamp(row.date),
+    ...(row.promisedAt && { promisedAt: ticketTimestamp(row.promisedAt) }),
   }
 }
 

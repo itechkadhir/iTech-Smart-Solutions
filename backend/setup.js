@@ -19,20 +19,9 @@ const db = await mysql.createConnection({
 
 async function migrateCustomerType(table) {
   const [columns] = await db.query("SHOW COLUMNS FROM ?? WHERE Field = 'type'", [table])
-  if (table === 'customers') {
-    if (columns[0].Type === "enum('Company')") {
-      await db.query(
-        "ALTER TABLE customers MODIFY COLUMN type ENUM('Company','Individual') NOT NULL DEFAULT 'Company'",
-      )
-    }
-    return
-  }
-  if (columns[0].Type === "enum('Company')") return
-
-  // Convert existing rows before narrowing the allowed values, keeping IDs intact.
-  await db.query("UPDATE ?? SET type = 'Company' WHERE type <> 'Company'", [table])
+  if (columns[0].Type !== "enum('Company')") return
   await db.query(
-    "ALTER TABLE ?? MODIFY COLUMN type ENUM('Company') NOT NULL DEFAULT 'Company'",
+    "ALTER TABLE ?? MODIFY COLUMN type ENUM('Company','Individual') NOT NULL DEFAULT 'Company'",
     [table],
   )
 }

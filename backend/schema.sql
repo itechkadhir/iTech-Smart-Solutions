@@ -1,6 +1,6 @@
 CREATE TABLE IF NOT EXISTS tickets (
   id VARCHAR(100) PRIMARY KEY,
-  type ENUM('Company') NOT NULL DEFAULT 'Company',
+  type ENUM('Company','Individual') NOT NULL DEFAULT 'Company',
   customer VARCHAR(255) NOT NULL,
   name VARCHAR(255) NOT NULL,
   contact VARCHAR(255) NOT NULL,
@@ -23,7 +23,9 @@ CREATE TABLE IF NOT EXISTS tickets (
 
 ALTER TABLE tickets
   ADD COLUMN IF NOT EXISTS serviceCategory ENUM('Software','Hardware','None') NULL
-  AFTER requestType;
+  AFTER requestType,
+  ADD COLUMN IF NOT EXISTS gst VARCHAR(50) NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS promisedAt DATETIME NULL;
 
 CREATE TABLE IF NOT EXISTS service_reports (
   ticketId VARCHAR(100) PRIMARY KEY,

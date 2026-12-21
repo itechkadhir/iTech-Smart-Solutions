@@ -1,11 +1,11 @@
 import ChoicePicker from './ChoicePicker'
+import CustomerDialog from './CustomerDialog.jsx'
 import { useEffect, useRef, useState } from 'react'
-import { Check, ClipboardList, ContactRound, Pencil, TicketPlus, X } from 'lucide-react'
+import { Check, ChevronDown, ClipboardList, ContactRound, Pencil, PhoneCall, TicketPlus, X } from 'lucide-react'
 import './NewTicket.css'
 import TicketDateTime from './TicketDateTime.jsx'
 
 const departmentOptions = [
-  '',
   'IT',
   'SECURITY',
   'ELECTRICAL',
@@ -13,7 +13,7 @@ const departmentOptions = [
   'AUDIO VIDEO AV',
   'INTERCOM',
   'SOFTWARE',
-].map(value => ({ value, label: value || 'Select department' }))
+]
 
 const requestTypes = [
   'Service request',
@@ -23,6 +23,60 @@ const requestTypes = [
 ]
 
 const serviceCategories = ['Software', 'Hardware', 'None']
+
+function DepartmentPicker() {
+  const [department, setDepartment] = useState('')
+  const [open, setOpen] = useState(false)
+
+  function choose(value) {
+    setDepartment(value)
+    setOpen(false)
+  }
+
+  return (
+    <div className="department-field" onCancel={event => event.stopPropagation()}>
+      <input type="hidden" name="department" value={department} />
+      <label>
+        Department
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          aria-label={`Department: ${department || 'Select department'}`}
+          onClick={() => setOpen(true)}
+        >
+          {department || 'Select department'}
+          <ChevronDown size={16} aria-hidden="true" />
+        </button>
+      </label>
+      {open && (
+        <CustomerDialog
+          title="Select department"
+          icon={ClipboardList}
+          className="department-dialog"
+          onClose={() => setOpen(false)}
+        >
+          <div className="department-options">
+            {departmentOptions.map(value => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={department === value}
+                data-initial-focus={value === (department || departmentOptions[0]) || undefined}
+                onClick={() => choose(value)}
+              >
+                {value}
+                {department === value && <Check size={17} aria-hidden="true" />}
+              </button>
+            ))}
+            {department && (
+              <button type="button" onClick={() => choose('')}>Clear selection</button>
+            )}
+          </div>
+        </CustomerDialog>
+      )}
+    </div>
+  )
+}
 
 function RequestOptions({ label, name, options, value, onChange }) {
   return (
@@ -105,6 +159,37 @@ function localTimestamp(now = new Date()) {
   return local.toISOString().slice(0, 16).split('T')
 }
 
+function PromisedDateTime({ value }) {
+  const [[day, time], setPromise] = useState(() =>
+    value ? localTimestamp(new Date(value)) : ['', ''],
+  )
+
+  return (
+    <section className="ticket-section" aria-label="Promised date and time">
+      <label>
+        Promised date
+        <input
+          type="date"
+          name="promisedDay"
+          value={day}
+          required={Boolean(time)}
+          onChange={event => setPromise([event.target.value, time])}
+        />
+      </label>
+      <label>
+        Promised time
+        <input
+          type="time"
+          name="promisedTime"
+          value={time}
+          required={Boolean(day)}
+          onChange={event => setPromise([day, event.target.value])}
+        />
+      </label>
+    </section>
+  )
+}
+
 export default function NewTicket({
   onSave,
   initialCustomer,
@@ -112,10 +197,11 @@ export default function NewTicket({
   onClose,
 }) {
   const dialog = useRef(null)
-  const [department, setDepartment] = useState('')
   const [priority, setPriority] = useState(editing?.priority ?? 'Normal')
   const [[initialDay, initialTime]] = useState(() => localTimestamp(editing?.date))
   const customer = editing ?? initialCustomer
+  const [customerType, setCustomerType] = useState(customer?.type ?? 'Company')
+  const [gst, setGst] = useState(customer?.gst ?? '')
   const Icon = editing ? Pencil : TicketPlus
 
   useEffect(() => {
@@ -131,7 +217,7 @@ export default function NewTicket({
     event.preventDefault()
     const form = event.currentTarget
     const data = Object.fromEntries(new FormData(form))
-    const { day, time, ...fields } = data
+    const { day, time, promisedDay, promisedTime, ...fields } = data
     const jobNumber = fields.id.trim()
 
     function duplicate() {
@@ -148,6 +234,7 @@ export default function NewTicket({
       name: fields.name.trim(),
       issue: fields.issue.trim(),
       date: new Date((day || initialDay) + 'T' + (time || initialTime)),
+      promisedAt: promisedDay && promisedTime ? new Date(promisedDay + 'T' + promisedTime) : null,
     }, duplicate)
   }
 
@@ -162,8 +249,24 @@ export default function NewTicket({
       </div>
       <form onSubmit={submit}>
         <div className="ticket-fields">
+          <section className="ticket-section" aria-labelledby="called-title">
+            <h3 className="full" id="called-title"><PhoneCall size={18} /> Customer called</h3>
+            <TicketDateTime date={initialDay} time={initialTime} />
+          </section>
+
           <section className={editing ? 'ticket-section' : 'ticket-section new-ticket-customer'}>
             <h3 className="full"><ContactRound size={18} /> Customer details</h3>
+            <label className="full">
+              Customer type
+              <select
+                name="type"
+                value={customerType}
+                onChange={event => setCustomerType(event.target.value)}
+              >
+                <option>Company</option>
+                <option>Individual</option>
+              </select>
+            </label>
             <label>
               Job number
               <input
@@ -175,7 +278,7 @@ export default function NewTicket({
               />
             </label>
             <label>
-              {editing ? 'Company name' : 'Customer name'}
+              {editing && customerType === 'Company' ? 'Company name' : 'Customer name'}
               <input name="name" defaultValue={customer?.name ?? ''} />
             </label>
             <label>
@@ -190,6 +293,17 @@ export default function NewTicket({
               Email ID
               <input name="email" defaultValue={customer?.email ?? ''} type="email" autoComplete="email" />
             </label>
+            {customerType === 'Company' && (
+              <label>
+                GST number
+                <input
+                  name="gst"
+                  value={gst}
+                  onChange={event => setGst(event.target.value)}
+                  maxLength={50}
+                />
+              </label>
+            )}
             <label className="full">
               Address
               <textarea name="address" defaultValue={customer?.address ?? ''} rows="2" autoComplete="street-address" />
@@ -204,13 +318,7 @@ export default function NewTicket({
                 <input name="department" defaultValue={editing.department} />
               </label>
             ) : (
-              <ChoicePicker
-                label="Department"
-                name="department"
-                value={department}
-                onChange={setDepartment}
-                options={departmentOptions}
-              />
+              <DepartmentPicker />
             )}
             <ChoicePicker
               label="Priority"
@@ -220,8 +328,9 @@ export default function NewTicket({
               options={['Normal', 'High'].map(value => ({ value, label: value }))}
             />
             <RequestFields editing={editing} />
-            <TicketDateTime date={initialDay} time={initialTime} />
           </section>
+
+          <PromisedDateTime value={editing?.promisedAt} />
         </div>
         <div className="ticket-footer">
           <button type="button" onClick={close}>Cancel</button>

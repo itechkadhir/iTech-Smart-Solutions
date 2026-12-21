@@ -3,7 +3,7 @@ import { customerKey } from '../shared/customerKey.mjs'
 import { orderBy, seekAfter, ticketFilters, ticketOrder } from './recordOrder.js'
 
 const customerFields =
-  'c.serial, c.customer, c.name, c.contact, c.mobile, c.email, c.gst, c.address, c.whatsapp'
+  'c.serial, c.customer, c.type, c.name, c.contact, c.mobile, c.email, c.gst, c.address, c.whatsapp'
 const ticketFields =
   'id, customer, name, mobile, email, historyKey, department, priority, requestType, issue, date, status'
 const directorySize = 64
@@ -70,7 +70,7 @@ export async function searchCustomers(db, search, before, history) {
   // Only rank keys. Keep large addresses out of the window's temporary rows.
   const count = before ? 'NULL' : 'COUNT(*) OVER ()'
   const [rows] = await db.execute(
-    `SELECT ${customerFields}, ${history ? 'c.type, ' : ''}p.matches, ${nameKey} AS nameKey FROM (
+    `SELECT ${customerFields}, p.matches, ${nameKey} AS nameKey FROM (
        SELECT c.serial, ${count} AS matches FROM customers c ${where}
        ORDER BY ${order} LIMIT ${size + 1}
      ) p JOIN customers c ON c.serial = p.serial ORDER BY ${order}`,
