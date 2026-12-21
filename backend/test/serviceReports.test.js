@@ -44,3 +44,19 @@ test('invalid field values cannot replace a saved report', () => {
     assert.ok(validateReport({ ...report, ...fields }))
   }
 })
+
+test('report pricing rejects conflicting taxes, altered service charges and invalid products', () => {
+  const service = { price: '118', inclusive: true, sgst: 9, cgst: 9, tax118: false }
+  const product = { ...service, id: 1, name: 'Laptop', quantity: 2 }
+  const valid = { ...report, charges: '100.00', pricing: { service, products: [product] } }
+  assert.equal(validateReport(valid), null)
+  assert.ok(validateReport({ ...valid, charges: '500' }))
+  assert.ok(validateReport({ ...valid, includeGST: true }))
+  for (const invalid of [
+    { sgst: 18 }, { cgst: 18 }, { sgst: 11 }, { tax118: true },
+    { quantity: 0 }, { quantity: 1.5 }, { price: '0.001' }, { price: '-1' },
+    { price: '1e4' }, { price: '99999999999', quantity: 4000000 }, { price: 12 },
+  ]) {
+    assert.ok(validateReport({ ...valid, pricing: { service, products: [{ ...product, ...invalid }] } }))
+  }
+})

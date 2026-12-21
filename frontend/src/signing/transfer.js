@@ -10,7 +10,10 @@ export async function staff(action, body, options = {}) {
   })
   if (!response.ok) {
     const result = await response.json().catch(() => null)
-    throw new Error(result?.error || 'Remote signing is unavailable. Try Sign on Device.')
+    const fallback = action === 'agreement' || action === 'agreement-email'
+      ? 'Customer signing is unavailable. Check the signing service.'
+      : 'Remote signing is unavailable. Try Sign on Device.'
+    throw new Error(result?.error || fallback)
   }
   return response
 }
@@ -18,7 +21,11 @@ export async function staff(action, body, options = {}) {
 // A single open POST receives the handoff. Blank lines keep the connection
 // alive through proxies. Network chunks need not align with JSON messages.
 export async function receive(ticketId, signal, onEvent) {
-  const response = await staff('generate', { ticketId }, { signal })
+  return receiveStream('generate', { ticketId }, signal, onEvent)
+}
+
+export async function receiveStream(action, body, signal, onEvent) {
+  const response = await staff(action, body, { signal })
   if (!response.headers.get('content-type')?.startsWith('application/x-ndjson')) {
     throw new Error('The temporary signing service is unavailable.')
   }

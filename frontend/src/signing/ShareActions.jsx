@@ -81,9 +81,6 @@ export default function ShareActions({ link, smtp, send, busy }) {
               ? 'Press Send in WhatsApp or Messages. Carrier charges may apply.'
               : 'No valid customer mobile number. Copy the message to share manually.'}
           </p>
-          {!smtp && (
-            <p>Email unavailable. Configure SMTP on the server to send by email.</p>
-          )}
           {smtp && !link.ticket.email && <p>No customer email address on this report.</p>}
         </>
       )}

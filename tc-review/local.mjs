@@ -40,6 +40,8 @@ try {
       PUBLIC_APP_URL: 'http://127.0.0.1:' + (config.SIGNING_PORT || '3012'),
       SIGNING_LOCAL_ONLY: config.PUBLIC_APP_URL ? 'false' : 'true',
       ...config,
+      // The temporary origin is scoped to this launch, never written to .env.
+      AGREEMENT_TEST_ORIGIN: process.env.ITECH_AGREEMENT_TEST_ORIGIN || '',
       SystemRoot: process.env.SystemRoot,
       PORT: String(apiPort),
     },

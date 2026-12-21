@@ -1,0 +1,67 @@
+.option-field {
+  min-width: 0;
+}
+
+.tickets .option-field > label > button {
+  justify-content: space-between;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--outline);
+  background: var(--surface);
+  font-weight: 420;
+  min-width: 0;
+  text-align: left;
+}
+
+.option-field > label > button span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.option-field svg {
+  flex: none;
+}
+
+.tickets .report-grid .option-field > label > button {
+  background: var(--input);
+  padding: 0 10px;
+}
+
+.customer-dialog.option-popup {
+  width: min(400px, 94vw);
+}
+
+.popup-options {
+  display: grid;
+  gap: 7px;
+  padding: 16px;
+}
+
+.tickets .popup-options button[aria-pressed] {
+  justify-content: space-between;
+  border: 1px solid var(--outline);
+  min-height: 44px;
+  height: auto;
+  padding-block: 9px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.popup-options button[aria-pressed="true"] {
+  background: var(--selected);
+  color: var(--accent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .option-popup[open] {
+    animation: open-options 150ms ease-out;
+  }
+
+  @keyframes open-options {
+    from {
+      opacity: 0;
+      transform: translateY(6px) scale(0.98);
+    }
+  }
+}

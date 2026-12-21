@@ -1,3 +1,4 @@
+import { approve, localSigning } from './agreements.mjs'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { stage, grantTeamTables } from './stage.mjs'
@@ -51,6 +52,9 @@ async function inventory(db, feature = false) {
 
 async function hostWorkflow(origin, setup = false) {
   async function api(path, method = 'GET', body) {
+    if (path === 'tickets' && method === 'POST') {
+      body = { ...body, agreement: await approve(origin, body) }
+    }
     const r = await fetch(origin + '/api/' + path, {
       method,
       headers: { 'content-type': 'application/json' },
@@ -263,7 +267,8 @@ async function recurrence(client) {
 }
 
 await stage(async ({ host, admin, hostPool, featurePool, serve }) => {
-  const before = await serve(() => host.before(hostPool))
+  const signing = await localSigning(serve, hostPool)
+  const before = await serve(url => host.before(hostPool, { signatures: signing(url) }))
   const baseline = await hostWorkflow(before.origin, true)
   const original = await inventory(admin)
   const sessions = new Map()

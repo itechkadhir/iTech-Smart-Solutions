@@ -19,6 +19,7 @@ import assert from 'node:assert/strict'
 import { build } from '../../frontend/node_modules/vite/dist/node/index.js'
 import react from '../../frontend/node_modules/@vitejs/plugin-react/dist/index.js'
 import mysql from '../../backend/node_modules/mysql2/promise.js'
+import { grantProducts, migrateProducts } from '../../backend/products/migration.js'
 import { createRequire } from 'node:module'
 
 const token = () => randomBytes(20).toString('hex')
@@ -98,6 +99,7 @@ export async function database(dir) {
     await admin.query('USE synthetic')
     const schema = readFileSync('../backend/schema.sql', 'utf8')
     for (const s of schema.split(';')) if (s.trim()) await admin.query(s)
+    await migrateProducts(admin)
     const users = {}
     for (const user of ['test_host', 'test_tc']) {
       users[user] = { ...config, user, password: token(), database: 'synthetic' }
@@ -106,6 +108,8 @@ export async function database(dir) {
         users[user].password,
       ])
     }
+    await grantProducts(admin, 'synthetic', 'test_host')
+    await admin.query("GRANT SELECT, INSERT ON synthetic.ticket_signatures TO 'test_host'@'127.0.0.1'")
     for (const t of ['customers', 'tickets', 'service_reports'])
       await admin.query(
         "GRANT SELECT,INSERT,UPDATE,DELETE ON synthetic.?? TO 'test_host'@'127.0.0.1'",
@@ -151,6 +155,7 @@ export async function prepare(dir) {
   mkdirSync(join(front, 'public'))
   cpSync('../frontend/public/mark.svg', join(front, 'public/mark.svg'))
   cpSync('../frontend/index.html', join(front, 'index.html'))
+  cpSync('../backend/products', join(back, 'products'), { recursive: true })
   cpSync('../backend/tc', join(back, 'tc'), { recursive: true, filter: allowlist })
   cpSync('../shared/tc', join(dir, 'shared', 'tc'), { recursive: true, filter: allowlist })
   put('shared/customerKey.mjs', source('shared/customerKey.mjs'))

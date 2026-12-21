@@ -72,7 +72,7 @@
   font-weight: 480;
 }
 
-.metric:first-of-type {
+.overview .line + .metric-row {
   margin-top: 14px;
 }
 
@@ -80,7 +80,7 @@
   color: var(--progress-color);
 }
 
-.metric:nth-of-type(2) svg:first-child {
+[data-layout-item="Pending tickets"] .metric svg:first-child {
   color: light-dark(#bc7410, #ffc364);
 }
 

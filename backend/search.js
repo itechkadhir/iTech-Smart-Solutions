@@ -1,4 +1,4 @@
-import { recordPageSize } from '../shared/recordOptions.mjs'
+import { recordPageSize, serviceCallTypes } from '../shared/recordOptions.mjs'
 import { customerKey } from '../shared/customerKey.mjs'
 import { orderBy, seekAfter, ticketFilters, ticketOrder } from './recordOrder.js'
 
@@ -120,7 +120,12 @@ export async function searchTickets(db, search, format) {
   for (const key of ['status', 'department']) {
     if (search[key]) tests.push(`BINARY t.${key} = ${bind(search[key])}`)
   }
-  if (search.requestType) {
+  if (serviceCallTypes.includes(search.requestType)) {
+    tests.push(`EXISTS (
+      SELECT 1 FROM service_reports r WHERE r.ticketId = t.id
+        AND JSON_UNQUOTE(JSON_EXTRACT(r.details, '$.serviceType')) = ${bind(search.requestType)}
+    )`)
+  } else if (search.requestType) {
     const types = [search.requestType]
     if (search.requestType === 'Project') types.push('New project / Installation')
     if (search.requestType === 'Service request') types.push('Service request / Calls')

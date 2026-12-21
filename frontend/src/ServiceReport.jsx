@@ -2,14 +2,18 @@ import { useEffect, useRef, useState } from 'react'
 import { Download, FileText, Printer, Save } from 'lucide-react'
 import SignatureSection from './signing/SignatureSection.jsx'
 import CustomerDialog from './CustomerDialog.jsx'
+import OptionPopup from './OptionPopup.jsx'
 import { contactFields, TicketFields } from './TicketFields.jsx'
-import { reportAmounts } from './reportAmounts.js'
+import ReportCharges from './ReportCharges.jsx'
+import { pricedAmounts, priceValue, reportPricing } from './reportPricing.js'
 import { serviceTerms } from './serviceTerms.js'
 import { loadServiceReport, saveServiceReport } from './useRecords.js'
+import { serviceCallTypes } from '../../shared/recordOptions.mjs'
 import './ServiceReport.css'
 
 const defaultEngineer = 'R. Kadhirvelan'
-const defaultServiceType = 'On-Call Service'
+const defaultServiceType = serviceCallTypes[0]
+const serviceOptions = serviceCallTypes.map(value => ({ value, label: value }))
 const loadPdf = () => import('./reportPdf.js')
 const preparePdf = () => loadPdf().catch(() => {})
 const customerFields = [
@@ -26,53 +30,14 @@ function initialReport(ticket) {
     serviceType: defaultServiceType,
     action: '',
     recommendation: '',
-    charges: '',
+    charges: ticket.approximateServiceCharge ?? '',
     includeGST: false,
     engineer: defaultEngineer,
     otherEngineer: '',
   }
 }
 
-function Charges({ report, amounts, onChange }) {
-  return (
-    <>
-      <label>
-        Charges (₹)
-        <input
-          name="charges"
-          inputMode="decimal"
-          placeholder="0.00"
-          value={report.charges}
-          onChange={onChange}
-          aria-invalid={!amounts}
-          aria-describedby={!amounts ? 'charges-error' : undefined}
-        />
-      </label>
-      <label className="gst-option">
-        <input
-          type="checkbox"
-          name="includeGST"
-          checked={report.includeGST}
-          onChange={onChange}
-        />
-        Add 18% GST
-      </label>
-      {amounts ? (
-        <output className="report-total">
-          {amounts.gst && <span>GST (18%) {amounts.gst}</span>}
-          <strong>Total amount {amounts.total || '—'}</strong>
-          {amounts.words}
-        </output>
-      ) : (
-        <p role="alert" id="charges-error">
-          Enter a non-negative amount with up to two decimal places.
-        </p>
-      )}
-    </>
-  )
-}
-
-export default function ServiceReport({ ticket, onClose }) {
+export default function ServiceReport({ ticket, onClose, onServiceTypeChange }) {
   const [saved, setSaved] = useState(undefined)
   const [failed, setFailed] = useState(false)
 
@@ -115,7 +80,10 @@ export default function ServiceReport({ ticket, onClose }) {
     <ReportEditor
       ticket={ticket}
       saved={saved}
-      onSaved={setSaved}
+      onSaved={report => {
+        setSaved(report)
+        if (report.serviceType !== saved?.serviceType) onServiceTypeChange?.()
+      }}
       onClose={onClose}
     />
   )
@@ -129,7 +97,8 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
   const signature = useRef(null)
   const signedUrls = useRef(new Set())
   const printButton = useRef(null)
-  const amounts = reportAmounts(report.charges, report.includeGST)
+  const pricing = reportPricing(report, ticket.products)
+  const amounts = pricedAmounts(report, ticket.advanceAmount)
   const dirty = report !== saved
 
   useEffect(() => {
@@ -225,14 +194,26 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
     }
   }
 
-  function update(event) {
-    const { name, value, type, checked } = event.target
+  function updateField(name, value) {
+    if (report[name] === value) return
     signature.current = null
     setError('')
-    setReport(previous => ({
-      ...previous,
-      [name]: type === 'checkbox' ? checked : value,
-    }))
+    setReport(previous => {
+      if (name === 'pricing') {
+        return {
+          ...previous,
+          pricing: value,
+          charges: priceValue(value.service, false),
+          includeGST: false,
+        }
+      }
+      return { ...previous, [name]: value }
+    })
+  }
+
+  function update(event) {
+    const { name, value, type, checked } = event.target
+    updateField(name, type === 'checkbox' ? checked : value)
   }
 
   function field(name) {
@@ -271,33 +252,28 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
             Service product description
             <input {...field('product')} />
           </label>
-          <label>
-            Type of service call
-            <select {...field('serviceType')}>
-              {report.serviceType !== defaultServiceType && (
-                <option hidden value={report.serviceType}>
-                  {report.serviceType || 'Not specified'}
-                </option>
-              )}
-              <option>{defaultServiceType}</option>
-            </select>
-          </label>
+          <OptionPopup
+            label="Type of service call"
+            value={report.serviceType}
+            options={serviceOptions}
+            onChange={value => updateField('serviceType', value)}
+          />
           <label className="report-wide">
             Action taken by the service engineer
             <textarea rows="3" {...field('action')} />
           </label>
           <label className="report-wide">
-            Recommended action
+            Service engineer&apos;s recommendation
             <textarea rows="2" {...field('recommendation')} />
           </label>
         </div>
 
         <h3>Charges and service engineer</h3>
         <div className="report-grid">
-          <Charges
-            report={report}
+          <ReportCharges
+            pricing={pricing}
             amounts={amounts}
-            onChange={update}
+            onChange={value => updateField('pricing', value)}
           />
           <label>
             Service engineer

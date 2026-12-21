@@ -3,7 +3,13 @@ import express from 'express'
 import mysql from 'mysql2/promise'
 import { existingCustomerIds, insertCustomers } from './customerLookup.js'
 import { searchCustomers, searchTickets, ticketHistory, ticketPage } from './search.js'
-import { recordPageSize, validOptions } from '../shared/recordOptions.mjs'
+import { customerKey } from '../shared/customerKey.mjs'
+import {
+  recordPageSize,
+  ticketAmountFields,
+  ticketAmountPattern,
+  validOptions,
+} from '../shared/recordOptions.mjs'
 import {
   activityCursor,
   customerActivity,
@@ -12,7 +18,9 @@ import {
   ticketRows,
   ticketTimestamp,
 } from './readModels.js'
-import { validateReport } from './serviceReports.js'
+import { registerCatalog } from './products/master.js'
+import { resolveTicketProducts, saveTicket, ticketProducts } from './products/tickets.js'
+import { sameReportProducts, validateReport } from './serviceReports.js'
 import { tasksCalendar } from './tc/routes.mjs'
 import { teamAccess } from './tc/team.mjs'
 
@@ -68,7 +76,14 @@ app.get('/api/health', async (req, res) => {
   }
 })
 
-if (signatures) app.use('/api/signatures', signatures)
+if (signatures) {
+  app.locals.prepareAgreement = async (data) => {
+    const values = ticket(data)
+    const lines = await resolveTicketProducts(db, values, data, { check, read })
+    return { values, lines }
+  }
+  app.use('/api/signatures', signatures)
+}
 
 app.post('/api/customers/import', express.json({ limit: '5mb' }), importCustomers)
 app.use(express.json({ limit: '128kb' }))
@@ -171,6 +186,18 @@ function ticketTime(value) {
   return timestamp(value.slice(0, 16))
 }
 
+function ticketAmounts(data) {
+  const amounts = {}
+  for (const [key, label] of ticketAmountFields) {
+    // Omitted fields from older clients must not clear existing amounts.
+    if (data[key] === undefined) continue
+    const value = read(data, key, 13)
+    check(!value || ticketAmountPattern.test(value), 'Invalid amount for ' + label + '.')
+    amounts[key] = value ? Number(value).toFixed(2) : null
+  }
+  return amounts
+}
+
 function ticket(data, previousId) {
   const id = jobNumber(data, previousId)
   const requestType = choice(currentRequestType(read(data, 'requestType')) || 'Service request', [
@@ -191,6 +218,7 @@ function ticket(data, previousId) {
 
   return {
     id, ...details,
+    ...ticketAmounts(data),
     date: ticketTime(date),
     ...(data.promisedAt !== undefined && {
       promisedAt: data.promisedAt === null ? null : ticketTime(data.promisedAt),
@@ -198,7 +226,7 @@ function ticket(data, previousId) {
     department: read(data, 'department'),
     priority: choice(read(data, 'priority') || 'Normal', ['Normal', 'High']),
     requestType,
-    serviceCategory: requestType === 'Service request' && category
+    serviceCategory: ['Service request', 'Product sales'].includes(requestType) && category
       ? choice(category, ['Software', 'Hardware', 'None'])
       : null,
     product: read(data, 'product'),
@@ -217,6 +245,8 @@ function formatTicket(row) {
     ...(row.promisedAt && { promisedAt: ticketTimestamp(row.promisedAt) }),
   }
 }
+
+registerCatalog(app, db, { check, read })
 
 app.get('/api/tickets', async (req, res) => {
   if (req.query.view === 'dashboard') {
@@ -312,25 +342,48 @@ app.post('/api/tickets/history', async (req, res) => {
   res.json(options.paged ? { ...result, rows } : rows)
 })
 
+// A ticket can be reassigned. Never show its original signature under another customer.
+function signatureCustomer(ticket) {
+  return createHash('sha256').update(JSON.stringify([customerKey(ticket), ticket.name])).digest()
+}
+
 app.get('/api/tickets/:id', async (req, res) => {
-  const [[row]] = await db.execute('SELECT * FROM tickets WHERE id = ?', [req.params.id])
-  check(row, 'Ticket no longer exists. Refresh the page.', 404)
+  const query = req.query.view === 'history'
+    ? `SELECT t.*, s.customerHash, s.strokes FROM tickets t
+         LEFT JOIN ticket_signatures s ON s.ticketId = t.id WHERE t.id = ?`
+    : 'SELECT * FROM tickets WHERE id = ?'
+  const [[record]] = await db.execute(query, [req.params.id])
+  check(record, 'Ticket no longer exists. Refresh the page.', 404)
+  const { customerHash, strokes, ...row } = record
+  if (customerHash?.equals(signatureCustomer(row))) {
+    row.creationSignature = typeof strokes === 'string' ? JSON.parse(strokes) : strokes
+  }
+  const products = await ticketProducts(db, row)
+  if (products.length) row.products = products
   res.json(formatTicket(row))
 })
 
 app.post('/api/tickets', async (req, res) => {
-  const values = ticket(req.body)
-  await db.query('INSERT INTO tickets SET ?', [values])
+  check(signatures, 'Customer signing is unavailable. Contact the administrator.', 503)
+  const { agreement, ...draft } = req.body ?? {}
+  const values = ticket(draft)
+  const required = 'Customer agreement is required for this ticket. Request a new signature.'
+  check(typeof agreement === 'string', required, 403)
+  await saveTicket(db, values, draft, null, {
+    check,
+    read,
+    authorizeCreation(lines) {
+      const signature = signatures.consumeAgreement(agreement, draft, lines)
+      check(signature, required, 403)
+      return { ...signature, customerHash: signatureCustomer(values) }
+    },
+  })
   res.status(201).json(formatTicket({ ...values, status: 'New' }))
 })
 
 app.put('/api/tickets/:id', async (req, res) => {
   const values = ticket(req.body, req.params.id)
-  const [result] = await db.query(
-    'UPDATE tickets SET ? WHERE id = ?',
-    [values, req.params.id],
-  )
-  check(result.affectedRows, 'Ticket no longer exists. Refresh the page.', 404)
+  await saveTicket(db, values, req.body, req.params.id, { check, read })
   res.json(formatTicket(values))
 })
 
@@ -349,6 +402,22 @@ app.get('/api/tickets/:id/report', async (req, res) => {
 app.put('/api/tickets/:id/report', async (req, res) => {
   const error = validateReport(req.body)
   check(!error, error)
+  const prices = req.body.pricing?.products
+  if (prices) {
+    const [[ticket]] = await db.execute(
+      `SELECT t.id, t.product, t.brand, t.model, r.details FROM tickets t
+       LEFT JOIN service_reports r ON r.ticketId = t.id WHERE t.id = ?`,
+      [req.params.id],
+    )
+    check(ticket, 'Ticket no longer exists. Refresh the page.', 404)
+    const saved = typeof ticket.details === 'string' ? JSON.parse(ticket.details) : ticket.details
+    const previous = saved?.pricing?.products
+    // Keep historical prices attached to their original product descriptions and quantities.
+    if (!previous || !sameReportProducts(prices, previous)) {
+      const products = await ticketProducts(db, ticket)
+      check(sameReportProducts(prices, products), 'Ticket products changed. Reopen the ticket.', 409)
+    }
+  }
   const [result] = await db.execute(
     `INSERT INTO service_reports (ticketId, details)
      SELECT id, ? FROM tickets WHERE id = ?

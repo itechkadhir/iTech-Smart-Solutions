@@ -1,57 +1,13 @@
 import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
-import { PenLine } from 'lucide-react'
-import CustomerDialog from '../CustomerDialog.jsx'
+import DeviceReview from './DeviceReview.jsx'
 import { consent } from './consent.js'
+import { emailDraft } from './emailDraft.js'
 import { reportView } from './reportView.js'
 import { receive, staff } from './transfer.js'
+import SignaturePreview from './SignaturePreview.jsx'
 import './SignatureSection.css'
 
 const ShareActions = lazy(() => import('./ShareActions.jsx'))
-const SigningPage = lazy(() => import('./SigningPage.jsx'))
-
-function DeviceReview({ snapshot, onSubmit, close }) {
-  return createPortal(
-    <div className="tickets" onCancel={(event) => event.stopPropagation()}>
-      <CustomerDialog
-        className="device-review"
-        title="Customer E-Signature"
-        icon={PenLine}
-        onClose={close}
-      >
-        <div tabIndex={-1} data-initial-focus>
-          <Suspense fallback={<p>Opening report…</p>}>
-            <SigningPage initialData={{ snapshot, consent }} submit={onSubmit} />
-          </Suspense>
-        </div>
-      </CustomerDialog>
-    </div>,
-    document.body,
-  )
-}
-
-function SignaturePreview({ ink }) {
-  return (
-    <div className="signature-preview">
-      <svg viewBox="0 0 900 300" role="img" aria-label="Temporary signature">
-        {ink.strokes.map((stroke, index) => (
-          <polyline
-            key={index}
-            points={stroke.join(' ')}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="4"
-          />
-        ))}
-      </svg>
-      <div>
-        <strong>{ink.name}</strong>
-        <p>{ink.signedAt}</p>
-        {ink.remarks && <p>{ink.remarks}</p>}
-      </div>
-    </div>
-  )
-}
 
 export default function SignatureSection({
   ticket,
@@ -198,6 +154,8 @@ export default function SignatureSection({
   }
 
   const connecting = status === 'Connecting…'
+  const offerDraft = !dirty && !connecting && !link?.smtp
+  const draft = offerDraft ? emailDraft(ticket, report.date, link) : ''
   return (
     <details className="signature-section">
       <summary>Customer E-Signature {status && <span>{status}</span>}</summary>
@@ -205,7 +163,13 @@ export default function SignatureSection({
         Temporary only. Editing, closing or reloading this report clears the signature. Save
         Report never stores it.
       </p>
-      {ink && <SignaturePreview ink={ink} />}
+      {ink && (
+        <SignaturePreview strokes={ink.strokes}>
+          <strong>{ink.name}</strong>
+          <p>{ink.signedAt}</p>
+          {ink.remarks && <p>{ink.remarks}</p>}
+        </SignaturePreview>
+      )}
       <div className="actions">
         <button
           type="button"
@@ -215,6 +179,16 @@ export default function SignatureSection({
         >
           Preview Service Report
         </button>
+        {draft && (
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy}
+            onClick={() => window.location.assign(draft)}
+          >
+            Open Email Draft
+          </button>
+        )}
         {!ink && status !== 'Correction Requested' && !link && !connecting && (
           <button
             type="button"
@@ -244,10 +218,18 @@ export default function SignatureSection({
           </button>
         )}
       </div>
+      {draft && (
+        <p>
+          {link && !link.preview
+            ? 'Review the signing link and press Send in your email app.'
+            : 'Attach the saved PDF in your email app before sending.'}
+        </p>
+      )}
+      {offerDraft && !draft && <p>A valid customer email address is needed for a draft.</p>}
       {dirty && !ink && <p>Save Report before generating a remote link.</p>}
       {local && (
         <DeviceReview
-          snapshot={reportView(ticket, report, amounts)}
+          review={{ snapshot: reportView(ticket, report, amounts), consent }}
           onSubmit={finish}
           close={() => setLocal(false)}
         />

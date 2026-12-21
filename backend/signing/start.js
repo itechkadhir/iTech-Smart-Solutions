@@ -15,5 +15,27 @@ export async function startSigning(db, env) {
   const transfers = liveTransfers(db, config)
   const server = publicSite(transfers, config).listen(port, '127.0.0.1')
   await once(server, 'listening')
+  // Give emailed ticket agreements their own public origin, independent of reports.
+  const agreementUrl = env.AGREEMENT_PUBLIC_URL || env.AGREEMENT_TEST_ORIGIN
+  if (config.preview && agreementUrl) {
+    try {
+      const { origin } = signingConfig({ PUBLIC_APP_URL: agreementUrl })
+      const site = publicSite({
+        customer: (action, token, input) => transfers.customer(action, token, input, true),
+      }, { origin })
+      const listener = site.listen(3013, '127.0.0.1')
+      await once(listener, 'listening')
+      config.agreementOrigin = () => listener.listening ? origin : null
+    } catch {
+      console.warn('Agreement signing unavailable. Check the HTTPS origin and port 3013. Using local preview.')
+    }
+  } else if (config.preview && env.AGREEMENT_WIFI_IP) {
+    try {
+      const { startWifiSigning } = await import('./wifi.js')
+      config.agreementOrigin = await startWifiSigning(transfers, env, port)
+    } catch {
+      console.warn('Wi-Fi signing unavailable. Check the address and certificate. Using local preview.')
+    }
+  }
   return staffRoutes(transfers, env)
 }

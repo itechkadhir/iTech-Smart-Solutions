@@ -8,12 +8,13 @@ import {
   Ticket,
   X,
 } from 'lucide-react'
-import { contactFields, serviceFields, TicketFields } from './TicketFields.jsx'
+import { contactFields, productFields, serviceFields, TicketFields } from './TicketFields.jsx'
 import { customerKey } from './tickets.js'
 import { useRecordPage } from './usePages.js'
 import Pagination from './Pagination.jsx'
 import TicketDetail from './TicketDetail.jsx'
 import RecordTools from './RecordTools.jsx'
+import SignaturePreview from './signing/SignaturePreview.jsx'
 import './TicketHistory.css'
 
 export function PriorityBadge({ ticket }) {
@@ -28,21 +29,6 @@ export function PriorityBadge({ ticket }) {
 }
 
 function TicketStatus({ ticket, onUpdate }) {
-  const [editing, setEditing] = useState(false)
-  const completeButton = useRef(null)
-
-  function finishEditing() {
-    setEditing(false)
-    completeButton.current.focus()
-  }
-
-  async function saveCompletion(event) {
-    event.preventDefault()
-    const feedback = event.currentTarget.elements.feedback.value.trim()
-
-    if (await onUpdate(ticket.id, { status: 'Completed', feedback })) finishEditing()
-  }
-
   return (
     <>
       <div className="status-options" role="group" aria-label={`Status for ${ticket.id}`}>
@@ -50,40 +36,20 @@ function TicketStatus({ ticket, onUpdate }) {
         <button
           type="button"
           aria-pressed={ticket.status === 'Pending'}
-          onClick={async () => {
-            if (await onUpdate(ticket.id, { status: 'Pending' })) setEditing(false)
-          }}
+          onClick={() => onUpdate(ticket.id, { status: 'Pending' })}
         >
           <Clock3 size={16} /> Pending
         </button>
         <button
           className="primary"
-          ref={completeButton}
           type="button"
           aria-pressed={ticket.status === 'Completed'}
-          aria-expanded={editing}
-          onClick={() => setEditing(true)}
+          onClick={() => onUpdate(ticket.id, { status: 'Completed' })}
         >
           <CheckCircle2 size={16} /> Completed
         </button>
       </div>
-      {editing ? (
-        <form className="feedback-form" onSubmit={saveCompletion}>
-          <label>
-            Customer feedback (optional)
-            <textarea
-              name="feedback"
-              rows="3"
-              autoFocus
-              defaultValue={ticket.feedback ?? ''}
-            />
-          </label>
-          <div className="actions">
-            <button className="primary" type="submit">Save as completed</button>
-            <button type="button" onClick={finishEditing}>Cancel</button>
-          </div>
-        </form>
-      ) : ticket.feedback && (
+      {ticket.feedback && (
         <div className="saved-feedback">
           <strong>Customer feedback</strong>
           <p>{ticket.feedback}</p>
@@ -125,9 +91,14 @@ function HistoryEntry({ ticket, expanded, onUpdate, onReport }) {
         <ChevronDown className="history-chevron" size={18} />
       </summary>
       {(expanded || opened) && (
-        <TicketDetail ticket={ticket}>
-          {(detail) => (
-            <HistoryInfo ticket={detail} onReport={onReport} onUpdate={onUpdate} />
+        <TicketDetail ticket={ticket} history>
+          {(detail, signature) => (
+            <HistoryInfo
+              ticket={detail}
+              signature={signature}
+              onReport={onReport}
+              onUpdate={onUpdate}
+            />
           )}
         </TicketDetail>
       )}
@@ -135,7 +106,7 @@ function HistoryEntry({ ticket, expanded, onUpdate, onReport }) {
   )
 }
 
-function HistoryInfo({ ticket, onReport, onUpdate }) {
+function HistoryInfo({ ticket, signature, onReport, onUpdate }) {
   return (
     <div className="history-info">
       <div className="line">
@@ -152,7 +123,21 @@ function HistoryInfo({ ticket, onReport, onUpdate }) {
       </div>
       {ticket.issue && <p>{ticket.issue}</p>}
       <TicketFields ticket={ticket} fields={serviceFields} />
+      {(ticket.products ?? [ticket]).map((line, index) => (
+        <TicketFields
+          key={line.id}
+          title={ticket.products ? 'Product ' + (index + 1) : undefined}
+          ticket={{ ...line, serialNumbers: line.serials?.join(', ') }}
+          fields={productFields}
+        />
+      ))}
       <TicketFields ticket={ticket} fields={contactFields} />
+      {signature && (
+        <SignaturePreview strokes={signature} label="Ticket creation signature">
+          <strong>Customer e-signature</strong>
+          <p>At ticket creation · View only</p>
+        </SignaturePreview>
+      )}
       <TicketStatus ticket={ticket} onUpdate={onUpdate} />
     </div>
   )

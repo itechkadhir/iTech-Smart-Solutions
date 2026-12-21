@@ -1,19 +1,17 @@
 import ChoicePicker from './ChoicePicker'
-import CustomerDialog from './CustomerDialog.jsx'
+import OptionPopup from './OptionPopup.jsx'
 import { useEffect, useRef, useState } from 'react'
-import { Check, ChevronDown, ClipboardList, ContactRound, Pencil, PhoneCall, TicketPlus, X } from 'lucide-react'
+import { Check, ClipboardList, ContactRound, Pencil, PhoneCall, TicketPlus, X } from 'lucide-react'
+import {
+  departmentOptions,
+  ticketAmountFields,
+  ticketAmountPattern,
+} from '../../shared/recordOptions.mjs'
 import './NewTicket.css'
+import DeviceReview from './signing/DeviceReview.jsx'
+import TicketAgreement, { useTicketAgreement } from './signing/TicketAgreement.jsx'
 import TicketDateTime from './TicketDateTime.jsx'
-
-const departmentOptions = [
-  'IT',
-  'SECURITY',
-  'ELECTRICAL',
-  'RETAIL',
-  'AUDIO VIDEO AV',
-  'INTERCOM',
-  'SOFTWARE',
-]
+import ProductDetails, { initialProducts, productPayload } from './ProductDetails.jsx'
 
 const requestTypes = [
   'Service request',
@@ -24,57 +22,21 @@ const requestTypes = [
 
 const serviceCategories = ['Software', 'Hardware', 'None']
 
+const departments = departmentOptions.map(value => ({ value, label: value }))
+
 function DepartmentPicker() {
   const [department, setDepartment] = useState('')
-  const [open, setOpen] = useState(false)
-
-  function choose(value) {
-    setDepartment(value)
-    setOpen(false)
-  }
 
   return (
-    <div className="department-field" onCancel={event => event.stopPropagation()}>
-      <input type="hidden" name="department" value={department} />
-      <label>
-        Department
-        <button
-          type="button"
-          aria-haspopup="dialog"
-          aria-label={`Department: ${department || 'Select department'}`}
-          onClick={() => setOpen(true)}
-        >
-          {department || 'Select department'}
-          <ChevronDown size={16} aria-hidden="true" />
-        </button>
-      </label>
-      {open && (
-        <CustomerDialog
-          title="Select department"
-          icon={ClipboardList}
-          className="department-dialog"
-          onClose={() => setOpen(false)}
-        >
-          <div className="department-options">
-            {departmentOptions.map(value => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={department === value}
-                data-initial-focus={value === (department || departmentOptions[0]) || undefined}
-                onClick={() => choose(value)}
-              >
-                {value}
-                {department === value && <Check size={17} aria-hidden="true" />}
-              </button>
-            ))}
-            {department && (
-              <button type="button" onClick={() => choose('')}>Clear selection</button>
-            )}
-          </div>
-        </CustomerDialog>
-      )}
-    </div>
+    <OptionPopup
+      label="Department"
+      name="department"
+      value={department}
+      placeholder="Select department"
+      options={departments}
+      onChange={setDepartment}
+      clearable
+    />
   )
 }
 
@@ -100,13 +62,28 @@ function RequestOptions({ label, name, options, value, onChange }) {
   )
 }
 
-function RequestFields({ editing }) {
+function RequestFields({ editing, products, setProducts }) {
   const [requestType, setRequestType] = useState(editing?.requestType ?? '')
-  const [category, setCategory] = useState(editing?.serviceCategory ?? '')
+  const [category, setCategory] = useState(
+    editing?.requestType === 'Service request' ? editing.serviceCategory ?? '' : '',
+  )
+  const drafts = useRef(new Map())
   const isService = requestType === 'Service request'
+  const catalog = isService ? category : 'Manual'
   const showDetails = requestType && (
     !isService || category || editing?.requestType === 'Service request'
   )
+
+  function changeRequest(nextRequest, nextCategory) {
+    const nextCatalog = nextRequest === 'Service request' ? nextCategory : 'Manual'
+    if (catalog !== nextCatalog) {
+      // Keep each type's draft, but submit only the products currently shown.
+      drafts.current.set(catalog, products)
+      setProducts(drafts.current.get(nextCatalog) ?? initialProducts())
+    }
+    setRequestType(nextRequest)
+    setCategory(nextCategory)
+  }
 
   return (
     <>
@@ -115,7 +92,7 @@ function RequestFields({ editing }) {
         name="requestType"
         options={requestTypes}
         value={requestType}
-        onChange={setRequestType}
+        onChange={next => changeRequest(next, category)}
       />
       {isService && (
         <RequestOptions
@@ -123,24 +100,19 @@ function RequestFields({ editing }) {
           name="serviceCategory"
           options={serviceCategories}
           value={category}
-          onChange={setCategory}
+          onChange={next => changeRequest(requestType, next)}
         />
       )}
       <div className="request-details full" hidden={!showDetails}>
-        <div className="product-fields">
-          <label>
-            Product
-            <input name="product" defaultValue={editing?.product} />
-          </label>
-          <label>
-            Brand
-            <input name="brand" defaultValue={editing?.brand} />
-          </label>
-          <label>
-            Model number
-            <input name="model" defaultValue={editing?.model} />
-          </label>
-        </div>
+        <ProductDetails
+          key={catalog}
+          catalog={catalog}
+          visible={showDetails}
+          lines={products}
+          setLines={setProducts}
+          required={isService && ['Hardware', 'Software'].includes(category) &&
+            !(editing?.serviceCategory === category && !editing.products?.length)}
+        />
         <label>
           Problem or service needed
           <textarea
@@ -197,12 +169,16 @@ export default function NewTicket({
   onClose,
 }) {
   const dialog = useRef(null)
+  const [products, setProducts] = useState(() => initialProducts(editing))
   const [priority, setPriority] = useState(editing?.priority ?? 'Normal')
   const [[initialDay, initialTime]] = useState(() => localTimestamp(editing?.date))
   const customer = editing ?? initialCustomer
   const [customerType, setCustomerType] = useState(customer?.type ?? 'Company')
   const [gst, setGst] = useState(customer?.gst ?? '')
+  const agreement = useTicketAgreement()
+  const [email, setEmail] = useState(customer?.email ?? '')
   const Icon = editing ? Pencil : TicketPlus
+  const PriorityPicker = editing ? ChoicePicker : OptionPopup
 
   useEffect(() => {
     dialog.current.showModal()
@@ -213,21 +189,15 @@ export default function NewTicket({
     onClose()
   }
 
-  function submit(event) {
-    event.preventDefault()
-    const form = event.currentTarget
+  function ticketData(form) {
     const data = Object.fromEntries(new FormData(form))
     const { day, time, promisedDay, promisedTime, ...fields } = data
     const jobNumber = fields.id.trim()
 
-    function duplicate() {
-      if (!form.isConnected || form.elements.namedItem('id').value.trim() !== jobNumber) return
-      form.elements.namedItem('id').setCustomValidity('This job number is already in use.')
-      form.reportValidity()
-    }
-
-    onSave({
+    return {
+      ...(!editing && { status: 'New' }),
       ...fields,
+      products: productPayload(products),
       id: jobNumber,
       customer: customer?.customer ?? '',
       department: fields.department.trim(),
@@ -235,7 +205,25 @@ export default function NewTicket({
       issue: fields.issue.trim(),
       date: new Date((day || initialDay) + 'T' + (time || initialTime)),
       promisedAt: promisedDay && promisedTime ? new Date(promisedDay + 'T' + promisedTime) : null,
-    }, duplicate)
+    }
+  }
+
+  function submit(event) {
+    event.preventDefault()
+    const form = event.currentTarget
+    const data = ticketData(form)
+    if (!editing && !agreement.matches(data)) {
+      agreement.reset()
+      return
+    }
+
+    function duplicate() {
+      if (!form.isConnected || form.elements.namedItem('id').value.trim() !== data.id) return
+      form.elements.namedItem('id').setCustomValidity('This job number is already in use.')
+      form.reportValidity()
+    }
+
+    onSave(editing ? data : { ...data, agreement: agreement.proof }, duplicate)
   }
 
   return (
@@ -247,7 +235,7 @@ export default function NewTicket({
           <X size={20} />
         </button>
       </div>
-      <form onSubmit={submit}>
+      <form onSubmit={submit} onChangeCapture={editing ? undefined : () => agreement.reset()}>
         <div className="ticket-fields">
           <section className="ticket-section" aria-labelledby="called-title">
             <h3 className="full" id="called-title"><PhoneCall size={18} /> Customer called</h3>
@@ -291,7 +279,16 @@ export default function NewTicket({
             </label>
             <label>
               Email ID
-              <input name="email" defaultValue={customer?.email ?? ''} type="email" autoComplete="email" />
+              <input
+                name="email"
+                defaultValue={customer?.email ?? ''}
+                type="email"
+                autoComplete="email"
+                onChange={event => {
+                  setEmail(event.target.value)
+                  agreement.setAlternate(null)
+                }}
+              />
             </label>
             {customerType === 'Company' && (
               <label>
@@ -320,25 +317,57 @@ export default function NewTicket({
             ) : (
               <DepartmentPicker />
             )}
-            <ChoicePicker
+            <PriorityPicker
               label="Priority"
               name="priority"
               value={priority}
               onChange={setPriority}
               options={['Normal', 'High'].map(value => ({ value, label: value }))}
             />
-            <RequestFields editing={editing} />
+            <RequestFields
+              editing={editing}
+              products={products}
+              setProducts={next => {
+                agreement.reset()
+                setProducts(next)
+              }}
+            />
           </section>
 
           <PromisedDateTime value={editing?.promisedAt} />
+          <section className="ticket-section" aria-label="Ticket amounts">
+            {ticketAmountFields.map(([name, label]) => (
+              <label key={name}>
+                {label}
+                <input
+                  name={name}
+                  inputMode="decimal"
+                  placeholder="0.00"
+                  pattern={ticketAmountPattern.source}
+                  title="Enter a non-negative amount with up to 10 digits and 2 decimal places."
+                  defaultValue={editing?.[name] ?? ''}
+                />
+              </label>
+            ))}
+          </section>
+          {!editing && (
+            <TicketAgreement agreement={agreement} email={email} ticketData={ticketData} />
+          )}
         </div>
         <div className="ticket-footer">
           <button type="button" onClick={close}>Cancel</button>
-          <button className="primary" type="submit">
+          <button className="primary" type="submit" disabled={!editing && !agreement.proof}>
             <Check size={17} /> {editing ? 'Save changes' : 'Create ticket'}
           </button>
         </div>
       </form>
+      {agreement.device && (
+        <DeviceReview
+          review={agreement.device.review}
+          onSubmit={agreement.device.submit}
+          close={() => agreement.reset('Agreement cancelled.')}
+        />
+      )}
     </dialog>
   )
 }

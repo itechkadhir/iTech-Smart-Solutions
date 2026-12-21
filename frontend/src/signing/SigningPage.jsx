@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { ticketAmountFields } from '../../../shared/recordOptions.mjs'
 import logo from '../assets/itech-smart.png'
 import SignaturePad from './SignaturePad.jsx'
 import './customer.css'
@@ -18,11 +19,17 @@ function Report({ data }) {
     ['Problem reported by the customer', ticket.issue],
     ['Type of service call', report.serviceType],
     ['Action taken by the service engineer', report.action],
-    ['Recommended action', report.recommendation],
-    ['Charges', amounts.base],
-    ['GST (18%)', amounts.gst],
+    ["Service engineer's recommendation", report.recommendation],
+    ...(amounts.lines ?? []).map(line => [
+      line.name,
+      line.quantity + ' × ' + line.unit + (line.rates ? ' + ' + line.rates : '') + ' = ' + line.total,
+    ]),
+    [amounts.lines ? 'Before tax' : 'Charges', amounts.base],
+    ...(amounts.taxes ?? []),
     ['Total amount', amounts.total],
     ['Rupees in words', amounts.words],
+    ['Advance amount', amounts.advance],
+    ['Balance amount', amounts.balance],
     ['Service engineer name', report.engineer],
   ]
   return (
@@ -38,8 +45,8 @@ function Report({ data }) {
       <dl>
         {rows
           .filter(([, value]) => value)
-          .map(([label, value]) => (
-            <div key={label}>
+          .map(([label, value], index) => (
+            <div key={index}>
               <dt>{label}</dt>
               <dd>{value}</dd>
             </div>
@@ -58,7 +65,38 @@ function Report({ data }) {
   )
 }
 
-export default function SigningPage({ initialData = null, submit }) {
+function TicketSummary({ summary }) {
+  const rows = [
+    ['Customer', summary.name],
+    ['Request type', summary.requestType],
+    ['Type', summary.serviceCategory],
+    ...summary.products.map((line, index) => [
+      'Product ' + (index + 1),
+      [line.product + ' × ' + line.quantity, line.brand, line.model, line.problem]
+        .filter(Boolean).join(' · '),
+    ]),
+    ['Problem or service needed', summary.issue],
+    ['Promised date and time', summary.promisedAt && new Date(summary.promisedAt)
+      .toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'long' })],
+    ...ticketAmountFields.map(([key, label]) => [label, summary[key]]),
+  ]
+  return (
+    <>
+      <p>Hello {summary.contact || summary.name || 'there'}, please review your request.</p>
+      <dl>
+        {rows.filter(([, value]) => value).map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <p>If iTech creates this ticket, your signature will be saved with it and visible to staff who can view the ticket.</p>
+    </>
+  )
+}
+
+export default function SigningPage({ initialData = null, submit, agreement = false }) {
   const [data, setData] = useState(initialData)
   const [result, setResult] = useState('')
   const [busy, setBusy] = useState(false)
@@ -84,7 +122,9 @@ export default function SigningPage({ initialData = null, submit }) {
       setData(null)
       setResult(
         action === 'sign'
-          ? 'Thank you. Your service report has been signed successfully.'
+          ? data.summary
+            ? 'Thank you. You approved the request. iTech can now create your ticket.'
+            : 'Thank you. Your service report has been signed successfully.'
           : 'Your correction request has been submitted. This version can no longer be signed.',
       )
       window.scrollTo(0, 0)
@@ -125,7 +165,7 @@ export default function SigningPage({ initialData = null, submit }) {
     }
     send('sign', {
       name,
-      remarks: form.remarks.value,
+      remarks: form.remarks?.value ?? '',
       consent: true,
       strokes: strokes.current,
     })
@@ -148,7 +188,7 @@ export default function SigningPage({ initialData = null, submit }) {
       <section className="panel">
         <img src={logo} alt="iTech Smart Solutions India (P) Ltd." />
         <p>iTech Smart Solutions India (P) Ltd.</p>
-        <h1>Service Report</h1>
+        <h1>{agreement ? 'Ticket agreement' : 'Service Report'}</h1>
         {result ? (
           <>
             <p role="status">{result}</p>
@@ -156,29 +196,33 @@ export default function SigningPage({ initialData = null, submit }) {
           </>
         ) : !data ? (
           <>
-            <p>Open your private report to check the service details, charges and terms.</p>
+            <p>{agreement
+              ? 'Review your request before iTech creates your ticket.'
+              : 'Open your private report to check the service details, charges and terms.'}</p>
             <button
               type="button"
               className="primary"
               disabled={busy}
               onClick={() => send('review')}
             >
-              {busy ? 'Opening…' : 'Review Service Report'}
+              {busy ? 'Opening…' : agreement ? 'Review ticket' : 'Review Service Report'}
             </button>
           </>
         ) : (
           <>
-            <Report data={data} />
+            {data.summary ? <TicketSummary summary={data.summary} /> : <Report data={data} />}
             <form autoComplete="off" onSubmit={sign} hidden={correcting}>
               <fieldset disabled={busy || confirming}>
                 <label>
                   Customer full name
                   <input name="fullName" autoComplete="off" required maxLength={120} />
                 </label>
-                <label>
-                  Remarks (optional)
-                  <textarea name="remarks" maxLength={2000} />
-                </label>
+                {!data.summary && (
+                  <label>
+                    Remarks (optional)
+                    <textarea name="remarks" maxLength={2000} />
+                  </label>
+                )}
                 <SignaturePad strokes={strokes} disabled={busy || confirming} />
                 <label className="sign-consent">
                   <input type="checkbox" name="consent" required />
@@ -187,7 +231,9 @@ export default function SigningPage({ initialData = null, submit }) {
               </fieldset>
               {confirming && (
                 <p role="status">
-                  Send this temporary signature to the open service report?
+                  {data.summary
+                    ? 'Confirm that iTech may create this ticket?'
+                    : 'Send this temporary signature to the open service report?'}
                 </p>
               )}
               <div className="actions">

@@ -1,0 +1,16 @@
+{
+  "name": "itech-ticket-signing",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": {
+    "enabled": false
+  },
+  "vpc_services": [
+    {
+      "binding": "AGREEMENTS",
+      "service_id": "01a298a0-d224-7b31-9a97-181d294ad1a2"
+    }
+  ]
+}

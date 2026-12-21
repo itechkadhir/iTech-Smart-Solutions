@@ -47,3 +47,50 @@ test('Team proxy checks the host session and only relays the team cookie', async
   )
   assert.equal(calls, 1)
 })
+
+test('Private ticket history and agreement streams require the existing staff session', async () => {
+  const key = randomBytes(32).toString('hex')
+  const sha256 = createHash('sha256').update(key).digest('hex')
+  const source = readFileSync(new URL('../../frontend/worker.js', import.meta.url), 'utf8')
+    .replace(/^import access .*$/m, 'const access = ' + JSON.stringify({ sha256 }))
+  const { default: worker } = await import(
+    'data:text/javascript;base64,' + Buffer.from(source).toString('base64')
+  )
+  const origin = 'https://local.test'
+  const cookie = '__Host-itech=' + key
+  const path = '/api/tickets/TEST?view=history'
+  let calls = 0
+  const env = {
+    SIGNING_STAFF_KEY: randomBytes(32).toString('hex'),
+    BACKEND: {
+      async fetch(url, options) {
+        calls++
+        assert.equal(options.headers.Cookie, undefined)
+        if (url.endsWith(path)) return Response.json({ creationSignature: [] })
+        assert.equal(options.headers['X-Signing-Key'], env.SIGNING_STAFF_KEY)
+        if (url.endsWith('/agreement-email') || url.endsWith('/agreement-device')) return new Response(null, { status: 204 })
+        return new Response('{"type":"ready"}\n', { headers: { 'Content-Type': 'application/x-ndjson' } })
+      },
+    },
+  }
+  const read = headers => worker.fetch(new Request(origin + path, { headers }), env)
+  const staff = (action, headers) => worker.fetch(new Request(origin + '/api/signatures/' + action, {
+    method: 'POST', headers: { origin, ...headers },
+  }), env)
+  assert.equal((await read({})).status, 401)
+  assert.equal((await staff('agreement', {})).status, 401)
+  assert.equal((await staff('agreement-device', {})).status, 401)
+  assert.equal((await staff('agreement', { cookie })).status, 403)
+  assert.equal((await staff('agreement-email', { cookie, origin: 'https://other.test' })).status, 403)
+  assert.equal(calls, 0)
+  const history = await read({ cookie })
+  assert.equal(history.status, 200)
+  assert.equal(history.headers.get('Cache-Control'), 'no-store')
+  const headers = { cookie, 'X-Signing-Intent': 'staff' }
+  const stream = await staff('agreement', headers)
+  assert.equal(stream.headers.get('Content-Type'), 'application/x-ndjson')
+  assert.equal((await stream.json()).type, 'ready')
+  assert.equal((await staff('agreement-email', headers)).status, 204)
+  assert.equal((await staff('agreement-device', headers)).status, 204)
+  assert.equal(calls, 4)
+})

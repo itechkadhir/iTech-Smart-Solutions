@@ -1,5 +1,29 @@
 export const recordPageSize = 10
 
+export const ticketAmountFields = [
+  ['approximateServiceCharge', 'Approximate service charge (₹)'],
+  ['advanceAmount', 'Advance amount (₹)'],
+]
+
+// DECIMAL(12,2) allows ten digits before the decimal point and two after it.
+export const ticketAmountPattern = /^(?:\d{1,10}(?:\.\d{0,2})?|\.\d{1,2})$/
+
+export const departmentOptions = [
+  'IT',
+  'SECURITY',
+  'ELECTRICAL',
+  'RETAIL',
+  'AUDIO VIDEO AV',
+  'INTERCOM',
+  'SOFTWARE',
+]
+
+export const serviceCallTypes = [
+  'On-Call Service',
+  'Annual Maintenance Contract',
+  'Warranty',
+]
+
 // These keys double as the allowlist for the server's order and filter parameters.
 const created = {
   latest: 'Latest first',

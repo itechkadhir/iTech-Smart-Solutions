@@ -1,3 +1,4 @@
+import { localSigning } from './agreements.mjs'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { stage, grantTeamTables } from './stage.mjs'
@@ -17,8 +18,9 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
   assert.equal(schema.name, 'synthetic')
   await migrate(admin, { enabled: true })
   await grantTeamTables(admin)
+  const signing = await localSigning(serve, hostPool)
   const { origin } = await serve((url) =>
-    host.team(hostPool, { pool: featurePool, port: new URL(url).port }),
+    host.team(hostPool, { pool: featurePool, port: new URL(url).port, signatures: signing(url) }),
   )
   const api = async (path, options) => {
     const response = await fetch(origin + '/api/' + path, options)

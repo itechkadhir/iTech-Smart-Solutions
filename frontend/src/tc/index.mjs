@@ -16,6 +16,7 @@ import {
 } from '../../../shared/tc/model.mjs'
 import { projectTasks } from '../../../shared/tc/presentation.mjs'
 import stylesheet from './module.css?url&no-inline'
+import { bindGrip } from '../grip.mjs'
 import { appendRowGroups } from './rowGroups.mjs'
 
 const node = (tag, text) => {
@@ -58,79 +59,11 @@ function select(values, value) {
   e.value = value
   return e
 }
-const elem = (root, p, x, y) =>
-  root.elementFromPoint?.(x, y) ?? document.elementFromPoint(x, y)
 function grip(root, name, getTargets, onDrop, onKey) {
   const g = button('⠿', null, name + '; use arrow keys to move')
   g.className = 'grip'
   g.title = 'Press and hold on touch, or use arrow keys'
-  let active = null,
-    timer = null,
-    chosen = null
-  const find = (e) => {
-    const hit = elem(root, g, e.clientX, e.clientY)
-    if (!hit) return null
-    return getTargets()
-      .filter((x) => x === hit || x.contains(hit))
-      .reduce((best, x) => (!best || best.contains(x) ? x : best), null)
-  }
-  const clean = () => {
-    clearTimeout(timer)
-    if (chosen) chosen.classList.remove('target')
-    g.classList.remove('dragging')
-    active = null
-    chosen = null
-  }
-  g.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || active) return
-    active = {
-      id: e.pointerId,
-      x: e.clientX,
-      y: e.clientY,
-      ready: e.pointerType === 'mouse',
-      moved: false,
-    }
-    g.setPointerCapture(e.pointerId)
-    if (!active.ready)
-      timer = setTimeout(() => {
-        if (active) {
-          active.ready = true
-          g.classList.add('dragging')
-        }
-      }, 420)
-  })
-  g.addEventListener('pointermove', (e) => {
-    if (active?.id !== e.pointerId) return
-    const distance = Math.hypot(e.clientX - active.x, e.clientY - active.y)
-    if (!active.ready) {
-      if (distance > 9) clean()
-      return
-    }
-    if (distance < 5 && !active.moved) return
-    active.moved = true
-    g.classList.add('dragging')
-    const x = find(e)
-    if (chosen !== x) {
-      chosen?.classList.remove('target')
-      chosen = x
-      chosen?.classList.add('target')
-    }
-  })
-  g.addEventListener('pointerup', (e) => {
-    if (active?.id !== e.pointerId) return
-    const target = active.ready && active.moved ? find(e) : null
-    clean()
-    if (target) onDrop(target, e)
-  })
-  g.addEventListener('pointercancel', clean)
-  g.addEventListener('lostpointercapture', clean)
-  g.addEventListener('keydown', (e) => {
-    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
-      e.preventDefault()
-      onKey?.(e.key)
-    }
-    if (e.key === 'Escape') clean()
-  })
+  bindGrip(g, root, getTargets, onDrop, onKey)
   return g
 }
 export async function mountTasksCalendar(

@@ -117,6 +117,8 @@ async function ticketReads(browser, origin, user) {
   await dialog.getByLabel('Job number').waitFor()
   assert.equal(await dialog.getByLabel('Find a saved customer').count(), 0)
   assert.equal(await dialog.getByLabel('Customer name').inputValue(), 'Test fixture')
+  assert.equal(await dialog.getByLabel('Agreement email').inputValue(), 'fixture@example.test')
+  assert.ok(await dialog.getByRole('button', { name: 'Create ticket' }).isDisabled())
   assert.equal(await dialog.getByLabel('Customer type').inputValue(), 'Company')
   assert.equal(await dialog.getByLabel('GST number').inputValue(), 'SYNTHETIC-GST')
   assert.equal(reads.filter(path => path === '/api/customers').length, 0)
@@ -139,11 +141,59 @@ async function ticketReads(browser, origin, user) {
   console.log('PASS deferred tickets, shared customer lookup, route refresh and search retention')
 }
 
+async function checkLayout(browser, origin, user) {
+  const { page, errors } = await session(browser, origin, user)
+  const nav = page.locator('#sidebar nav')
+  const panels = page.locator('.overview')
+  const shortcuts = panels.locator('[data-layout-item="overview"]')
+  const grip = (scope, name) => scope.getByRole('button', { name: 'Move ' + name + '; use arrow keys to move', exact: true })
+  const first = async (scope) => scope.locator(':scope > [data-layout-item]').first().getAttribute('data-layout-item')
+
+  await page.goto(origin + '/#dashboard')
+  await nav.locator('a[href="#tasks"]').waitFor()
+  await shortcuts.waitFor()
+  const initial = await shortcuts.locator('.metric').allTextContents()
+  const writes = []
+  page.on('request', request => {
+    if (request.method() !== 'GET') writes.push(request.url())
+  })
+  await grip(nav, 'Tasks').dragTo(nav.locator('a[href="#dashboard"]'))
+  assert.equal(await first(nav), 'tasks')
+  assert.equal(await nav.locator('[aria-current]').innerText(), 'Dashboard')
+  await page.locator('.overview .fiscal-year').selectOption('custom')
+  await page.getByLabel('From', { exact: true }).fill('2026-01-01')
+  await grip(panels, 'Overall completion').press('ArrowLeft')
+  assert.equal(await first(panels), 'completion')
+  assert.equal(await page.getByLabel('From', { exact: true }).inputValue(), '2026-01-01')
+  await grip(shortcuts, 'Pending tickets').press('ArrowUp')
+  assert.equal(await first(shortcuts), 'Pending tickets')
+  assert.deepEqual(await shortcuts.locator('.metric').allTextContents(), [initial[1], initial[0], ...initial.slice(2)])
+  assert.deepEqual(writes, [])
+
+  await page.reload()
+  await nav.locator('a[href="#tasks"]').waitFor()
+  await shortcuts.waitFor()
+  assert.equal(await first(nav), 'tasks')
+  assert.equal(await first(panels), 'completion')
+  assert.equal(await first(shortcuts), 'Pending tickets')
+  await shortcuts.locator('.metric').first().click()
+  await page.waitForURL('**/#tickets')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByLabel('Open menu').click()
+  assert.equal(await first(page.locator('#drawer nav')), 'tasks')
+  await page.locator('#drawer a[href="#tasks"]').click()
+  await page.locator('[data-tc]').waitFor()
+  assert.deepEqual(errors, [])
+  await page.context().close()
+  console.log('PASS browser-local sidebar, dashboard and shortcut order, date retention and navigation')
+}
+
 async function desktop(browser, { origin, uiClient, toggle, baselineOrigin }) {
   const { user, date } = await uiClient()
   const baseline = await hostPages(browser, baselineOrigin, user)
   assert.deepEqual(await hostPages(browser, origin, user), baseline)
   await ticketReads(browser, origin, user)
+  await checkLayout(browser, origin, user)
   console.log('PASS dashboard, customer history and ticket navigation match unmodified build')
   const { page, errors, tc } = await session(browser, origin, user)
   const nav = page.locator('#sidebar a')
@@ -151,7 +201,7 @@ async function desktop(browser, { origin, uiClient, toggle, baselineOrigin }) {
   const off = page.waitForResponse((r) => r.url().endsWith('/api/tc/availability'))
   await page.goto(origin + '/#tasks')
   assert.equal((await off).status(), 404)
-  assert.equal(await nav.count(), 3)
+  assert.equal(await nav.count(), 4)
   assert.equal(await tc.count(), 0)
   toggle(true)
   const reads = []
@@ -165,7 +215,7 @@ async function desktop(browser, { origin, uiClient, toggle, baselineOrigin }) {
   await page.reload()
   await tc.locator('[data-task=due]').waitFor()
   assert.deepEqual(reads, ['/api/tc/state'])
-  assert.equal(await nav.count(), 5)
+  assert.equal(await nav.count(), 6)
   await changed(page, () => tc.locator('[data-task=due] input').check())
   await tc.getByText('No open starred tasks.').waitFor()
   await tc.getByRole('tab', { name: 'One' }).click()
@@ -243,7 +293,7 @@ async function desktop(browser, { origin, uiClient, toggle, baselineOrigin }) {
   user.auth.active = false
   await tc.locator('.results button').first().click()
   await tc.waitFor({ state: 'detached' })
-  assert.equal(await nav.count(), 3)
+  assert.equal(await nav.count(), 4)
   user.auth.active = true
   user.auth.permissions = ['tc:read']
   await page.reload()
@@ -253,7 +303,7 @@ async function desktop(browser, { origin, uiClient, toggle, baselineOrigin }) {
   toggle(false)
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   await tc.waitFor({ state: 'detached' })
-  assert.equal(await nav.count(), 3)
+  assert.equal(await nav.count(), 4)
   assert.deepEqual(errors, [])
   await page.context().close()
   toggle(true)
@@ -299,6 +349,18 @@ async function mobile(browser, { origin, uiClient }) {
     const { x, y, width, height } = await locator.boundingBox()
     return { x: x + width * portion, y: y + height / 2 }
   }
+  await page.getByLabel('Open menu').tap()
+  const menu = page.locator('#drawer nav')
+  const dashboard = menu.locator('[href="#dashboard"]')
+  const moveTasks = menu.getByRole('button', { name: /^Move Tasks;/ })
+  await touch('touchStart', await point(moveTasks))
+  await moveTasks.and(page.locator('.dragging')).waitFor()
+  await touch('touchMove', await point(dashboard))
+  await touch('touchEnd')
+  await menu.locator('.nav-item:first-child [href="#tasks"]').waitFor()
+  assert.ok(page.url().endsWith('#tasks'))
+  await page.getByLabel('Close menu').tap()
+
   const first = tc.locator('[data-listid=One] .grip')
   const second = tc.locator('[data-listid=Two]')
   const start = await point(first),

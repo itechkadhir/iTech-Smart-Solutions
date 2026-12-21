@@ -1,3 +1,4 @@
+import { approve, approveOnDevice } from './agreements.mjs'
 import assert from 'node:assert/strict'
 import { liveTransfers } from '../../backend/signing/store.js'
 import { randomBytes } from 'node:crypto'
@@ -9,6 +10,7 @@ import { publicSite } from '../../backend/signing/public.js'
 import { staffRoutes } from '../../backend/signing/staff.js'
 import { signingConfig } from '../../backend/signing/validation.js'
 import { emailReady, message, sendEmail } from '../../backend/signing/mail.js'
+import { emailDraft } from '../../frontend/src/signing/emailDraft.js'
 import { sharing } from '../../frontend/src/signing/sharing.js'
 
 const post = (body, origin, extra = {}) => ({
@@ -84,13 +86,33 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
       email: 'customer@example.test',
       issue: 'Test issue',
       department: 'Private unit',
+      advanceAmount: '300.25',
       priority: 'High',
       contact: 'Fixture',
       address: 'Test address',
       requestType: 'Project',
     }
-    const saved = await fetch(api + 'tickets', post(ticket, app.origin))
-    assert.equal(saved.ok, true)
+    const submit = data => fetch(api + 'tickets', post(data, app.origin))
+    if (id === 'TEST-1') {
+      const proof = await approve(app.origin, ticket, customer.origin, true)
+      assert.equal((await submit({ ...ticket, agreement: proof, issue: 'Changed' })).status, 403)
+      assert.equal((await submit({ ...ticket, agreement: proof })).status, 403)
+    }
+    const agreement = await approve(app.origin, ticket, customer.origin)
+    const results = await Promise.all([submit({ ...ticket, agreement }), submit({ ...ticket, agreement })])
+    assert.deepEqual(results.map(r => r.status).sort(), [201, 403])
+    const detail = api + 'tickets/' + id
+    const history = await fetch(detail + '?view=history')
+    assert.equal(history.headers.get('cache-control'), 'no-store')
+    assert.deepEqual((await history.json()).creationSignature, [[[10, 40], [70, 90]]])
+    assert.ok(!('creationSignature' in await (await fetch(detail)).json()))
+    const [signed] = await admin.execute(
+      'SELECT signedAt, consentVersion FROM ticket_signatures WHERE ticketId = ?', [id],
+    )
+    assert.equal(signed.length, 1)
+    assert.ok(signed[0].signedAt)
+    assert.equal(signed[0].consentVersion, 1)
+    console.log('PASS ticket agreement, stored drawing, draft integrity and concurrent single use')
     const url = api + 'tickets/' + id + '/report'
     const result = await fetch(url, { ...post(report, app.origin), method: 'PUT' })
     assert.ok(result.ok)
@@ -98,16 +120,24 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
   }
   const url = await create('TEST-1')
   await create('OTHER')
+  await admin.query("UPDATE tickets SET name='Another customer' WHERE id='OTHER'")
+  const reassigned = await fetch(api + 'tickets/OTHER?view=history')
+  assert.ok(!('creationSignature' in await reassigned.json()))
+  await admin.query("UPDATE tickets SET name='Example Company' WHERE id='OTHER'")
   await admin.query("UPDATE tickets SET feedback='Internal only' WHERE id='TEST-1'")
   const existing = async () =>
     Promise.all(
-      ['tickets', 'customers', 'service_reports'].map(async (table) => {
+      ['tickets', 'customers', 'service_reports', 'ticket_signatures'].map(async (table) => {
         const [rows] = await admin.query('SELECT * FROM ??', [table])
         const [[ddl]] = await admin.query('SHOW CREATE TABLE ??', [table])
         return { rows, ddl }
       }),
     )
   const original = await existing()
+  const restarted = await serve(() => host.team(hostPool, { pool: featurePool, port: 0 }))
+  const persisted = await fetch(restarted.origin + '/api/tickets/TEST-1?view=history')
+  assert.deepEqual((await persisted.json()).creationSignature, [[[10, 40], [70, 90]]])
+  console.log('PASS fresh host reads the stored ticket signature without the original signing session')
   if (manual) {
     console.log('Synthetic review only. Use dummy marks. No messages will be sent.')
     console.log('Ready ' + app.origin + '/#tickets')
@@ -151,7 +181,8 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
     return { ...link, ticket: link.snapshot.ticket, date: link.snapshot.report.date, read }
   }
   assert.equal((await staff('generate', { ticketId: 'TEST-1' }, {})).status, 403)
-  for (const path of ['/', '/api/tickets', '/api/signatures/history', '/index.html']) {
+  assert.equal((await staff('agreement-device', {}, {})).status, 403)
+  for (const path of ['/', '/api/signatures/agreement-device', '/api/tickets', '/api/tickets/TEST-1?view=history', '/api/signatures/history', '/index.html']) {
     assert.equal((await fetch(customer.origin + path)).status, 404)
   }
   assert.equal(
@@ -178,6 +209,8 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
     ),
   )
   assert.equal(body.snapshot.amounts.total, '₹1,180.00')
+  assert.equal(body.snapshot.amounts.advance, '₹300.25')
+  assert.equal(body.snapshot.amounts.balance, '₹879.75')
   for (const change of [
     { consent: false },
     { name: '  ' },
@@ -209,6 +242,26 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
     413,
   )
   const prepared = sharing(first, false)
+  const draft = new URL(emailDraft(first.ticket, first.date, first))
+  assert.equal(draft.protocol, 'mailto:')
+  assert.equal(draft.pathname, 'customer@example.test')
+  assert.equal(draft.searchParams.get('subject'), 'iTech - Service Report Ready for Signature | TEST-1')
+  assert.ok(draft.searchParams.get('body').includes(prepared.url))
+  assert.ok(draft.searchParams.get('body').includes(first.date))
+  assert.ok(!draft.searchParams.get('body').includes('Private unit'))
+  for (const local of [null, { ...first, preview: true }, { ...first, origin: 'http://127.0.0.1:3012' }]) {
+    const link = emailDraft(first.ticket, first.date, local)
+    assert.ok(!link.includes(first.token))
+    assert.ok(!link.includes('127.0.0.1'))
+    assert.equal(new URL(link).searchParams.get('subject'), 'iTech - Service Report | TEST-1')
+  }
+  for (const email of ['', 'invalid', 'user@example.test?bcc=other@example.test', 'user@example.test\r\nCc:other@example.test']) {
+    assert.equal(emailDraft({ ...first.ticket, email }, first.date, first), '')
+  }
+  const special = new URL(emailDraft({ ...first.ticket, id: 'JOB #1 & 2\r\nBcc: example' }, first.date))
+  assert.deepEqual([...special.searchParams.keys()], ['subject', 'body'])
+  assert.equal(special.searchParams.get('subject'), 'iTech - Service Report | JOB #1 & 2 Bcc: example')
+  console.log('PASS email draft recipient, subject, signing URL, local link exclusion and encoding')
   assert.equal(new URL(prepared.whatsappUrl).pathname, '/919876543210')
   assert.ok(new URL(prepared.whatsappUrl).searchParams.get('text').includes(prepared.url))
   assert.ok(prepared.smsUrl.startsWith('sms:+919876543210?body='))
@@ -254,13 +307,18 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
   const [tables] = await admin.query("SHOW TABLES LIKE 'service_sign%'")
   assert.equal(tables.length, 0)
   console.log(
-    'PASS one-use live transfer, scoped review, correction, replacement, stale version, sharing, no signing tables or record changes',
+    'PASS one-use live transfer, scoped review, correction, replacement, stale version, sharing, no service report signature tables or record changes',
   )
   const port = await freePort()
   const proxy = await startPortal(app.origin, { port })
   try {
     config.SIGNING_STAFF_ORIGIN = 'http://127.0.0.1:' + port
-    await browserFlow(config.SIGNING_STAFF_ORIGIN, customer.origin)
+    Object.assign(config, {
+      AGREEMENT_SMTP_USER: 'agreements@example.test',
+      AGREEMENT_SMTP_PASS: 'test-only',
+      AGREEMENT_SMTP_HOST: 'smtp.invalid',
+    })
+    await browserFlow(config.SIGNING_STAFF_ORIGIN, customer.origin, outbox)
   } finally {
     await proxy.close()
   }
@@ -277,7 +335,7 @@ async function errorOnly(response) {
   return response.ok ? '' : (await response.text()).slice(0, 120)
 }
 
-async function browserFlow(origin, publicOrigin) {
+async function browserFlow(origin, publicOrigin, outbox) {
   const browser = await chromium.launch({
     executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe',
   })
@@ -298,15 +356,47 @@ async function browserFlow(origin, publicOrigin) {
     staff.on('request', (r) => {
       if (r.method() === 'PUT' && r.url().endsWith('/report')) writes.push(r.postDataJSON())
     })
+    await staff.goto(origin + '/#new-ticket')
+    const form = staff.locator('dialog.new-ticket')
+    await form.getByLabel('Customer name').fill('Fixture <Example>')
+    const initial = outbox.length
+    await approveOnDevice(staff, form)
+    assert.equal(outbox.length, initial)
+    await form.getByLabel('Email ID').fill('fixture@example.test')
+    assert.ok(await form.getByRole('button', { name: 'Create ticket' }).isDisabled())
+    for (const recipient of ['fixture@example.test', 'alternate@example.test']) {
+      if (recipient.startsWith('alternate')) await form.getByLabel('Agreement email').fill(recipient)
+      await form.getByRole('button', { name: 'Send email' }).click()
+      await form.getByText(/Email accepted by the mail server/).waitFor()
+      const mail = outbox.at(-1)
+      assert.equal(mail.to, recipient)
+      assert.equal(mail.from, 'agreements@example.test')
+      assert.match(mail.text, /Hello Fixture <Example>,/)
+      assert.match(mail.html, /Hello Fixture &lt;Example&gt;,/)
+      assert.ok(!mail.html.includes('<Example>'))
+      const url = mail.text.match(/https:\/\/sign\.example\.test\/sign\/#ticket\.([\w-]{43})/)[0]
+      assert.ok(mail.html.includes('href="' + url + '"'))
+      assert.ok(await form.getByText('Create ticket', { exact: true }).isDisabled())
+      assert.equal(await form.getByLabel('Email ID').inputValue(), 'fixture@example.test')
+      await form.getByRole('button', { name: 'Cancel request' }).click()
+    }
+    assert.equal(outbox.length, initial + 2)
+    await form.getByRole('button', { name: 'Cancel', exact: true }).click()
+    console.log('PASS automatic agreement email, alternate address, greeting, HTML escaping, HTTPS link, unchanged ticket email')
     await staff.goto(origin + '/#tickets')
     const selected = staff.locator('.results article').filter({ hasText: 'OTHER' })
     await selected.locator('.primary').click()
     await staff.locator('.report-button').first().click()
+    await staff.getByText('Advance amount ₹300.25', { exact: true }).waitFor()
+    await staff.getByText('Balance amount ₹879.75', { exact: true }).waitFor()
     const unsigned = staff.waitForEvent('download')
     await staff.getByText('Save PDF', { exact: true }).click()
     assert.equal((await unsigned).suggestedFilename(), 'Service-Report-SYNTHETIC.pdf')
     const section = staff.locator('.signature-section')
     await section.locator('summary').click()
+    const draftButton = section.getByRole('button', { name: 'Open Email Draft' })
+    await draftButton.waitFor()
+    await section.getByText(/Attach the saved PDF/).waitFor()
     await section.getByText('Generate Signing Link').click()
     await section.getByText('Copy Signing Link').click()
     await section.getByText('Copied to clipboard.').waitFor()
@@ -318,7 +408,8 @@ async function browserFlow(origin, publicOrigin) {
     await section.getByText('Download QR Code').click()
     assert.equal((await download).suggestedFilename(), 'iTech-signing-QR.png')
     await staff.keyboard.press('Escape')
-    await section.getByText(/Configure SMTP/).waitFor()
+    await draftButton.waitFor()
+    await section.getByText(/Review the signing link/).waitFor()
     const page = await browser.newPage({
       isMobile: true,
       hasTouch: true,
@@ -328,6 +419,9 @@ async function browserFlow(origin, publicOrigin) {
     await page.goto(publicOrigin + '/sign/' + new URL(link).hash)
     await page.getByText('Review Service Report').click()
     await page.locator('canvas').waitFor()
+    await page.getByText("Service engineer's recommendation", { exact: true }).waitFor()
+    await page.getByText('₹300.25', { exact: true }).waitFor()
+    await page.getByText('₹879.75', { exact: true }).waitFor()
     assert.equal(new URL(page.url()).hash, '')
     assert.equal(await page.locator('#sidebar').count(), 0)
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
@@ -404,7 +498,7 @@ async function browserFlow(origin, publicOrigin) {
       await viewer.close()
       assert.equal(await section.locator('.signature-preview').count(), 1)
     }
-    const edit = staff.getByLabel('Recommended action')
+    const edit = staff.getByLabel("Service engineer's recommendation")
     await edit.fill('edited')
     await staff.waitForFunction(
       (urls) => urls.every((url) => window.revoked.includes(url)),
@@ -413,6 +507,7 @@ async function browserFlow(origin, publicOrigin) {
     await edit.fill('Review')
     await section.getByText('Sign on Device', { exact: true }).click()
     const device = staff.locator('dialog.device-review')
+    await device.getByText('₹879.75', { exact: true }).waitFor()
     await device.getByLabel('Customer full name').fill('On device example')
     await device.getByRole('checkbox').check()
     const localPad = device.locator('canvas')
@@ -470,6 +565,8 @@ async function browserFlow(origin, publicOrigin) {
     const localCustomer = await opening
     monitor(localCustomer)
     assert.equal(await section.getByText('Copy Signing Link').count(), 0)
+    await draftButton.waitFor()
+    await section.getByText(/Attach the saved PDF/).waitFor()
     await localCustomer.getByText('Review Service Report').click()
     await localCustomer.getByText('Request Correction').click()
     await localCustomer.getByLabel('Correction reason').fill('Check test details')

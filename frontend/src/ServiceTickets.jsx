@@ -1,4 +1,4 @@
-import ChoicePicker from './ChoicePicker'
+import OptionPopup from './OptionPopup.jsx'
 import { useMemo, useRef, useState } from 'react'
 import {
   ChevronDown,
@@ -8,6 +8,7 @@ import {
   X,
 } from 'lucide-react'
 import { customerKey, ticketGroupFilter } from './tickets.js'
+import { departmentOptions, serviceCallTypes } from '../../shared/recordOptions.mjs'
 import { phoneDigits } from './customers.js'
 import { useRead } from './useRecords.js'
 import { useRecordPage } from './usePages.js'
@@ -30,16 +31,16 @@ const searchFilters = [
 function buildFilters(tickets) {
   return searchFilters.map(({ key, label, all }) => {
     const values = tickets.map(ticket => ticket[key]).filter(Boolean)
-    const options = [...new Set(values)]
-      .sort((a, b) => a.localeCompare(b))
-      .map(value => ({ value, label: value }))
+    const defaults = key === 'department' ? departmentOptions : serviceCallTypes
+    const choices = new Set([...defaults, ...values.sort((a, b) => a.localeCompare(b))])
+    const options = [...choices].map(value => ({ value, label: value }))
     return { key, label, options: [{ value: '', label: all }, ...options] }
   })
 }
 
 function TicketFilters({ filters, query, onFilter }) {
   return filters.map(({ key, label, options }) => (
-    <ChoicePicker
+    <OptionPopup
       key={key}
       name={key}
       label={label}
@@ -288,6 +289,7 @@ export default function ServiceTickets({
         <ServiceReport
           key={action.ticket.id}
           ticket={action.ticket}
+          onServiceTypeChange={serviceCallTypes.includes(query?.requestType) ? list.refresh : undefined}
           onClose={() => setAction(null)}
         />
       )}

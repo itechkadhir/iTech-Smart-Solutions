@@ -15,34 +15,42 @@ import {
   fiscalYears,
   ticketGroups,
 } from './tickets.js'
+import LayoutGrip, { useLayoutOrder } from './LayoutGrip.jsx'
 import './tickets.css'
 
-const icons = [TicketPlus, Clock3, CalendarDays, CalendarRange]
+const icons = {
+  'New tickets': TicketPlus,
+  'Pending tickets': Clock3,
+  'Last month': CalendarDays,
+  'Last quarter': CalendarRange,
+}
 
-function TicketOverview({ tickets, onOpenGroup }) {
+function TicketOverview({ tickets, onOpenGroup, onMove }) {
+  const groups = ticketGroups(tickets)
+  const shortcuts = useLayoutOrder('shortcuts', Object.keys(groups))
+
   return (
-    <section className="panel">
-      <h2>Ticket overview</h2>
-      {Object.entries(ticketGroups(tickets)).map(([label, group], index) => {
-        const Icon = icons[index]
+    <section className="panel" data-layout-item="overview">
+      <div className="line">
+        <LayoutGrip label="Ticket overview" onMove={onMove} />
+        <h2>Ticket overview</h2>
+      </div>
+      {shortcuts.order.map(label => {
+        const Icon = icons[label]
         return (
-          <button
-            key={label}
-            type="button"
-            className="metric"
-            onClick={() => onOpenGroup(label)}
-          >
-            <Icon
-              size={18}
-              aria-hidden="true"
-            />
-            {label}
-            <strong>{countTickets(group)}</strong>
-            <ChevronRight
-              size={16}
-              aria-hidden="true"
-            />
-          </button>
+          <div key={label} className="metric-row" data-layout-item={label}>
+            <LayoutGrip label={label} onMove={shortcuts.move} />
+            <button
+              type="button"
+              className="metric"
+              onClick={() => onOpenGroup(label)}
+            >
+              <Icon size={18} aria-hidden="true" />
+              {label}
+              <strong>{countTickets(groups[label])}</strong>
+              <ChevronRight size={16} aria-hidden="true" />
+            </button>
+          </div>
         )
       })}
     </section>
@@ -135,7 +143,7 @@ function PeriodPicker({ years, period, onChange }) {
   )
 }
 
-function OverallCompletion({ tickets }) {
+function OverallCompletion({ tickets, onMove }) {
   const [period, setPeriod] = useState(() => String(fiscalYear()))
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
@@ -146,8 +154,9 @@ function OverallCompletion({ tickets }) {
   const summary = valid ? completionSummary(tickets, start, end) : null
 
   return (
-    <section className="panel">
+    <section className="panel" data-layout-item="completion">
       <div className="line">
+        <LayoutGrip label="Overall completion" onMove={onMove} />
         <h2>Overall completion</h2>
         <PeriodPicker
           years={fiscalYears(tickets)}
@@ -204,15 +213,22 @@ function OverallCompletion({ tickets }) {
 }
 
 export default function Dashboard({ tickets, onOpenGroup }) {
+  const panels = useLayoutOrder('dashboard', ['overview', 'completion'])
+
   return (
     <div className="tickets">
       <h1>Dashboard</h1>
       <div className="overview">
-        <TicketOverview
-          tickets={tickets}
-          onOpenGroup={onOpenGroup}
-        />
-        <OverallCompletion tickets={tickets} />
+        {panels.order.map(id => id === 'overview' ? (
+          <TicketOverview
+            key={id}
+            tickets={tickets}
+            onOpenGroup={onOpenGroup}
+            onMove={panels.move}
+          />
+        ) : (
+          <OverallCompletion key={id} tickets={tickets} onMove={panels.move} />
+        ))}
       </div>
     </div>
   )

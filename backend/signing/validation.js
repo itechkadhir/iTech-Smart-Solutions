@@ -63,6 +63,21 @@ export function validateInk(strokes) {
   return strokes
 }
 
+export function validateSubmission(action, body) {
+  if (action === 'correct') {
+    fields(body, ['reason'])
+    return { reason: text(body.reason, 2000, 'a correction reason') }
+  }
+  check(action === 'sign')
+  fields(body, ['name', 'remarks', 'consent', 'strokes'])
+  check(body.consent === true, 'Confirm your consent before submitting.')
+  return {
+    name: text(body.name, 120, 'your full name'),
+    remarks: text(body.remarks ?? '', 2000, 'remarks', false),
+    strokes: validateInk(body.strokes),
+  }
+}
+
 export function signingConfig(env) {
   const url = new URL(env.PUBLIC_APP_URL)
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)

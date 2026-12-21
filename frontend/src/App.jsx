@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Menu, PanelLeft, X } from 'lucide-react'
-import Sidebar from './Sidebar.jsx'
+import ProductMaster from './ProductMaster.jsx'
+import Sidebar, { useNavigationOrder } from './Sidebar.jsx'
 import ThemePicker from './ThemePicker.jsx'
 import CustomerDirectory from './CustomerDirectory.jsx'
 import { useRead, useTicketSave } from './useRecords.js'
@@ -11,7 +12,7 @@ import { Feature, featureRoute, useFeature } from './tc/Feature.jsx'
 function currentPage(hash = window.location.hash) {
   const route = hash.slice(1)
   if (featureRoute(route)) return route
-  const pages = ['dashboard', 'new-ticket', 'customer-register']
+  const pages = ['dashboard', 'new-ticket', 'customer-register', 'master-data']
   return pages.includes(route) ? route : 'tickets'
 }
 
@@ -98,10 +99,12 @@ export default function App() {
 
   const register = page === 'customer-register'
   const dashboard = page === 'dashboard'
-  const showTickets = !register && !activeFeature && !checkingFeature
+  const master = page === 'master-data'
+  const showTickets = !master && !register && !activeFeature && !checkingFeature
   useEffect(() => {
     window.scrollTo(0, 0)
-  }, [dashboard, register])
+  }, [dashboard, register, master])
+  const navigation = useNavigationOrder()
   const [collapsed, setCollapsed] = useState(false)
   const drawer = useRef(null)
 
@@ -121,7 +124,7 @@ export default function App() {
   return (
     <div className="app">
       <aside id="sidebar" className="desktop-sidebar" hidden={collapsed}>
-        <Sidebar page={page} onNavigate={selectPage} showTasks={showTasks} />
+        <Sidebar navigation={navigation} page={page} onNavigate={selectPage} showTasks={showTasks} />
       </aside>
 
       <dialog
@@ -132,7 +135,7 @@ export default function App() {
           if (event.target === event.currentTarget) closeMenu()
         }}
       >
-        <Sidebar page={page} onNavigate={selectPage} showTasks={showTasks}>
+        <Sidebar navigation={navigation} page={page} onNavigate={selectPage} showTasks={showTasks}>
           <button aria-label="Close menu" onClick={closeMenu}>
             <X size={22} />
           </button>
@@ -165,6 +168,7 @@ export default function App() {
 
         <main>
           {register && <CustomerDirectory />}
+          {master && <ProductMaster />}
           {activeFeature && (
             <Feature
               key={policy.binding}

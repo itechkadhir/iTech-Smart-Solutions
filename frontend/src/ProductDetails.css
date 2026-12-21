@@ -1,0 +1,129 @@
+.ticket-section .product-details {
+  min-width: 0;
+}
+
+.ticket-section .product-details legend {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 15px;
+  font-weight: 640;
+}
+
+.product-details legend svg {
+  color: var(--accent);
+}
+
+.product-line {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--inset);
+}
+
+.product-line + .product-line,
+.product-total {
+  margin-top: 12px;
+}
+
+.product-line-title {
+  font-size: 13px;
+  margin-bottom: 10px;
+}
+
+.tickets .product-line-title button {
+  font-size: 13px;
+  height: 30px;
+  padding: 0 7px;
+  gap: 6px;
+  color: var(--accent);
+}
+
+.product-line-title button:hover {
+  background: var(--selected);
+}
+
+.product-line .product-fields {
+  align-items: start;
+  gap: 10px;
+}
+
+@media (min-width: 621px) {
+  .product-line .product-fields {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+  }
+
+  .product-line .product-fields > label:not(.full) {
+    grid-column: span 4;
+  }
+
+  .product-line .product-fields > label.manual-product-name {
+    grid-column: span 10;
+  }
+
+  .product-line .product-fields > label.product-quantity {
+    grid-column: span 2;
+  }
+
+  .product-search {
+    grid-column: span 5;
+  }
+}
+
+.product-search {
+  position: relative;
+  min-width: 0;
+}
+
+.product-search label span {
+  position: relative;
+  min-width: 0;
+}
+
+.product-search label svg {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: var(--muted);
+}
+
+.ticket-section .product-search input[role="combobox"] {
+  padding-right: 26px;
+  text-overflow: ellipsis;
+}
+
+.product-search .choice-options {
+  position: absolute;
+  z-index: 3;
+  width: 100%;
+  top: calc(100% + 3px);
+  max-height: min(215px, 35dvh);
+  overscroll-behavior: contain;
+}
+
+.tickets .product-search button {
+  display: grid;
+  width: 100%;
+  height: auto;
+  min-height: 38px;
+  padding: 9px;
+  gap: 3px;
+  justify-content: start;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.product-search small {
+  font-size: 12px;
+}
+
+.product-search button:is(:hover, [aria-selected="true"]) {
+  background: var(--selected);
+  color: var(--accent);
+}
+
+.product-search .choice-options p {
+  padding: 10px;
+}

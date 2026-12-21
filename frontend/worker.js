@@ -55,6 +55,7 @@ async function forward(request, url, env) {
   const contentType = request.headers.get('Content-Type')
   const outgoing = contentType ? { 'Content-Type': contentType } : {}
   const signing = url.pathname.startsWith('/api/signatures/')
+  const stream = signing && ['/api/signatures/generate', '/api/signatures/agreement'].includes(url.pathname)
   if (signing) {
     if (!env.SIGNING_STAFF_KEY || request.headers.get('X-Signing-Intent') !== 'staff') {
       return failure(403, 'Signing is unavailable.')
@@ -79,12 +80,12 @@ async function forward(request, url, env) {
       headers: outgoing,
       body: request.body,
       redirect: 'manual',
-      signal: url.pathname === '/api/signatures/generate'
+      signal: stream
         ? request.signal
         : AbortSignal.timeout(30000),
     })
     if (response.status === 204) return new Response(null, { status: 204, headers })
-    if (signing && url.pathname === '/api/signatures/generate' && response.ok &&
+    if (stream && response.ok &&
         response.headers.get('Content-Type')?.startsWith('application/x-ndjson')) {
       return new Response(response.body, {
         headers: { ...headers, 'Content-Type': 'application/x-ndjson', 'Referrer-Policy': 'no-referrer' },
@@ -127,7 +128,7 @@ export default {
     }
     const teamRoute = /^\/api\/tc\/(availability|state|search|tasks\/[a-zA-Z0-9_-]{1,80})$/.test(url.pathname)
     const staffRoute = request.method === 'POST' &&
-      /^\/api\/signatures\/(generate|ack|revoke|email)$/.test(url.pathname)
+      /^\/api\/signatures\/(generate|agreement|agreement-email|agreement-device|ack|revoke|email)$/.test(url.pathname)
     if (!staffRoute && !teamRoute && !/^\/api\/(tickets|customers)(\/|$)/.test(url.pathname)) {
       return failure(404, 'Unknown API endpoint.')
     }

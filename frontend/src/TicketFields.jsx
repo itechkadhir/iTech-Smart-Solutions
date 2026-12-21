@@ -1,7 +1,17 @@
+import { ticketAmountFields } from '../../shared/recordOptions.mjs'
+
 export const serviceFields = [
   ['department', 'Department'],
   ['serviceCategory', 'Type'],
-  ['product', 'Product'],
+  ...ticketAmountFields,
+]
+
+export const productFields = [
+  ['categoryName', 'Product Category'],
+  ['product', 'Product Name'],
+  ['quantity', 'Quantity'],
+  ['serialNumbers', 'Serial Number'],
+  ['problem', 'Product-specific Problem'],
   ['brand', 'Brand'],
   ['model', 'Model number'],
 ]

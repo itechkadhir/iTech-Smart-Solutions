@@ -1,7 +1,7 @@
 import express from 'express'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
-import { check, fields, handleError, text, validateInk } from './validation.js'
+import { check, fields, handleError, validateSubmission } from './validation.js'
 
 const site = fileURLToPath(new URL('../../frontend/tmp/signing/', import.meta.url))
 
@@ -27,18 +27,9 @@ function limit() {
 
 function validate(action, body) {
   if (action === 'review') return fields(body, ['token'])
-  if (action === 'correct') {
-    fields(body, ['token', 'reason'])
-    return { reason: text(body.reason, 2000, 'a correction reason') }
-  }
-  check(action === 'sign')
-  fields(body, ['token', 'name', 'remarks', 'consent', 'strokes'])
-  check(body.consent === true, 'Confirm your consent before submitting.')
-  return {
-    name: text(body.name, 120, 'your full name'),
-    remarks: text(body.remarks ?? '', 2000, 'remarks', false),
-    strokes: validateInk(body.strokes),
-  }
+  const { token, ...input } = body ?? {}
+  check(typeof token === 'string')
+  return validateSubmission(action, input)
 }
 
 // A separate listener: no staff middleware, private assets, preview, or dashboard fallback.

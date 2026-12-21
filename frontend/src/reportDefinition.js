@@ -1,3 +1,6 @@
+import { currency } from './reportAmounts.js'
+import { reportPricing, unitAmounts } from './reportPricing.js'
+
 function pageFrame(page, { width, height }) {
   function border(inset, lineWidth) {
     return {
@@ -57,15 +60,94 @@ function heading(text) {
 // The rupee glyph is supplied by the extended Latin font subset.
 function money(amount) {
   if (!amount) return []
-  return [{ text: '₹', font: 'Currency' }, amount.slice(1)]
+  const [sign, digits] = amount.split('₹')
+  return [sign, { text: '₹', font: 'Currency' }, digits]
+}
+
+function productRow(product) {
+  const { name, quantity, sgst, cgst } = product
+  const unit = unitAmounts(product)
+  const missing = () => ({ text: '—', alignment: 'right' })
+
+  function price(paise, rate) {
+    const value = currency.format(paise / 100)
+    const prefix = rate ? [rate + '%  '] : []
+    return {
+      text: [...prefix, ...money(value)],
+      alignment: 'right',
+      fontSize: Math.min(9, 100 / value.length),
+    }
+  }
+
+  // Allow long model codes to wrap within the product column.
+  const label = name.replace(/(\S{16})(?=\S)/gu, '$1\u200b')
+  const row = [
+    { text: product.tax118 && unit ? label + '\nTax (1.18%)' : label },
+    { text: String(quantity), alignment: 'center' },
+  ]
+  if (!unit) return [...row, missing(), missing(), missing(), missing()]
+
+  // Use the same per-unit split as the report, including any rounding by one paisa.
+  return [
+    ...row,
+    price(unit.base),
+    sgst ? price(unit.taxes[0][1] * quantity, sgst) : missing(),
+    cgst ? price(unit.taxes.at(-1)[1] * quantity, cgst) : missing(),
+    price(unit.total * quantity),
+  ]
+}
+
+function productTable(products) {
+  const headers = ['Product Name', 'Quantity', 'Unit Price', 'SGST', 'CGST', 'Total Amount']
+  return {
+    table: {
+      widths: ['*', 44, 59, 70, 70, 67],
+      headerRows: 1,
+      keepWithHeaderRows: 1,
+      dontBreakRows: true,
+      body: [
+        headers.map(text => ({ text, alignment: 'center' })),
+        ...products.map(productRow),
+      ],
+    },
+    fontSize: 9,
+    margin: [0, 4, 0, 4],
+    layout: {
+      paddingLeft: () => 3,
+      paddingRight: () => 3,
+      paddingTop: () => 1.5,
+      paddingBottom: () => 1.5,
+      hLineWidth: () => 0.5,
+      vLineWidth: () => 0.5,
+    },
+  }
 }
 
 function serviceDetails(ticket, report, amounts) {
   const engineer = report.engineer === 'other'
     ? report.otherEngineer
     : report.engineer
-  const charges = money(amounts.base)
-  if (amounts.gst) charges.push(' + 18% GST (', ...money(amounts.gst), ')')
+  const { service, products } = reportPricing(report, ticket.products)
+  const items = service.price
+    ? [...products, { ...service, name: 'Service charge', quantity: 1 }]
+    : products
+  // Older snapshots can contain formatted lines without the original pricing fields.
+  const chargeLines = items.length ? [] : amounts.lines ?? []
+  const charges = chargeLines.map(line => [
+    line.name,
+    [
+      line.quantity + ' × ', ...money(line.unit),
+      ...(line.rates ? [' + ' + line.rates] : []),
+      ' = ', ...money(line.total),
+    ],
+  ])
+  charges.push([items.length || amounts.lines ? 'Before Tax' : 'Charges', money(amounts.base)])
+  if (amounts.taxes?.length) {
+    const taxes = amounts.taxes.flatMap(([label, amount], index) => [
+      (index ? '   ' : '') + label + ' ', ...money(amount),
+    ])
+    charges.push(['Tax', taxes])
+  }
 
   const rows = [
     ['Company Name', ticket.name],
@@ -76,12 +158,28 @@ function serviceDetails(ticket, report, amounts) {
     ['Problem reported by the customer', ticket.issue],
     ['Type of service call', report.serviceType],
     ['Action Taken by the Service Engineer', report.action],
-    ['Recommended Action', report.recommendation],
-    ['Charges', charges],
+    ["Service Engineer's Recommendation", report.recommendation],
+  ]
+  const summary = [
+    ...charges,
     ['Total Amount', money(amounts.total)],
     ['Rupees in words', amounts.words],
+    ...(amounts.advance ? [['Advance Amount', money(amounts.advance)]] : []),
+    ...(amounts.balance ? [['Balance Amount', money(amounts.balance)]] : []),
     ['Service Engineer Name', engineer],
   ]
+
+  if (!items.length) return [detailsTable([...rows, ...summary])]
+  return [
+    detailsTable(rows),
+    productTable(items),
+    // Keep the amounts together below the table and reserve room for the signature.
+    detailsTable(summary, summary.length - 1),
+  ]
+}
+
+function detailsTable(rows, compactRows = 0) {
+  const pricePadding = index => index < compactRows ? 1 : 5
 
   return {
     table: {
@@ -97,8 +195,8 @@ function serviceDetails(ticket, report, amounts) {
       vLineWidth: () => 0,
       paddingLeft: () => 0,
       paddingRight: () => 4,
-      paddingTop: () => 5,
-      paddingBottom: () => 5,
+      paddingTop: pricePadding,
+      paddingBottom: pricePadding,
     },
     lineHeight: 1.2,
   }
@@ -170,7 +268,7 @@ export function reportDefinition(ticket, report, amounts, logo, terms, signature
         alignment: 'right',
         marginBottom: 7,
       },
-      serviceDetails(ticket, report, amounts),
+      ...serviceDetails(ticket, report, amounts),
       {
         unbreakable: true,
         columns: [

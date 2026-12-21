@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto'
 import express from 'express'
-import { check, digest, fields, handleError, signingConfig, text } from './validation.js'
-import { emailReady, sendEmail } from './mail.js'
+import { check, digest, fields, handleError, signingConfig, text, validateSubmission } from './validation.js'
+import { agreementRecipient, agreementSettings, emailReady, sendEmail } from './mail.js'
 
 function staff(req, env) {
   const key = env.SIGNING_STAFF_KEY
@@ -28,10 +28,33 @@ export function staffRoutes(transfers, env, mail = sendEmail) {
   const router = express.Router()
   const config = signingConfig(env)
   const sent = new Map()
+  const agreementSends = new Map()
   router.use((req, res, next) => {
     res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' })
     res.locals.actor = staff(req, env)
     next()
+  })
+  router.consumeAgreement = transfers.consumeAgreement
+  router.post('/agreement', express.json({ limit: '128kb' }), async (req, res) => {
+    fields(req.body, ['draft', 'recipient', 'device'])
+    const { device = false } = req.body
+    check(typeof device === 'boolean')
+    try {
+      const { values, lines } = await req.app.locals.prepareAgreement(req.body.draft)
+      const recipient = !device && transfers.agreementOrigin()
+        ? agreementRecipient(req.body.recipient ?? values.email)
+        : null
+      transfers.openAgreement(req.body.draft, values, lines, res, recipient, device)
+    } catch (error) {
+      if (error.publicMessage) check(false, error.publicMessage, error.status)
+      throw error
+    }
+  })
+  router.post('/agreement-device', express.json({ limit: '96kb', inflate: false }), async (req, res) => {
+    fields(req.body, ['id', 'action', 'input'])
+    const { id, action, input } = req.body
+    await transfers.submitDevice(id, action, validateSubmission(action, input))
+    res.sendStatus(204)
   })
   router.use(express.json({ limit: '4kb' }))
   router.post('/generate', async (req, res) => {
@@ -46,6 +69,24 @@ export function staffRoutes(transfers, env, mail = sendEmail) {
   router.post('/revoke', (req, res) => {
     fields(req.body, ['id'])
     transfers.revoke(req.body.id)
+    res.sendStatus(204)
+  })
+  router.post('/agreement-email', async (req, res) => {
+    fields(req.body, ['id', 'token'])
+    const settings = agreementSettings(env)
+    const origin = transfers.agreementOrigin()
+    check(origin, 'Email links need an available HTTPS signing address.', 409)
+    check(emailReady(settings), 'Customer agreement email is not configured. Check SMTP settings.', 409)
+    const { id, token } = req.body
+    const target = transfers.agreementTarget(id, token)
+    const key = digest(target.agreement.recipient.toLowerCase()).toString('hex')
+    const now = Date.now()
+    for (const [address, until] of agreementSends) {
+      if (until <= now) agreementSends.delete(address)
+    }
+    check(!agreementSends.has(key) && agreementSends.size < 30, 'Please wait a minute before resending.', 429)
+    agreementSends.set(key, now + 60000)
+    await mail(settings, target, origin + '/sign/#ticket.' + token)
     res.sendStatus(204)
   })
   router.post('/email', async (req, res) => {

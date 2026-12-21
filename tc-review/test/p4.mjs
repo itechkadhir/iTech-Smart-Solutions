@@ -1,3 +1,4 @@
+import { approveForm } from './agreements.mjs'
 import assert from 'node:assert/strict'
 import { checkOrders } from './recordControls.mjs'
 import { findCustomers } from '../../frontend/src/customers.js'
@@ -189,6 +190,9 @@ async function checkWrites(page) {
   const job = form.getByLabel('Job number')
   await job.fill('ticket-0')
   const create = form.getByRole('button', { name: 'Create ticket' })
+  await form.getByLabel('Email ID').fill('customer@example.test')
+  await approveForm(page, form, true)
+  await approveForm(page, form)
   await create.click()
   await page.waitForFunction(
     () => document.querySelector('.new-ticket input[name=id]')?.validity.customError,
@@ -214,12 +218,21 @@ async function checkWrites(page) {
   await popup.waitFor({ state: 'detached' })
   assert.equal(await department.innerText(), 'AUDIO VIDEO AV')
   await form.getByLabel('Project', { exact: true }).check()
+  await approveForm(page, form)
+  await form.getByLabel('Approximate service charge (₹)').fill('850.25')
+  assert.ok(await create.isDisabled())
+  await form.getByLabel('Advance amount (₹)').fill('100')
   await form.getByLabel('Problem or service needed').fill('Fixture problem')
+  assert.ok(await create.isDisabled())
+  await form.getByLabel('Email ID').fill('another@example.test')
+  await approveForm(page, form)
   await create.click()
   await form.waitFor({ state: 'detached' })
   const quick = page.getByRole('searchbox', { name: 'Search customers' })
   await quick.fill('5550004900')
   await page.getByLabel('Edit ticket fixture-p4').click()
+  assert.equal(await form.getByLabel('Agreement email').count(), 0)
+  assert.equal(await form.getByLabel('Email ID').inputValue(), 'another@example.test')
   assert.equal(await promisedDay.inputValue(), '2030-02-12')
   assert.equal(await promisedTime.inputValue(), '15:45')
   assert.equal(await form.getByLabel('Company name').inputValue(), 'Sample 4900')
@@ -233,23 +246,85 @@ async function checkWrites(page) {
   await page.locator('.results').getByText('Updated fixture').waitFor()
   await page.locator('.results .primary').click()
   const history = page.locator('dialog.ticket-history')
-  await history.getByRole('button', { name: 'Completed', exact: true }).click()
-  await history.getByLabel('Customer feedback (optional)').fill('Done')
-  await history.getByText('Save as completed').click()
-  await history.getByText('Done', { exact: true }).waitFor()
+  const preview = history.getByRole('img', { name: 'Ticket creation signature' })
+  await preview.waitFor()
+  for (const status of ['Completed', 'Pending', 'Completed']) {
+    const saved = page.waitForResponse(response =>
+      response.request().method() === 'PATCH' && response.url().endsWith('/api/tickets/fixture-p4'),
+    )
+    await history.getByRole('button', { name: status, exact: true }).click()
+    const response = await saved
+    assert.ok(response.ok())
+    assert.deepEqual(response.request().postDataJSON(), { status })
+    await history.locator('.history-status[data-status="' + status + '"]').first().waitFor()
+    assert.equal(await history.locator('textarea[name="feedback"]').count(), 0)
+    assert.ok(await preview.isVisible())
+  }
   await history.getByText('Service Report').click()
   const report = page.locator('dialog.service-report')
+  const choices = page.locator('dialog.option-popup')
+  const options = choices.locator('button[aria-pressed]')
+  async function choose(label) {
+    await choices.getByRole('button', { name: label, exact: true }).click()
+    await choices.waitFor({ state: 'detached' })
+  }
+  await report.getByText('Advance amount ₹100.00', { exact: true }).waitFor()
+  assert.equal(await report.getByLabel('Charges (₹)', { exact: true }).inputValue(), '850.25')
+  await report.getByLabel('Charges (₹)', { exact: true }).fill('1000')
+  await report.getByText('Balance amount ₹900.00', { exact: true }).waitFor()
+  await report.getByRole('combobox', { name: 'SGST', exact: true }).selectOption('9')
+  await report.getByRole('combobox', { name: 'CGST', exact: true }).selectOption('9')
+  await report.getByText('SGST (9%) ₹90.00', { exact: true }).waitFor()
+  await report.getByText('CGST (9%) ₹90.00', { exact: true }).waitFor()
+  await report.getByText('Total amount ₹1,180.00', { exact: true }).waitFor()
+  await report.getByText('Balance amount ₹1,080.00', { exact: true }).waitFor()
+  console.log('PASS New Ticket advance and live post-GST service report balance')
+  const serviceType = report.getByRole('button', { name: /^Type of service call:/ })
+  assert.equal(await serviceType.innerText(), 'On-Call Service')
+  await serviceType.click()
+  assert.deepEqual(await options.allTextContents(), [
+    'On-Call Service', 'Annual Maintenance Contract', 'Warranty',
+  ])
+  await page.keyboard.press('Escape')
+  await choices.waitFor({ state: 'detached' })
+  assert.equal(await serviceType.innerText(), 'On-Call Service')
+  await serviceType.click()
+  await choose('Warranty')
   await report.getByLabel('Serial number').fill('P4')
   await report.getByText('Save Report', { exact: true }).click()
   await report.getByText('Report saved', { exact: true }).waitFor()
   await report.getByLabel('Close', { exact: true }).click()
+  await history.getByText('Service Report').click()
+  assert.equal(await report.getByLabel('Charges (₹)', { exact: true }).inputValue(), '1000')
+  await report.getByText('Balance amount ₹1,080.00', { exact: true }).waitFor()
+  await report.getByLabel('Close', { exact: true }).click()
   await history.getByLabel('Close history').click()
+  const advanced = page.getByRole('button', { name: 'Advanced search' })
+  if (await advanced.getAttribute('aria-expanded') !== 'true') await advanced.click()
+  const search = page.locator('.search-panel')
+  const departmentFilter = search.getByRole('button', { name: /^Department:/ })
+  const requestFilter = search.getByRole('button', { name: /^Request type:/ })
+  await departmentFilter.click()
+  assert.deepEqual(await options.allTextContents(), [
+    'All departments', 'IT', 'SECURITY', 'ELECTRICAL', 'RETAIL', 'AUDIO VIDEO AV', 'INTERCOM', 'SOFTWARE',
+  ])
+  await choose('AUDIO VIDEO AV')
+  await requestFilter.click()
+  await choose('Annual Maintenance Contract')
+  await page.getByText('No matching tickets', { exact: true }).waitFor()
+  await requestFilter.click()
+  await choose('Warranty')
+  await page.getByLabel('Edit ticket fixture-p4').waitFor()
+  await requestFilter.click()
+  await choose('All request types')
+  await departmentFilter.click()
+  await choose('All departments')
   await page.locator('.results .delete-action').click()
   await page.locator('dialog.delete-ticket .confirm-delete').click()
   await page.getByText('No matching tickets', { exact: true }).waitFor()
   await quick.fill('')
   await page.getByText('1500 tickets', { exact: true }).waitFor()
   console.log(
-    'PASS manual customer entry, duplicate rejection, create, edit, status, feedback, report save and delete',
+    'PASS manual customer entry, duplicate rejection, create, edit, direct status changes without feedback, report save and delete',
   )
 }
