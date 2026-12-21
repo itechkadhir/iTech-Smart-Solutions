@@ -1,6 +1,6 @@
-import { BookUser, LayoutDashboard, Tickets } from 'lucide-react'
+import { BookUser, CalendarDays, LayoutDashboard, ListChecks, Tickets } from 'lucide-react'
 
-export default function Sidebar({ page, onNavigate, children }) {
+export default function Sidebar({ page, onNavigate, showTasks = false, children }) {
   return (
     <div className="sidebar">
       <div className="brand">
@@ -30,6 +30,26 @@ export default function Sidebar({ page, onNavigate, children }) {
           <Tickets size={20} aria-hidden="true" />
           New Ticket
         </a>
+        {showTasks && (
+          <>
+            <a
+              href="#tasks"
+              aria-current={page.split('/')[0] === 'tasks' ? 'page' : undefined}
+              onClick={onNavigate}
+            >
+              <ListChecks size={20} aria-hidden="true" />
+              Tasks
+            </a>
+            <a
+              href="#calendar"
+              aria-current={page === 'calendar' ? 'page' : undefined}
+              onClick={onNavigate}
+            >
+              <CalendarDays size={20} aria-hidden="true" />
+              Calendar
+            </a>
+          </>
+        )}
       </nav>
 
       <svg className="waves" viewBox="0 0 260 250" aria-hidden="true">

@@ -1,27 +1,32 @@
 import { useState } from 'react'
-import { FileSpreadsheet, Search, UserPlus } from 'lucide-react'
+import { ChevronDown, FileSpreadsheet, ListFilter, UserPlus } from 'lucide-react'
+import DirectorySearch from './DirectorySearch.jsx'
+import RecordTools, { useView } from './RecordTools.jsx'
 import CustomerForm from './CustomerForm.jsx'
 import CustomerRow from './CustomerRow.jsx'
 import CustomerImport from './CustomerImport.jsx'
 import CustomerHistory from './CustomerHistory.jsx'
 import DeleteCustomer from './DeleteCustomer.jsx'
-import { findCustomers } from './customers.js'
-import { setCustomerHidden, useRecords } from './useRecords.js'
+import { setCustomerHidden } from './useRecords.js'
+import Pagination from './Pagination.jsx'
+import { useRecordPage } from './usePages.js'
 import './CustomerDirectory.css'
 
-const pageSize = 8
-
 export default function CustomerDirectory() {
-  const { records, loading, error, retry } = useRecords('/customers')
   const [dialog, setDialog] = useState(null)
   const [message, setMessage] = useState('')
   const [query, setQuery] = useState('')
-  const [limit, setLimit] = useState(pageSize)
+  const [options, setOptions] = useState({})
+  const layout = useView('customers')
+  const term = query.trim().toLowerCase()
+  const directory = useRecordPage('/customers/search', {
+    params: { term, history: true, ...options },
+    delay: term ? 110 : 0,
+  })
+  const { records: results, loading, error, retry, total: count } = directory
   const [lastHidden, setLastHidden] = useState(null)
   const [updating, setUpdating] = useState(false)
   const [actionError, setActionError] = useState('')
-  const visible = records.filter((row) => !row.hiddenFromHistory)
-  const results = findCustomers(visible, query)
 
   function openDialog(mode, customer) {
     setMessage('')
@@ -38,9 +43,8 @@ export default function CustomerDirectory() {
     setMessage(text)
     if (dialog?.mode === 'add' || dialog?.mode === 'import') {
       setQuery('')
-      setLimit(pageSize)
     }
-    retry()
+    directory.refresh()
   }
 
   async function changeVisibility(serial, hidden) {
@@ -51,7 +55,7 @@ export default function CustomerDirectory() {
       await setCustomerHidden(serial, hidden)
       setLastHidden(hidden ? serial : null)
       if (!hidden) setMessage('Customer restored to history.')
-      retry()
+      directory.refresh()
     } catch (err) {
       setActionError(err.message)
     } finally {
@@ -89,21 +93,34 @@ export default function CustomerDirectory() {
         </div>
       </div>
       <section className="panel customer-directory">
-        <div className="line">
-          <h2>Customer history ({results.length})</h2>
-          <label className="directory-search">
-            <Search size={17} />
-            <input
-              type="search"
-              aria-label="Search customer history"
-              placeholder="Name, phone, GST or email"
-              value={query}
-              onChange={(event) => {
-                setQuery(event.target.value)
-                setLimit(pageSize)
-              }}
-            />
-          </label>
+        <div className="line directory-bar">
+          <h2>Customer history ({count})</h2>
+          <DirectorySearch
+            label="Search customer history"
+            value={query}
+            onChange={setQuery}
+          />
+          <RecordTools
+            module="customers"
+            options={options}
+            layout={layout}
+            onChange={setOptions}
+          >
+            <label className="record-sort" title="Filter by customer type">
+              <ListFilter size={15} aria-hidden="true" />
+              <b>{options.customerType || 'All'}</b>
+              <ChevronDown size={14} aria-hidden="true" />
+              <select
+                aria-label="Filter by customer type"
+                value={options.customerType ?? ''}
+                onChange={(event) => setOptions({ ...options, customerType: event.target.value })}
+              >
+                <option value="">All</option>
+                <option>Company</option>
+                <option>Individual</option>
+              </select>
+            </label>
+          </RecordTools>
         </div>
         {message && <p role="status">{message}</p>}
         {lastHidden && (
@@ -122,6 +139,7 @@ export default function CustomerDirectory() {
           </div>
         )}
         {actionError && <p role="alert">{actionError}</p>}
+        <Pagination label="Customer history pages" pagination={directory.pagination} />
         {loading && <p role="status">Loading customers…</p>}
         {error && (
           <div
@@ -134,28 +152,23 @@ export default function CustomerDirectory() {
         )}
         {!loading && !error && !results.length && (
           <p>
-            {query.trim()
+            {query.trim() || options.customerType
               ? 'No matching customers.'
               : 'No customers to show.'}
           </p>
         )}
-        {results.slice(0, limit).map((customer) => (
-          <CustomerRow
-            key={customer.customer}
-            customer={customer}
-            onOpen={openDialog}
-            onDisable={() => changeVisibility(customer.serial, true)}
-            disabled={updating || loading}
-          />
-        ))}
-        {limit < results.length && (
-          <button
-            className="secondary"
-            onClick={() => setLimit(limit + pageSize)}
-          >
-            Show more
-          </button>
-        )}
+        <div className={layout.view === 'grid' ? 'customer-cards' : undefined}>
+          {results.map((customer) => (
+            <CustomerRow
+              key={customer.customer}
+              customer={customer}
+              grid={layout.view === 'grid'}
+              onOpen={openDialog}
+              onDisable={() => changeVisibility(customer.serial, true)}
+              disabled={updating || loading}
+            />
+          ))}
+        </div>
       </section>
       {dialog?.mode === 'view' && (
         <CustomerHistory

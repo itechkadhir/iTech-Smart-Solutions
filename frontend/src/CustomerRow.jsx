@@ -13,6 +13,7 @@ export default function CustomerRow({
   onOpen,
   onDisable,
   disabled,
+  grid,
 }) {
   const [open, setOpen] = useState(false)
   const [above, setAbove] = useState(false)
@@ -89,10 +90,10 @@ export default function CustomerRow({
         aria-haspopup="dialog"
         onClick={() => onOpen('view', customer)}
       >
-        <strong>
-          {customer.serial}. {name}
-        </strong>
+        <strong>{name}</strong>
         <span>{customer.mobile || customer.email || customer.gst}</span>
+        {grid && customer.mobile && customer.email && <span>{customer.email}</span>}
+        {grid && (customer.mobile || customer.email) && customer.gst && <span>{customer.gst}</span>}
       </button>
       <div
         ref={menu}
@@ -103,7 +104,7 @@ export default function CustomerRow({
           ref={trigger}
           type="button"
           className="customer-menu-trigger"
-          aria-label={`Actions for ${name}, customer ${customer.serial}`}
+          aria-label={`Actions for ${name}`}
           aria-expanded={open}
           aria-controls={open ? menuId : undefined}
           aria-haspopup="menu"

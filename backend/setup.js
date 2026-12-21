@@ -19,6 +19,14 @@ const db = await mysql.createConnection({
 
 async function migrateCustomerType(table) {
   const [columns] = await db.query("SHOW COLUMNS FROM ?? WHERE Field = 'type'", [table])
+  if (table === 'customers') {
+    if (columns[0].Type === "enum('Company')") {
+      await db.query(
+        "ALTER TABLE customers MODIFY COLUMN type ENUM('Company','Individual') NOT NULL DEFAULT 'Company'",
+      )
+    }
+    return
+  }
   if (columns[0].Type === "enum('Company')") return
 
   // Convert existing rows before narrowing the allowed values, keeping IDs intact.
@@ -42,7 +50,7 @@ try {
   await db.query("GRANT SELECT, INSERT, UPDATE ON itech_service.service_reports TO 'itech_app'@'127.0.0.1'")
   await db.query("GRANT SELECT, INSERT, DELETE ON itech_service.customers TO 'itech_app'@'127.0.0.1'")
   await db.query(`
-    GRANT UPDATE (name, contact, mobile, email, gst, address, hiddenFromHistory)
+    GRANT UPDATE (name, contact, mobile, email, gst, address, hiddenFromHistory, type)
     ON itech_service.customers TO 'itech_app'@'127.0.0.1'
   `)
   console.log('Local database and tables ready.')

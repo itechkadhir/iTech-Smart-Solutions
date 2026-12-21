@@ -163,7 +163,7 @@
 
 .search-panel form {
   display: grid;
-  grid-template-columns: 1.2fr 0.9fr 1fr 1.3fr;
+  grid-template-columns: 1.2fr 1fr 1.3fr;
   align-items: end;
   margin-top: 20px;
   gap: 20px 16px;
@@ -250,6 +250,24 @@
   }
 }
 
+.ticket-search-bar .search-toggle {
+  margin-right: auto;
+}
+
+@container (max-width: 740px) {
+  .tickets .ticket-search-bar .directory-search {
+    width: 100%;
+  }
+}
+
+@container (max-width: 410px) {
+  .tickets .ticket-search-bar button {
+    flex: 1 0 auto;
+    padding: 0 9px;
+    gap: 5px;
+  }
+}
+
 .search-toggle[aria-expanded="true"] svg:last-child {
   transform: rotate(180deg);
 }
@@ -274,17 +292,9 @@
 
 @media (min-width: 1201px) {
   #ticket-search form:has(#name-search) {
-    grid-template-columns: 1.1fr 1fr 0.9fr 1fr 1.3fr;
+    grid-template-columns: 1.1fr 1fr 1fr 1.3fr;
   }
 }
-
-@media (max-width: 420px) {
-  .search-panel .line button {
-    padding: 0 9px;
-    gap: 5px;
-  }
-}
-
 
 .mobile-period {
   display: none;

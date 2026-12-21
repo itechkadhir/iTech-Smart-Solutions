@@ -1,0 +1,48 @@
+.record-pages {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-block: 10px;
+  color: var(--muted);
+  font-size: 13px;
+  flex-wrap: wrap;
+}
+
+.results > .record-pages {
+  margin-inline: 16px;
+}
+
+.tickets .record-pages button {
+  height: 36px;
+  padding: 0 10px;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.tickets .record-pages button:disabled {
+  color: var(--muted);
+  cursor: default;
+  opacity: 0.55;
+}
+
+@media (pointer: coarse) {
+  .tickets .record-pages button {
+    height: 44px;
+  }
+}
+
+@container (max-width: 420px) {
+  .record-pages {
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .tickets .record-pages button {
+    padding: 0 7px;
+  }
+
+  .record-pages svg {
+    display: none;
+  }
+}

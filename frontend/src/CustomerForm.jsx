@@ -6,6 +6,8 @@ import { editCustomer, saveCustomers } from './useRecords.js'
 
 export default function CustomerForm({ customer, onSaved, onClose }) {
   const editing = Boolean(customer)
+  const [customerType, setCustomerType] = useState(customer?.type ?? 'Company')
+  const hideGst = customerType === 'Individual'
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
@@ -18,6 +20,7 @@ export default function CustomerForm({ customer, onSaved, onClose }) {
       return
     }
 
+    details.type = customerType
     setSaving(true)
     setError('')
     try {
@@ -53,8 +56,19 @@ export default function CustomerForm({ customer, onSaved, onClose }) {
         onSubmit={save}
       >
         <fieldset disabled={saving}>
+          <label>
+            Customer type
+            <select
+              data-initial-focus
+              value={customerType}
+              onChange={(event) => setCustomerType(event.target.value)}
+            >
+              <option>Company</option>
+              <option>Individual</option>
+            </select>
+          </label>
           {customerFields.map(({ key, label, input, max = 255 }) => (
-            <label key={key}>
+            <label key={key} hidden={hideGst && key === 'gst'}>
               {label}
               {input === 'textarea' ? (
                 <textarea
@@ -68,6 +82,7 @@ export default function CustomerForm({ customer, onSaved, onClose }) {
                   name={key}
                   defaultValue={customer?.[key] ?? ''}
                   type={input || 'text'}
+                  disabled={hideGst && key === 'gst'}
                   maxLength={max}
                 />
               )}

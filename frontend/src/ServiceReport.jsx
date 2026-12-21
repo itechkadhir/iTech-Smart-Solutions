@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Download, FileText, Printer, Save } from 'lucide-react'
+import SignatureSection from './signing/SignatureSection.jsx'
 import CustomerDialog from './CustomerDialog.jsx'
 import { contactFields, TicketFields } from './TicketFields.jsx'
 import { reportAmounts } from './reportAmounts.js'
@@ -9,6 +10,8 @@ import './ServiceReport.css'
 
 const defaultEngineer = 'R. Kadhirvelan'
 const defaultServiceType = 'On-Call Service'
+const loadPdf = () => import('./reportPdf.js')
+const preparePdf = () => loadPdf().catch(() => {})
 const customerFields = [
   ['name', 'Company name'],
   ...contactFields,
@@ -122,9 +125,25 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
   const [report, setReport] = useState(() => saved ?? initialReport(ticket))
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
+  // Never include the signature in the saved report or its API payload.
+  const signature = useRef(null)
+  const signedUrls = useRef(new Set())
   const printButton = useRef(null)
   const amounts = reportAmounts(report.charges, report.includeGST)
   const dirty = report !== saved
+
+  useEffect(() => {
+    const urls = signedUrls.current
+    function release() {
+      for (const url of urls) URL.revokeObjectURL(url)
+      urls.clear()
+    }
+    window.addEventListener('pagehide', release)
+    return () => {
+      release()
+      window.removeEventListener('pagehide', release)
+    }
+  }, [report])
 
   useEffect(() => {
     function printShortcut(event) {
@@ -139,18 +158,23 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
 
   async function runAction(action) {
     if (!amounts || busy) return
+    const ink = signature.current
     const print = action === 'print'
+    const preview = action === 'preview'
+    const display = print || preview
     // Open during the click so popup blockers allow the PDF viewer.
-    const viewer = print ? window.open('', '_blank') : null
-    if (print && !viewer) {
-      setError('Allow pop-ups to print, or save the PDF and print it from your device.')
+    const viewer = display ? window.open('', '_blank') : null
+    if (display && !viewer) {
+      setError(preview
+        ? 'Allow pop-ups to preview the service report.'
+        : 'Allow pop-ups to print, or save the PDF and print it from your device.')
       return
     }
 
     setError('')
     setBusy(action)
     try {
-      if (!print && dirty) {
+      if (!display && dirty) {
         await saveServiceReport(ticket.id, report)
         onSaved(report)
       }
@@ -162,14 +186,37 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
 
     try {
       if (action === 'save') return
-      const { createReportPdf } = await import('./reportPdf.js')
-      const pdf = createReportPdf(ticket, report, amounts)
-      if (viewer) {
-        await pdf.print(viewer)
-      } else {
-        const serial = (report.serial || ticket.id).replace(/[^\w.-]+/g, '-')
-        await pdf.download(`Service-Report-${serial}.pdf`)
-      }
+      const start = performance.now()
+      const { createReportPdf } = await loadPdf()
+      const render = performance.now()
+      performance.measure('report.load', { start, end: render })
+      const pdf = createReportPdf(ticket, report, amounts, ink)
+      const serial = (report.serial || ticket.id).replace(/[^\w.-]+/g, '-')
+      const filename = `Service-Report-${serial}.pdf`
+      if (ink || preview) {
+        // Release temporary PDF URLs when the report changes or closes.
+        if (print) (await pdf.getStream()).setOpenActionAsPrint()
+        const blob = await pdf.getBlob()
+        if (ink !== signature.current) {
+          viewer?.close()
+          return
+        }
+        const url = URL.createObjectURL(blob)
+        const urls = signedUrls.current
+        urls.add(url)
+        setTimeout(() => {
+          if (urls.delete(url)) URL.revokeObjectURL(url)
+        }, 60000)
+        if (viewer) viewer.location.replace(url)
+        else {
+          const anchor = document.createElement('a')
+          anchor.href = url
+          anchor.download = filename
+          anchor.click()
+        }
+      } else if (viewer) await pdf.print(viewer)
+      else await pdf.download(filename)
+      performance.measure('report.' + action, { start: render })
     } catch {
       viewer?.close()
       setError('Could not prepare the PDF. Please try again.')
@@ -180,6 +227,7 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
 
   function update(event) {
     const { name, value, type, checked } = event.target
+    signature.current = null
     setError('')
     setReport(previous => ({
       ...previous,
@@ -275,6 +323,15 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
             ))}
           </ol>
         </details>
+        <SignatureSection
+          ticket={ticket}
+          report={report}
+          amounts={amounts}
+          dirty={dirty}
+          signature={signature}
+          onPreview={() => runAction('preview')}
+          busy={Boolean(busy)}
+        />
         <p>Save Report stores the details for this ticket. Save PDF also downloads a copy.</p>
       </div>
       <div className="report-actions">
@@ -289,6 +346,8 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
         <button
           type="button"
           ref={printButton}
+          onFocus={preparePdf}
+          onPointerEnter={preparePdf}
           className="secondary"
           disabled={!amounts || Boolean(busy)}
           onClick={() => runAction('print')}
@@ -300,6 +359,8 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
           type="button"
           className="secondary"
           disabled={!amounts || Boolean(busy)}
+          onFocus={preparePdf}
+          onPointerEnter={preparePdf}
           onClick={() => runAction('pdf')}
         >
           <Download size={17} aria-hidden="true" />

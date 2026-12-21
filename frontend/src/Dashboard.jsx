@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import {
   completionSummary,
+  countTickets,
   fiscalYear,
   fiscalYears,
   ticketGroups,
@@ -36,7 +37,7 @@ function TicketOverview({ tickets, onOpenGroup }) {
               aria-hidden="true"
             />
             {label}
-            <strong>{group.length}</strong>
+            <strong>{countTickets(group)}</strong>
             <ChevronRight
               size={16}
               aria-hidden="true"

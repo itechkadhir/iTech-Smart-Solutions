@@ -1,0 +1,230 @@
+import assert from 'node:assert/strict'
+import { checkOrders } from './recordControls.mjs'
+import { findCustomers } from '../../frontend/src/customers.js'
+import {
+  completionSummary,
+  countTickets,
+  fiscalYears,
+  ticketGroups,
+} from '../../frontend/src/tickets.js'
+
+const post = (body) => ({
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+})
+const bytes = (rows) => Buffer.byteLength(JSON.stringify(rows))
+const serials = (rows) => rows.map((row) => row.serial)
+const asDates = (rows) => rows.map((row) => ({ ...row, date: new Date(row.date) }))
+
+export async function checkReads({ api, customers, list, summary, admin, origin }) {
+  const read = (path, data) => api(path, post(data))
+  await checkOrders({ read, admin, origin, post })
+  const first = await read('tickets/search', {})
+  assert.equal(first.total, list.length)
+  assert.deepEqual(first.rows, list.slice(0, 60))
+  const keys = await read('tickets/search', { expanded: true })
+  assert.deepEqual(
+    keys,
+    list.map((row) => row.id),
+  )
+  for (let i = 0; i < keys.length; i += 60) {
+    const page = await read('tickets/page', { ids: keys.slice(i, i + 60) })
+    assert.deepEqual(page, list.slice(i, i + 60))
+  }
+  assert.equal(
+    (await fetch(origin + '/api/tickets/page', post({ ids: keys.slice(0, 61) }))).status,
+    400,
+  )
+  const history = await read('tickets/history', { key: 'id:synthetic-0' })
+  assert.deepEqual(
+    history.map((t) => t.id),
+    list.filter((t) => t.customer === 'synthetic-0').map((t) => t.id),
+  )
+  const query = {
+    department: 'IT',
+    status: 'New',
+    requestType: 'Project',
+    name: 'sample 0',
+    mobile: '915550000000',
+  }
+  assert.equal((await read('tickets/search', query)).total, 150)
+  assert.equal(
+    (await read('tickets/search', { ...query, groupStatus: 'Pending' })).total,
+    0,
+  )
+  const last = await read('customers/search', { term: '5550000000' })
+  assert.equal(last.total, 1)
+  assert.equal(last.rows[0].serial, 1)
+  for (const term of [
+    'Sample 41',
+    'தமிழ்',
+    '+91 55500 00000',
+    'sample 4890',
+    '0_0%',
+    "x' OR 1=1",
+  ]) {
+    const expected = findCustomers(customers, term)
+    let before
+    const rows = []
+    do {
+      const result = await read('customers/search', { term, before, history: true })
+      if (!before) assert.equal(result.total, expected.length)
+      assert.ok(result.rows.length <= 64)
+      rows.push(...result.rows)
+      before = result.next
+    } while (before)
+    assert.deepEqual(serials(rows), serials(expected))
+  }
+  const dashboard = await api('tickets?view=dashboard&zone=Asia%2FKolkata')
+  assert.equal(countTickets(dashboard), summary.length)
+  console.log('JSON bytes before/after', {
+    tickets: [bytes(list), bytes(first)],
+    expandedKeys: bytes(keys),
+    dashboard: [bytes(summary), bytes(dashboard)],
+    customers: [bytes(customers), bytes(last)],
+  })
+
+  const [[db]] = await admin.query('SELECT DATABASE() AS name')
+  assert.equal(db.name, 'synthetic')
+  await admin.query("UPDATE customers SET hiddenFromHistory=1, gst='G-42' WHERE serial=1")
+  assert.equal((await read('customers/search', { term: 'G-42', history: true })).total, 0)
+  assert.equal((await read('customers/search', { term: 'G-42' })).total, 1)
+  assert.equal((await read('tickets/search', { term: 'G-42' })).total, 150)
+  await admin.query("UPDATE customers SET hiddenFromHistory=0, gst='' WHERE serial=1")
+  const dates = [
+    '2026-03-31 18:29',
+    '2026-03-08 04:59',
+    '2026-03-08 05:00',
+    '2026-11-01 05:30',
+    '2026-11-01 06:30',
+    '2026-04-01 00:01',
+  ]
+  for (const [i, date] of dates.entries()) {
+    await admin.execute('UPDATE tickets SET date=?, status=? WHERE id=?', [
+      date,
+      i % 2 ? 'Completed' : 'Pending',
+      'ticket-' + i,
+    ])
+  }
+  const originalZone = process.env.TZ
+  try {
+    for (const zone of ['Asia/Kolkata', 'America/New_York', 'UTC']) {
+      process.env.TZ = zone
+      const actual = asDates(
+        await api('tickets?view=dashboard&zone=' + encodeURIComponent(zone)),
+      )
+      const expected = asDates(await api('tickets?view=summary'))
+      assert.deepEqual(fiscalYears(actual), fiscalYears(expected))
+      for (const day of [
+        '2026-03-07',
+        '2026-03-08',
+        '2026-03-31',
+        '2026-04-01',
+        '2026-11-01',
+        '',
+      ]) {
+        assert.deepEqual(
+          completionSummary(actual, day, day),
+          completionSummary(expected, day, day),
+        )
+      }
+      for (const [label, group] of Object.entries(ticketGroups(expected))) {
+        assert.equal(countTickets(ticketGroups(actual)[label]), group.length)
+      }
+    }
+  } finally {
+    if (originalZone) process.env.TZ = originalZone
+    else delete process.env.TZ
+  }
+  await admin.query(
+    "UPDATE tickets SET date='2026-03-31 18:30:00',status='New' WHERE status <> 'New'",
+  )
+  console.log(
+    'PASS all pages, filters, linked GST, hidden customers, local FY and DST totals',
+  )
+}
+
+export async function checkInteractions(page) {
+  const view = page.locator('.results .primary').first()
+  const history = page.locator('dialog.ticket-history')
+  const cdp = await page.context().newCDPSession(page)
+  async function memory() {
+    await cdp.send('HeapProfiler.collectGarbage')
+    const { nodes, jsEventListeners } = await cdp.send('Memory.getDOMCounters')
+    const { usedSize } = await cdp.send('Runtime.getHeapUsage')
+    return { nodes, jsEventListeners, usedSize }
+  }
+  const samples = []
+  for (let i = 0; i < 51; i++) {
+    await view.click()
+    await history.locator('.report-button').first().waitFor()
+    assert.equal(await history.locator('details').count(), 10)
+    assert.equal(await history.locator('#history-title span').innerText(), '150')
+    await history.getByLabel('Close history').click()
+    await history.waitFor({ state: 'detached' })
+    if (i % 25 === 0) samples.push(await memory())
+  }
+  await cdp.detach()
+  assert.equal(await page.locator('dialog[open]').count(), 0)
+  console.log('History after warm-up, 25 and 50 open/close cycles', samples)
+  await checkWrites(page)
+}
+
+async function checkWrites(page) {
+  const form = page.locator('dialog.new-ticket')
+  await page.locator('.ticket-search-bar .secondary').click()
+  await form.getByLabel('Job number').waitFor()
+  assert.equal(await form.getByLabel('Find a saved customer').count(), 0)
+  await form.getByLabel('Customer name').fill('Sample 4900')
+  await form.getByLabel('Mobile number').fill('5550004900')
+  const job = form.getByLabel('Job number')
+  await job.fill('ticket-0')
+  const create = form.getByRole('button', { name: 'Create ticket' })
+  await create.click()
+  await page.waitForFunction(
+    () => document.querySelector('.new-ticket input[name=id]')?.validity.customError,
+  )
+  await job.fill('fixture-p4')
+  const department = form.locator('select[name="department"]')
+  assert.equal(await department.inputValue(), '')
+  assert.deepEqual(await department.locator('option:not([value=""])').allTextContents(), [
+    'IT', 'SECURITY', 'ELECTRICAL', 'RETAIL', 'AUDIO VIDEO AV', 'INTERCOM', 'SOFTWARE',
+  ])
+  await department.selectOption('AUDIO VIDEO AV')
+  await form.getByLabel('Project', { exact: true }).check()
+  await form.getByLabel('Problem or service needed').fill('Fixture problem')
+  await create.click()
+  await form.waitFor({ state: 'detached' })
+  const quick = page.getByRole('searchbox', { name: 'Search customers' })
+  await quick.fill('5550004900')
+  await page.getByLabel('Edit ticket fixture-p4').click()
+  assert.equal(await form.getByLabel('Company name').inputValue(), 'Sample 4900')
+  assert.equal(await form.locator('input[name="department"]').inputValue(), 'AUDIO VIDEO AV')
+  const issue = form.getByLabel('Problem or service needed')
+  assert.equal(await issue.inputValue(), 'Fixture problem')
+  await issue.fill('Updated fixture')
+  await form.getByRole('button', { name: 'Save changes' }).click()
+  await page.locator('.results').getByText('Updated fixture').waitFor()
+  await page.locator('.results .primary').click()
+  const history = page.locator('dialog.ticket-history')
+  await history.getByRole('button', { name: 'Completed', exact: true }).click()
+  await history.getByLabel('Customer feedback (optional)').fill('Done')
+  await history.getByText('Save as completed').click()
+  await history.getByText('Done', { exact: true }).waitFor()
+  await history.getByText('Service Report').click()
+  const report = page.locator('dialog.service-report')
+  await report.getByLabel('Serial number').fill('P4')
+  await report.getByText('Save Report', { exact: true }).click()
+  await report.getByText('Report saved', { exact: true }).waitFor()
+  await report.getByLabel('Close', { exact: true }).click()
+  await history.getByLabel('Close history').click()
+  await page.locator('.results .delete-action').click()
+  await page.locator('dialog.delete-ticket .confirm-delete').click()
+  await page.getByText('No matching tickets', { exact: true }).waitFor()
+  await quick.fill('')
+  await page.getByText('1500 tickets', { exact: true }).waitFor()
+  console.log(
+    'PASS manual customer entry, duplicate rejection, create, edit, status, feedback, report save and delete',
+  )
+}

@@ -2,14 +2,18 @@ import { useEffect, useRef, useState } from 'react'
 
 const base = import.meta.env.VITE_API_BASE || '/api'
 
-async function request(path, options) {
+export async function request(path, options) {
   const response = await fetch(base + path, options)
   if (response.status === 204) return null
   if (!response.headers.get('content-type')?.includes('application/json')) {
     throw new Error('Local API unavailable. Check the backend and try again.')
   }
   const result = await response.json()
-  if (!response.ok) throw new Error(result.error || 'Request failed.')
+  if (!response.ok) {
+    throw Object.assign(new Error(result.error || 'Request failed.'), {
+      status: response.status,
+    })
+  }
   return result
 }
 
@@ -61,55 +65,70 @@ export function setCustomerHidden(serial, hiddenFromHistory) {
   })
 }
 
-export function useRecords(path) {
-  const [records, setRecords] = useState([])
-  const [error, setError] = useState('')
-  const [loading, setLoading] = useState(true)
-  const busy = useRef(false)
+// Send search text in a JSON body so it stays out of URLs.
+export function readOptions(body, signal) {
+  return body
+    ? {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body,
+        signal,
+      }
+    : { signal }
+}
 
+export function useRead(path, { enabled = true, params, revision = 0, delay = 0 } = {}) {
+  const [result, setResult] = useState(null)
+  const [attempt, setAttempt] = useState(0)
+  const body = JSON.stringify(params)
+  const key = path + ':' + body
   useEffect(() => {
-    if (!loading) return
+    if (!enabled) return
     const controller = new AbortController()
-    request(path, { signal: controller.signal })
-      .then(rows => {
-        if (controller.signal.aborted) return
-        setRecords(path === '/tickets' ? rows.map(row => ({ ...row, date: new Date(row.date) })) : rows)
-        setError('')
-      })
-      .catch(err => {
-        if (!controller.signal.aborted) setError(err.message)
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false)
-      })
-    return () => controller.abort()
-  }, [path, loading])
+    const { signal } = controller
+    const timer = setTimeout(async () => {
+      try {
+        const data = await request(path, readOptions(body, signal))
+        if (!signal.aborted) setResult({ key, data })
+      } catch (err) {
+        if (!signal.aborted) setResult({ key, error: err.message })
+      }
+    }, delay)
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [path, body, key, enabled, revision, attempt, delay])
 
-  async function save(method, id, data = {}) {
+  return {
+    ...(result?.key === key ? result : {}),
+    retry() {
+      setResult(null)
+      setAttempt((value) => value + 1)
+    },
+  }
+}
+
+export function useTicketSave(onSaved) {
+  const busy = useRef(false)
+  return async function save(method, id, data = {}, duplicate) {
     if (busy.current) return false
     busy.current = true
     try {
-      const url = id == null ? path : path + '/' + encodeURIComponent(id)
-      const result = await request(url, {
+      const url = id == null ? '/tickets' : '/tickets/' + encodeURIComponent(id)
+      await request(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(data),
       })
-      if (result?.date) result.date = new Date(result.date)
-      setRecords(current => {
-        const matches = row => row.id === id
-        if (method === 'DELETE') return current.filter(row => !matches(row))
-        if (method === 'POST') return [result, ...current]
-        return current.map(row => matches(row) ? { ...row, ...result } : row)
-      })
+      onSaved()
       return true
     } catch (err) {
-      window.alert('Could not save changes. ' + err.message)
+      if (err.status === 409 && duplicate) duplicate()
+      else window.alert('Could not save changes. ' + err.message)
       return false
     } finally {
       busy.current = false
     }
   }
-
-  return { records, save, loading, error, retry: () => setLoading(true) }
 }

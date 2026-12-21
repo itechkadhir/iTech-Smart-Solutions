@@ -1,9 +1,19 @@
 import ChoicePicker from './ChoicePicker'
 import { useEffect, useRef, useState } from 'react'
 import { Check, ClipboardList, ContactRound, Pencil, TicketPlus, X } from 'lucide-react'
-import CustomerPicker from './CustomerPicker.jsx'
 import './NewTicket.css'
 import TicketDateTime from './TicketDateTime.jsx'
+
+const departmentOptions = [
+  '',
+  'IT',
+  'SECURITY',
+  'ELECTRICAL',
+  'RETAIL',
+  'AUDIO VIDEO AV',
+  'INTERCOM',
+  'SOFTWARE',
+].map(value => ({ value, label: value || 'Select department' }))
 
 const requestTypes = [
   'Service request',
@@ -96,13 +106,13 @@ function localTimestamp(now = new Date()) {
 }
 
 export default function NewTicket({
-  tickets,
   onSave,
   initialCustomer,
   editing,
   onClose,
 }) {
   const dialog = useRef(null)
+  const [department, setDepartment] = useState('')
   const [priority, setPriority] = useState(editing?.priority ?? 'Normal')
   const [[initialDay, initialTime]] = useState(() => localTimestamp(editing?.date))
   const customer = editing ?? initialCustomer
@@ -117,12 +127,6 @@ export default function NewTicket({
     onClose()
   }
 
-  function fillCustomer(record, fields) {
-    for (const key of ['customer', 'name', 'contact', 'mobile', 'email', 'address']) {
-      fields.namedItem(key).value = record[key]
-    }
-  }
-
   function submit(event) {
     event.preventDefault()
     const form = event.currentTarget
@@ -130,20 +134,21 @@ export default function NewTicket({
     const { day, time, ...fields } = data
     const jobNumber = fields.id.trim()
 
-    if (jobNumber && tickets.some(ticket => ticket.id !== editing?.id && ticket.id === jobNumber)) {
+    function duplicate() {
+      if (!form.isConnected || form.elements.namedItem('id').value.trim() !== jobNumber) return
       form.elements.namedItem('id').setCustomValidity('This job number is already in use.')
       form.reportValidity()
-      return
     }
 
     onSave({
       ...fields,
       id: jobNumber,
+      customer: customer?.customer ?? '',
       department: fields.department.trim(),
       name: fields.name.trim(),
       issue: fields.issue.trim(),
       date: new Date((day || initialDay) + 'T' + (time || initialTime)),
-    })
+    }, duplicate)
   }
 
   return (
@@ -157,9 +162,8 @@ export default function NewTicket({
       </div>
       <form onSubmit={submit}>
         <div className="ticket-fields">
-          <section className="ticket-section">
+          <section className={editing ? 'ticket-section' : 'ticket-section new-ticket-customer'}>
             <h3 className="full"><ContactRound size={18} /> Customer details</h3>
-            {!editing && <CustomerPicker onSelect={fillCustomer} />}
             <label>
               Job number
               <input
@@ -171,11 +175,7 @@ export default function NewTicket({
               />
             </label>
             <label>
-              Customer ID
-              <input name="customer" defaultValue={customer?.customer ?? ''} />
-            </label>
-            <label>
-              Company name
+              {editing ? 'Company name' : 'Customer name'}
               <input name="name" defaultValue={customer?.name ?? ''} />
             </label>
             <label>
@@ -198,10 +198,20 @@ export default function NewTicket({
 
           <section className="ticket-section">
             <h3 className="full"><ClipboardList size={18} /> Request details</h3>
-            <label>
-              Department
-              <input name="department" defaultValue={editing?.department} />
-            </label>
+            {editing ? (
+              <label>
+                Department
+                <input name="department" defaultValue={editing.department} />
+              </label>
+            ) : (
+              <ChoicePicker
+                label="Department"
+                name="department"
+                value={department}
+                onChange={setDepartment}
+                options={departmentOptions}
+              />
+            )}
             <ChoicePicker
               label="Priority"
               name="priority"
@@ -223,4 +233,3 @@ export default function NewTicket({
     </dialog>
   )
 }
-

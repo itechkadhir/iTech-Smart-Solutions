@@ -53,22 +53,56 @@ async function health(env) {
 
 async function forward(request, url, env) {
   const contentType = request.headers.get('Content-Type')
+  const outgoing = contentType ? { 'Content-Type': contentType } : {}
+  const signing = url.pathname.startsWith('/api/signatures/')
+  if (signing) {
+    if (!env.SIGNING_STAFF_KEY || request.headers.get('X-Signing-Intent') !== 'staff') {
+      return failure(403, 'Signing is unavailable.')
+    }
+    outgoing['X-Signing-Key'] = env.SIGNING_STAFF_KEY
+  }
+  const isTeam = url.pathname.startsWith('/api/tc/')
+  if (isTeam) {
+    // The public Origin and private-link session have already been checked.
+    if (request.headers.has('Origin')) outgoing.Origin = backend
+    for (const name of ['X-TC-Binding', 'X-CSRF-Token', 'Sec-Fetch-Site']) {
+      if (request.headers.has(name)) outgoing[name] = request.headers.get(name)
+    }
+    const session = request.headers.get('Cookie')?.split(/;\s*/)
+      .find(value => /^itech_tc=[a-f0-9-]{36}$/.test(value))
+    if (session) outgoing.Cookie = session
+  }
   try {
-    // The session cookie and link never go to Express. Forward only JSON to the fixed VPC service.
+    // Never forward the private access link or its session cookie.
     const response = await env.BACKEND.fetch(backend + url.pathname + url.search, {
       method: request.method,
-      headers: contentType ? { 'Content-Type': contentType } : {},
+      headers: outgoing,
       body: request.body,
       redirect: 'manual',
-      signal: AbortSignal.timeout(30000),
+      signal: url.pathname === '/api/signatures/generate'
+        ? request.signal
+        : AbortSignal.timeout(30000),
     })
     if (response.status === 204) return new Response(null, { status: 204, headers })
+    if (signing && url.pathname === '/api/signatures/generate' && response.ok &&
+        response.headers.get('Content-Type')?.startsWith('application/x-ndjson')) {
+      return new Response(response.body, {
+        headers: { ...headers, 'Content-Type': 'application/x-ndjson', 'Referrer-Policy': 'no-referrer' },
+      })
+    }
     if (!response.headers.get('Content-Type')?.includes('application/json')) {
       return failure(502, 'Unexpected response from the local API.')
     }
+    const resultHeaders = { ...headers, 'Content-Type': 'application/json; charset=utf-8' }
+    if (isTeam && response.ok && url.pathname === '/api/tc/availability') {
+      const session = response.headers.get('Set-Cookie')?.split(';')[0]
+      if (/^itech_tc=[a-f0-9-]{36}$/.test(session)) {
+        resultHeaders['Set-Cookie'] = session + '; Path=/api/tc; HttpOnly; Secure; SameSite=Strict'
+      }
+    }
     return new Response(response.body, {
       status: response.status,
-      headers: { ...headers, 'Content-Type': 'application/json; charset=utf-8' },
+      headers: resultHeaders,
     })
   } catch {
     return failure(503, 'The local API is unavailable. Please try again.')
@@ -91,7 +125,10 @@ export default {
     if (!await validKey(sessionKey(request))) {
       return failure(401, 'Open the current private iTech link to access this page.')
     }
-    if (!/^\/api\/(tickets|customers)(\/|$)/.test(url.pathname)) {
+    const teamRoute = /^\/api\/tc\/(availability|state|search|tasks\/[a-zA-Z0-9_-]{1,80})$/.test(url.pathname)
+    const staffRoute = request.method === 'POST' &&
+      /^\/api\/signatures\/(generate|ack|revoke|email)$/.test(url.pathname)
+    if (!staffRoute && !teamRoute && !/^\/api\/(tickets|customers)(\/|$)/.test(url.pathname)) {
       return failure(404, 'Unknown API endpoint.')
     }
     return forward(request, url, env)

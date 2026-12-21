@@ -8,6 +8,7 @@
 
 .tickets .customer-picker button {
   display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
   justify-content: stretch;
   justify-items: start;
   width: 100%;
@@ -15,7 +16,7 @@
   min-height: 44px;
   margin-top: 6px;
   padding: 8px 10px;
-  gap: 3px;
+  gap: 3px 12px;
   text-align: left;
   overflow-wrap: anywhere;
   background: var(--inset);

@@ -32,9 +32,8 @@ export default function DeleteCustomer({ customer, onClose, onDeleted }) {
     >
       <div className="delete-customer-body">
         <p id={descriptionId}>
-          This permanently removes <strong>{name}</strong> (No.{' '}
-          {customer.serial}) from Customer history and the New Ticket
-          picker. Existing tickets keep their saved details.
+          This permanently removes <strong>{name}</strong> from Customer history
+          and the New Ticket picker. Existing tickets keep their saved details.
         </p>
         {error && <p role="alert">{error}</p>}
         <div className="customer-form-actions">

@@ -1,0 +1,22 @@
+.tickets .directory-search {
+  position: relative;
+  width: min(100%, 320px);
+  align-items: center;
+}
+
+.directory-search svg {
+  position: absolute;
+  left: 12px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.tickets .directory-search input {
+  padding-left: 38px;
+}
+
+@container (max-width: 530px) {
+  .tickets .directory-search {
+    width: 100%;
+  }
+}

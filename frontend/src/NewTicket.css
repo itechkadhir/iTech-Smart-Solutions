@@ -104,6 +104,10 @@ body:has(.new-ticket[open]) {
   border-radius: 12px;
 }
 
+.new-ticket-customer {
+  grid-template-columns: minmax(212px, 1fr) repeat(2, minmax(0, 1fr));
+}
+
 .ticket-section + .ticket-section {
   margin-top: 14px;
 }

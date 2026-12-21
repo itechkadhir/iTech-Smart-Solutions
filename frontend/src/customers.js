@@ -25,11 +25,15 @@ export function findCustomersByMobile(customers, digits, name = '') {
 }
 
 export function findCustomers(customers, query) {
-  const text = query.trim().toLowerCase()
-  if (!text) return customers
+  if (!query.trim()) return customers
+  return customers.filter(customerMatcher(query))
+}
 
+// Ticket summaries carry only a subset of the saved customer's fields.
+export function customerMatcher(query) {
+  const text = query.trim().toLowerCase()
   const digits = /^[+()\d\s.-]+$/.test(text) ? phoneDigits(text) : ''
-  return customers.filter((row) => {
+  return (row) => {
     const fields = [
       row.name,
       row.customer,
@@ -38,15 +42,15 @@ export function findCustomers(customers, query) {
       row.mobile,
       row.whatsapp,
       row.address,
-      row.gst || '',
+      row.gst,
     ]
-    if (fields.some((value) => value.toLowerCase().includes(text)))
+    if (fields.some((value) => value?.toLowerCase().includes(text)))
       return true
     return (
-      digits &&
+      Boolean(digits) &&
       [row.mobile, row.whatsapp].some((phone) =>
         matchesMobile(phone, digits),
       )
     )
-  })
+  }
 }

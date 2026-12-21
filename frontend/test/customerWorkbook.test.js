@@ -66,6 +66,7 @@ for (const extension of ['xls', 'xlsx']) {
     const book = await openWorkbook(workbookFile(sheet, extension))
     const { rows, header } = book.sheet('Customers')
     assert.equal(header, 1)
+    assert.ok(!importFields(rows[header]).some(field => field.key === 'customer'))
     const mapping = matchColumns(rows[header])
     mapping.address = 3
     const { customers, errors } = prepareCustomers(rows, header, mapping)

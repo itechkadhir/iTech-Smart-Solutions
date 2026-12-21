@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS service_reports (
 CREATE TABLE IF NOT EXISTS customers (
   customer VARCHAR(255) COLLATE utf8mb4_bin PRIMARY KEY,
   name VARCHAR(255) NOT NULL,
-  type ENUM('Company') NOT NULL DEFAULT 'Company',
+  type ENUM('Company','Individual') NOT NULL DEFAULT 'Company',
   contact VARCHAR(255) NOT NULL,
   mobile VARCHAR(50) NOT NULL,
   whatsapp VARCHAR(50) NOT NULL,
