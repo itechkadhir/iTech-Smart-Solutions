@@ -3,6 +3,7 @@ import OptionPopup from './OptionPopup.jsx'
 import { useEffect, useRef, useState } from 'react'
 import { Check, ClipboardList, ContactRound, Pencil, PhoneCall, TicketPlus, X } from 'lucide-react'
 import {
+  allowsTicketApproval,
   departmentOptions,
   ticketAmountFields,
   ticketAmountPattern,
@@ -18,6 +19,7 @@ const requestTypes = [
   'Product sales',
   'Project',
   'AMC',
+  'Warranty',
 ]
 
 const serviceCategories = ['Software', 'Hardware', 'None']
@@ -62,20 +64,20 @@ function RequestOptions({ label, name, options, value, onChange }) {
   )
 }
 
-function RequestFields({ editing, products, setProducts }) {
-  const [requestType, setRequestType] = useState(editing?.requestType ?? '')
+function RequestFields({ editing, requestType, setRequestType, products, setProducts }) {
   const [category, setCategory] = useState(
-    editing?.requestType === 'Service request' ? editing.serviceCategory ?? '' : '',
+    editing?.requestType === 'Product sales' ? editing.serviceCategory ?? '' : '',
   )
   const drafts = useRef(new Map())
-  const isService = requestType === 'Service request'
-  const catalog = isService ? category : 'Manual'
+  const isSale = requestType === 'Product sales'
+  const isWarranty = requestType === 'Warranty'
+  const catalog = isSale ? category : 'Manual'
   const showDetails = requestType && (
-    !isService || category || editing?.requestType === 'Service request'
+    !isSale || category || editing?.requestType === 'Product sales'
   )
 
   function changeRequest(nextRequest, nextCategory) {
-    const nextCatalog = nextRequest === 'Service request' ? nextCategory : 'Manual'
+    const nextCatalog = nextRequest === 'Product sales' ? nextCategory : 'Manual'
     if (catalog !== nextCatalog) {
       // Keep each type's draft, but submit only the products currently shown.
       drafts.current.set(catalog, products)
@@ -94,7 +96,7 @@ function RequestFields({ editing, products, setProducts }) {
         value={requestType}
         onChange={next => changeRequest(next, category)}
       />
-      {isService && (
+      {isSale && (
         <RequestOptions
           label="Type"
           name="serviceCategory"
@@ -107,11 +109,14 @@ function RequestFields({ editing, products, setProducts }) {
         <ProductDetails
           key={catalog}
           catalog={catalog}
+          showSerialNumbers={isWarranty}
           visible={showDetails}
           lines={products}
           setLines={setProducts}
-          required={isService && ['Hardware', 'Software'].includes(category) &&
-            !(editing?.serviceCategory === category && !editing.products?.length)}
+          required={isWarranty || (
+            isSale && ['Hardware', 'Software'].includes(category) &&
+            !(editing?.serviceCategory === category && !editing.products?.length)
+          )}
         />
         <label>
           Problem or service needed
@@ -173,6 +178,8 @@ export default function NewTicket({
   onClose,
 }) {
   const dialog = useRef(null)
+  const [requestType, setRequestType] = useState(editing?.requestType ?? '')
+  const canApprove = !editing && allowsTicketApproval(requestType)
   const [products, setProducts] = useState(() => initialProducts(editing))
   const [priority, setPriority] = useState(editing?.priority ?? 'Normal')
   const [[initialDay, initialTime]] = useState(() => localTimestamp(editing?.date))
@@ -252,7 +259,7 @@ export default function NewTicket({
     return {
       ...(!editing && { status: 'New' }),
       ...fields,
-      products: productPayload(products),
+      products: productPayload(products, fields.requestType === 'Warranty'),
       id: jobNumber,
       customer: customer?.customer ?? '',
       department: fields.department.trim(),
@@ -268,7 +275,8 @@ export default function NewTicket({
     if (saving.current) return
     const form = event.currentTarget
     const data = ticketData(form)
-    if (!editing && !agreement.matches(data)) {
+    if (canApprove && agreement.waiting) return
+    if (canApprove && agreement.proof && !agreement.matches(data)) {
       agreement.reset()
       return
     }
@@ -281,7 +289,8 @@ export default function NewTicket({
 
     saving.current = true
     try {
-      const saved = await onSave(editing ? data : { ...data, agreement: agreement.proof }, duplicate)
+      if (canApprove && agreement.proof) data.agreement = agreement.proof
+      const saved = await onSave(data, duplicate)
       if (saved && dialog.current?.open) {
         dialog.current.close()
         onClose()
@@ -391,6 +400,11 @@ export default function NewTicket({
             />
             <RequestFields
               editing={editing}
+              requestType={requestType}
+              setRequestType={next => {
+                if (!allowsTicketApproval(next)) agreement.setAlternate(null)
+                setRequestType(next)
+              }}
               products={products}
               setProducts={next => {
                 agreement.reset()
@@ -415,18 +429,18 @@ export default function NewTicket({
               </label>
             ))}
           </section>
-          {!editing && (
+          {canApprove && (
             <TicketAgreement agreement={agreement} email={email} ticketData={ticketData} />
           )}
         </div>
         <div className="ticket-footer">
           <button type="button" onClick={close}>Cancel</button>
-          <button className="primary" type="submit" disabled={!editing && !agreement.proof}>
+          <button className="primary" type="submit" disabled={canApprove && agreement.waiting}>
             <Check size={17} /> {editing ? 'Save changes' : 'Create ticket'}
           </button>
         </div>
       </form>
-      {agreement.device && (
+      {canApprove && agreement.device && (
         <DeviceReview
           review={agreement.device.review}
           onSubmit={agreement.device.submit}

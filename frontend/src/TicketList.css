@@ -114,6 +114,16 @@
   padding-left: 10px;
 }
 
+.row-meta [data-approved="true"],
+.history-info[data-approved="true"] [data-field="approval"] dd {
+  color: light-dark(#09664b, #49c899);
+}
+
+.row-meta [data-approved="false"],
+.history-info[data-approved="false"] [data-field="approval"] dd {
+  color: light-dark(#ac2230, #ff9eaa);
+}
+
 .empty-history {
   text-align: center;
   padding: 28px;

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { customerKey } from '../shared/customerKey.mjs'
 
 function version(...fields) {
   return createHash('sha256').update(JSON.stringify(fields)).digest('hex')
@@ -23,7 +24,12 @@ export function customerHistoryPage(page) {
   return page
 }
 
-// Pre-migration records have no creation key. Every new signed job has one.
+// A ticket can be reassigned. Never show its original signature under another customer.
+export function signatureCustomer(ticket) {
+  return createHash('sha256').update(JSON.stringify([customerKey(ticket), ticket.name])).digest()
+}
+
+// Approval collected later must not change the original ticket generation.
 export function generation(row) {
   return version(row.id, row.createdAt, row.creationKey)
 }

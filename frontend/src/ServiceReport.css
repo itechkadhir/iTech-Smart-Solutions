@@ -107,10 +107,23 @@ fieldset.report-grid {
   max-width: 100%;
 }
 
-.report-rates {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+.report-grid .report-gst {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  min-height: 32px;
+}
+
+.tickets .report-gst input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--progress-color);
+}
+
+.report-gst:has(input:enabled),
+.report-gst input:enabled {
+  cursor: pointer;
 }
 
 .report-total {

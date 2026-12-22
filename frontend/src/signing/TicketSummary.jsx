@@ -18,6 +18,7 @@ export function ServiceTerms({ terms }) {
 
 export function TicketSummary({ summary, historical = false }) {
   const rows = [
+    ['Job number', summary.ticketId],
     ['Customer', summary.name],
     ['Request type', summary.requestType],
     ['Type', summary.serviceCategory],
@@ -45,7 +46,13 @@ export function TicketSummary({ summary, historical = false }) {
         ))}
       </dl>
       <ServiceTerms terms={summary.terms} />
-      {!historical && <p>If iTech creates this ticket, your signature will be saved with it and visible to staff who can view the ticket.</p>}
+      {!historical && (
+        <p>
+          {summary.ticketId
+            ? 'Your signature will be saved with this ticket'
+            : 'If iTech creates this ticket, your signature will be saved with it'} and visible to staff who can view the ticket.
+        </p>
+      )}
     </>
   )
 }

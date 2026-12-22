@@ -120,7 +120,7 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
       priority: 'High',
       contact: 'Fixture',
       address: 'Test address',
-      requestType: 'Project',
+      requestType: 'Service request',
     }
     const submit = data => fetch(api + 'tickets', post(data, app.origin))
     if (id === 'TEST-1') {
@@ -166,6 +166,13 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
   const reassignedTicket = await reassigned.json()
   assert.ok(!('creationSignature' in reassignedTicket))
   assert.ok(!('originalSummary' in reassignedTicket))
+  const search = await fetch(api + 'tickets/search', post({ paged: true }, app.origin))
+  assert.equal(search.status, 200)
+  const { rows } = await search.json()
+  assert.equal(rows.find(row => row.id === 'TEST-1').approved, true)
+  assert.equal(rows.find(row => row.id === 'OTHER').approved, false)
+  assert.doesNotMatch(JSON.stringify(rows), /approvalHash|customerHash|strokes|creationSignature|originalSummary/)
+  console.log('PASS history flags match current customers without returning signature data')
   await admin.query("UPDATE tickets SET name='Example Company' WHERE id='OTHER'")
   await admin.query("UPDATE tickets SET feedback='Internal only' WHERE id='TEST-1'")
   const existing = async () =>
@@ -201,7 +208,9 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
   const publicCall = (action, token, body = {}) =>
     fetch(customer.origin + '/sign/' + action, post({ token, ...body }, customer.origin))
   const generate = async (send = staff, ticketId = 'TEST-1') => {
-    const res = await send('generate', { ticketId })
+    return readSigningStream(await send('generate', { ticketId }))
+  }
+  async function readSigningStream(res) {
     assert.equal(res.status, 200, await errorOnly(res))
     const lines = res.body.pipeThrough(new TextDecoderStream()).getReader()
     let pending = ''
@@ -449,6 +458,11 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
   assert.deepEqual(savedDevice.signed.snapshot, body.snapshot)
   assert.deepEqual(savedDevice.signed.strokes, ink.strokes)
   console.log('PASS simultaneous device submissions save exactly one reviewed report')
+  const remote = await serve(origin => publicSite({
+    customer: (action, token, input) => shared.customer(action, token, input, true),
+  }, { origin }))
+  await laterApproval(portal.origin, remote.origin, send, outbox, admin, readSigningStream)
+  await signAfterClosing(portal.origin, remote.origin, outbox)
   let limited = false
   for (let i = 0; i < 65 && !limited; i++) {
     limited = (await publicCall('review', 'bad')).status === 429
@@ -490,10 +504,13 @@ async function browserFlow(origin, publicOrigin, outbox) {
     const form = staff.locator('dialog.new-ticket')
     await form.getByLabel('Customer name').fill('Fixture <Example>')
     const initial = outbox.length
+    assert.equal(await form.locator('.ticket-agreement').count(), 0)
+    await form.getByLabel('Service request', { exact: true }).check()
     await approveOnDevice(staff, form)
     assert.equal(outbox.length, initial)
     await form.getByLabel('Email ID').fill('fixture@example.test')
-    assert.ok(await form.getByRole('button', { name: 'Create ticket' }).isDisabled())
+    assert.ok(await form.getByRole('button', { name: 'Create ticket' }).isEnabled())
+    await form.getByText('Not approved', { exact: true }).waitFor()
     for (const recipient of ['fixture@example.test', 'alternate@example.test']) {
       if (recipient.startsWith('alternate')) await form.getByLabel('Agreement email').fill(recipient)
       await form.getByRole('button', { name: 'Send email' }).click()
@@ -509,6 +526,7 @@ async function browserFlow(origin, publicOrigin, outbox) {
       assert.ok(await form.getByText('Create ticket', { exact: true }).isDisabled())
       assert.equal(await form.getByLabel('Email ID').inputValue(), 'fixture@example.test')
       await form.getByRole('button', { name: 'Cancel request' }).click()
+      assert.ok(await form.getByRole('button', { name: 'Create ticket' }).isEnabled())
     }
     assert.equal(outbox.length, initial + 2)
     staff.once('dialog', dialog => dialog.accept())
@@ -516,6 +534,7 @@ async function browserFlow(origin, publicOrigin, outbox) {
     console.log('PASS automatic agreement email, alternate address, greeting, HTML escaping, HTTPS link, unchanged ticket email')
     await staff.goto(origin + '/#tickets')
     await chooseTicketAction(staff, 'OTHER', 'View Tickets')
+    await staff.locator('[data-field=approval]').getByText('Approved', { exact: true }).waitFor()
     await staff.locator('.report-button').first().click()
     await staff.getByText('Advance amount ₹300.25', { exact: true }).waitFor()
     await staff.getByText('Balance amount ₹879.75', { exact: true }).waitFor()
@@ -660,6 +679,7 @@ async function browserFlow(origin, publicOrigin, outbox) {
     )
     await staff.reload()
     await chooseTicketAction(staff, 'OTHER', 'View Tickets')
+    await staff.locator('[data-field=approval]').getByText('Approved', { exact: true }).waitFor()
     await staff.locator('.report-button').first().click()
     await section.locator('summary').click()
     await section.getByText('Synthetic', { exact: true }).waitFor()
@@ -746,6 +766,292 @@ async function browserFlow(origin, publicOrigin, outbox) {
     console.log(
       'PASS mobile touch, resize, undo, mouse, confirmation, signed PDF, device autosave, locked edits, close and reload',
     )
+  } finally {
+    await browser.close()
+  }
+}
+
+async function laterApproval(origin, customerOrigin, send, outbox, admin, readSigningStream) {
+  const tickets = origin + '/api/tickets'
+  const history = id => fetch(tickets + '/' + id + '?view=history').then(r => r.json())
+  const target = ticket => ({ id: ticket.id, version: ticket.editVersion, generation: ticket.generation })
+  for (const requestType of ['Product sales', 'Project', 'AMC', 'Warranty']) {
+    const draft = {
+      id: 'UNSIGNED-' + requestType.replace(' ', '-'), requestType,
+      products: [{ product: 'Device', quantity: 1, serials: ['ABC'] }],
+    }
+    const create = body => fetch(tickets, post(body, origin))
+    assert.equal((await create({ ...draft, agreement: 'X'.repeat(43) })).status, 403)
+    assert.equal((await create(draft)).status, 201)
+    const existing = target(await history(draft.id))
+    for (const method of [{ device: true }, { recipient: 'fixture@example.test' }]) {
+      assert.equal((await send('agreement', { draft, ...method })).status, 409)
+      assert.equal((await send('agreement', { existing, ...method })).status, 409)
+    }
+    assert.ok(!(await history(draft.id)).creationSignature)
+  }
+  console.log('PASS non-service ticket approvals blocked for drafts and saved tickets')
+  const draft = { id: 'LATE-CHANGED', name: 'Example', issue: 'Original' }
+  assert.equal((await fetch(tickets, post(draft, origin))).status, 201)
+  const existing = target(await history(draft.id))
+  assert.equal((await send('agreement', { existing, draft })).status, 400)
+  const request = await readSigningStream(await send('agreement', { existing, device: true }))
+  const submitted = send('agreement-device', { id: request.id, action: 'sign', input: ink })
+  const handoff = await request.read()
+  assert.equal(handoff.type, 'agreement')
+  const changed = await fetch(tickets + '/' + draft.id, {
+    ...post({ status: 'Pending' }, origin, { 'X-Record-Version': existing.version }),
+    method: 'PATCH',
+  })
+  assert.equal(changed.status, 200)
+  assert.equal((await send('ack', { id: request.id, nonce: handoff.nonce })).status, 409)
+  assert.equal((await submitted).status, 409)
+  assert.equal((await send('agreement', { existing, device: true })).status, 409)
+  assert.ok(!(await history(draft.id)).creationSignature)
+  console.log('PASS saved ticket changes before acknowledgement prevent stale approval')
+
+  const current = target(await history(draft.id))
+  async function emailLink(recipient) {
+    const link = await readSigningStream(await send('agreement', { existing: current, recipient }))
+    assert.equal((await send('agreement-email', { id: link.id, token: link.token })).status, 204)
+    return link
+  }
+  const reviewLink = token => fetch(customerOrigin + '/sign/review', post({ token }, customerOrigin))
+  const replaced = await emailLink('replace@example.test')
+  const stale = await emailLink('updated@example.test')
+  assert.equal((await reviewLink(replaced.token)).status, 410)
+  assert.equal((await reviewLink(stale.token)).status, 200)
+  const edit = await fetch(tickets + '/' + draft.id, {
+    ...post({ status: 'Completed' }, origin, { 'X-Record-Version': current.version }),
+    method: 'PATCH',
+  })
+  assert.equal(edit.status, 200)
+  assert.equal((await fetch(customerOrigin + '/sign/sign', post({ token: stale.token, ...ink }, customerOrigin))).status, 410)
+  assert.ok(!(await history(draft.id)).creationSignature)
+  assert.equal((await send('revoke', { id: stale.id })).status, 204)
+  console.log('PASS replaced email and changed saved ticket reject approval')
+
+  const browser = await chromium.launch({
+    executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  })
+  try {
+    for (const [id, width] of [['LATE-DEVICE', 390], ['LATE-MAIL', 1280], ['LATE-CLOSED', 390]]) {
+      const closed = id === 'LATE-CLOSED'
+      const device = id === 'LATE-DEVICE'
+      const draft = {
+        id, name: 'Example ' + id, email: device ? '' : id + '@example.test',
+        issue: 'Review the saved job', requestType: 'Service request', approximateServiceCharge: '450',
+        advanceAmount: '50', promisedAt: '2027-02-01T12:30:00.000Z', department: 'Private field',
+        product: 'Cable',
+      }
+      assert.equal((await fetch(tickets, post(draft, origin))).status, 201)
+      const before = await history(id)
+      const page = await browser.newPage({ viewport: { width, height: 820 } })
+      page.setDefaultTimeout(8000)
+      await page.goto(origin + '/#tickets')
+      const list = page.locator('.results')
+      const meta = list.locator('.row-meta').filter({ has: page.getByText(id, { exact: true }) })
+      for (const view of ['List view', 'Grid view']) {
+        await list.getByLabel(view).click()
+        await meta.getByText('Not approved', { exact: true }).waitFor()
+        assert.ok(await meta.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+      }
+      await chooseTicketAction(page, id, 'View Tickets')
+      const info = page.locator('.history-info')
+      const controls = info.getByRole('region', { name: 'Request customer approval' })
+      await controls.waitFor()
+      assert.ok(await controls.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+      assert.equal(await controls.getByLabel('Agreement email').inputValue(), draft.email)
+      const open = controls.getByRole('button', { name: 'Sign on Device' })
+      const deviceDialog = page.locator('dialog.device-review')
+      let signer = page
+      let review = deviceDialog
+      let token
+      if (device) {
+        await open.click()
+        await deviceDialog.getByText('Request Correction').click()
+        await deviceDialog.getByLabel('Correction reason').fill('Check the job')
+        await deviceDialog.getByText('Submit request').click()
+        await controls.getByText(/Correction requested.*Check the job/).waitFor()
+        assert.deepEqual(await history(id), before)
+        await open.click()
+      } else {
+        const email = controls.getByRole('button', { name: 'Send email', exact: true })
+        await email.click()
+        await controls.getByText(/Email accepted/).waitFor()
+        assert.equal(outbox.at(-1).to, draft.email)
+        const link = () => outbox.at(-1).text.match(/\/sign\/#approval\.([\w-]{43})/)[1]
+        const previous = link()
+        await controls.getByText(/You can close View Tickets/).waitFor()
+        if (closed) {
+          await page.getByRole('button', { name: 'Close history' }).click()
+          await controls.waitFor({ state: 'detached' })
+          const submitCorrection = (action, fields = {}) => fetch(customerOrigin + '/sign/' + action,
+            post({ token: previous, ...fields }, customerOrigin))
+          assert.equal((await submitCorrection('review')).status, 200)
+          assert.equal((await submitCorrection('correct', { reason: 'Please check the price' })).status, 200)
+          assert.equal((await submitCorrection('sign', ink)).status, 410)
+          await chooseTicketAction(page, id, 'View Tickets')
+          await controls.getByText(/Correction requested.*Please check the price/).waitFor()
+        } else {
+          await controls.getByText('Cancel request').click()
+        }
+        const alternate = id + '-alternate@example.test'
+        await controls.getByLabel('Agreement email').fill(alternate)
+        await email.click()
+        await controls.getByText(/Email accepted/).waitFor()
+        assert.equal(outbox.at(-1).to, alternate)
+        assert.doesNotMatch(outbox.at(-1).text, /technician closes the request/)
+        if (closed) {
+          await page.getByRole('button', { name: 'Close history' }).click()
+          await controls.waitFor({ state: 'detached' })
+          await page.goto('about:blank')
+        }
+        assert.match(outbox.at(-1).text, /saved service ticket/)
+        token = link()
+        const expired = await fetch(customerOrigin + '/sign/review', post({ token: previous }, customerOrigin))
+        assert.equal(expired.status, 410)
+        signer = await browser.newPage({ viewport: { width: 390, height: 844 } })
+        signer.setDefaultTimeout(8000)
+        await signer.goto(customerOrigin + '/sign/#approval.' + token)
+        await signer.getByText('Review ticket', { exact: true }).click()
+        review = signer.locator('.signing-page')
+      }
+      await review.getByText(id, { exact: true }).waitFor()
+      await review.getByText(draft.issue, { exact: true }).waitFor()
+      await review.getByText('450.00', { exact: true }).waitFor()
+      assert.doesNotMatch(await review.innerText(), /Private field|can now create/)
+      await review.getByLabel('Customer full name').fill('Synthetic customer')
+      await review.getByRole('checkbox', { name: /approve this ticket/ }).check()
+      const pad = review.locator('canvas')
+      await pad.scrollIntoViewIfNeeded()
+      const box = await pad.boundingBox()
+      await signer.mouse.move(box.x + 20, box.y + 12)
+      await signer.mouse.down()
+      await signer.mouse.move(box.x + 110, box.y + 54, { steps: 10 })
+      await signer.mouse.up()
+      await review.getByText('Submit Signature').click()
+      await review.getByText('Confirm signature').click()
+      if (!device) {
+        await review.getByText(/Your ticket approval has been saved/).waitFor()
+        assert.equal((await fetch(customerOrigin + '/sign/review', post({ token }, customerOrigin))).status, 410)
+        await signer.close()
+      }
+      if (closed) {
+        await page.goto(origin + '/#tickets')
+        await chooseTicketAction(page, id, 'View Tickets')
+      }
+      await info.getByText('Approved', { exact: true }).waitFor()
+      await meta.getByText('Approved', { exact: true }).waitFor()
+      assert.equal(await controls.count(), 0)
+      await page.reload()
+      await chooseTicketAction(page, id, 'View Tickets')
+      await info.getByRole('img', { name: 'Ticket approval signature' }).waitFor()
+      await meta.getByText('Approved', { exact: true }).waitFor()
+      assert.equal(await controls.count(), 0)
+      const { creationSignature, originalSummary, ...after } = await history(id)
+      assert.deepEqual(after, before)
+      assert.ok(creationSignature.length)
+      assert.equal(originalSummary.ticketId, id)
+      assert.ok(originalSummary.terms.length)
+      assert.equal((await send('agreement', { existing: target(before), device: true })).status, 409)
+      const [rows] = await admin.execute('SELECT consentVersion, creationKey FROM ticket_signatures WHERE ticketId=?', [id])
+      assert.deepEqual(rows, [{ consentVersion: 3, creationKey: null }])
+      console.log('PASS saved approval, no ticket changes, no second signature, reload', id)
+      await page.close()
+    }
+  } finally {
+    await browser.close()
+  }
+}
+
+async function signAfterClosing(origin, customerOrigin, outbox) {
+  const browser = await chromium.launch({
+    executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  })
+  try {
+    for (const mode of ['correct', 'edit', 'sign']) {
+      const id = 'REPORT-' + mode
+      const tickets = origin + '/api/tickets'
+      const job = tickets + '/' + id
+      const path = job + '/report'
+      const email = id + '@example.test'
+      const draft = { id, name: id, email, issue: 'Test after closing', requestType: 'Project' }
+      assert.equal((await fetch(tickets, post(draft, origin))).status, 201)
+      const before = await fetch(job + '?view=history').then(r => r.json())
+      const save = async data => fetch(path, {
+        ...post(data, origin, { 'X-Record-Version': (await fetch(path)).headers.get('X-Record-Version') }),
+        method: 'PUT',
+      })
+      assert.equal((await save(report)).status, 204)
+      const staff = await browser.newPage()
+      staff.setDefaultTimeout(8000)
+      const section = staff.locator('.signature-section')
+      async function showReport() {
+        await staff.goto(origin + '/#tickets')
+        await chooseTicketAction(staff, id, 'View Tickets')
+        await staff.locator('.report-button').first().click()
+        await section.locator('summary').click()
+      }
+      await showReport()
+      await section.getByRole('button', { name: 'Send Email', exact: true }).click()
+      await section.getByText(/Accepted by the mail server/).waitFor()
+      await section.getByText(/You can close this report/).waitFor()
+      const sent = outbox.at(-1)
+      assert.equal(sent.to, email)
+      assert.doesNotMatch(sent.text, /technician has this report open/)
+      const token = sent.text.match(/\/sign\/#([\w-]{43})/)[1]
+      const call = (action, input = {}) => fetch(customerOrigin + '/sign/' + action,
+        post({ token, ...input }, customerOrigin))
+      await staff.getByRole('button', { name: 'Back to tickets' }).click()
+      await section.waitFor({ state: 'detached' })
+      await staff.goto('about:blank')
+      if (mode === 'sign') {
+        const customer = await browser.newPage({ viewport: { width: 390, height: 844 } })
+        customer.setDefaultTimeout(8000)
+        await customer.goto(customerOrigin + '/sign/#' + token)
+        await customer.getByText('Review Service Report').click()
+        await customer.getByText(draft.issue, { exact: true }).waitFor()
+        await customer.getByLabel('Customer full name').fill('Later signer')
+        await customer.getByRole('radio', { name: '5 stars' }).check()
+        await customer.getByRole('checkbox').check()
+        const pad = customer.locator('canvas')
+        await pad.scrollIntoViewIfNeeded()
+        const point = await pad.boundingBox()
+        await customer.mouse.move(point.x + 20, point.y + 18)
+        await customer.mouse.down()
+        await customer.mouse.move(point.x + 125, point.y + 58, { steps: 10 })
+        await customer.mouse.up()
+        await customer.getByText('Submit Signature').click()
+        await customer.getByText('Confirm signature').click()
+        await customer.getByText(/Your service report has been signed successfully/).waitFor()
+        await customer.close()
+        await showReport()
+        await staff.getByText(/Signed report · Locked/).waitFor()
+        await staff.getByText(/Customer rating.*5\/5/).waitFor()
+        await section.getByText('Later signer').waitFor()
+        const saved = await fetch(path).then(r => r.json())
+        assert.equal(saved.signed.snapshot.ticket.id, id)
+        assert.equal(saved.signed.snapshot.report.action, report.action)
+        assert.ok(saved.signed.strokes.length)
+        assert.equal((await save(report)).status, 409)
+      } else {
+        assert.equal((await call('review')).status, 200)
+        if (mode === 'correct') {
+          assert.equal((await call('correct', { reason: 'Review parts' })).status, 200)
+          await showReport()
+          await section.getByText('Review parts').waitFor()
+          assert.deepEqual(await fetch(path).then(r => r.json()), report)
+        } else {
+          assert.equal((await save({ ...report, charges: '513' })).status, 204)
+          assert.equal((await fetch(path).then(r => r.json())).signed, undefined)
+        }
+      }
+      assert.equal((await call('sign', ink)).status, 410)
+      assert.deepEqual(await fetch(job + '?view=history').then(r => r.json()), before)
+      await staff.close()
+      console.log('PASS emailed report after closing staff page, unchanged ticket and single use', mode)
+    }
   } finally {
     await browser.close()
   }

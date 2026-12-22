@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Menu, PanelLeft, X } from 'lucide-react'
 import ProductMaster from './ProductMaster.jsx'
 import Sidebar, { useNavigationOrder } from './Sidebar.jsx'
@@ -9,10 +9,12 @@ import Dashboard from './Dashboard.jsx'
 import ServiceTickets from './ServiceTickets.jsx'
 import { Feature, featureRoute, useFeature } from './tc/Feature.jsx'
 
+const Quotations = lazy(() => import('./Quotations.jsx'))
+
 function currentPage(hash = window.location.hash) {
   const route = hash.slice(1)
   if (featureRoute(route)) return route
-  const pages = ['dashboard', 'new-ticket', 'customer-register', 'master-data']
+  const pages = ['dashboard', 'new-ticket', 'customer-register', 'master-data', 'quotations']
   return pages.includes(route) ? route : 'tickets'
 }
 
@@ -101,10 +103,11 @@ export default function App() {
   const register = page === 'customer-register'
   const dashboard = page === 'dashboard'
   const master = page === 'master-data'
-  const showTickets = !master && !register && !activeFeature && !checkingFeature
+  const quotations = page === 'quotations'
+  const showTickets = !quotations && !master && !register && !activeFeature && !checkingFeature
   useEffect(() => {
     window.scrollTo(0, 0)
-  }, [dashboard, register, master])
+  }, [dashboard, register, master, quotations])
   const navigation = useNavigationOrder()
   const [collapsed, setCollapsed] = useState(false)
   const drawer = useRef(null)
@@ -170,6 +173,11 @@ export default function App() {
         <main>
           {register && <CustomerDirectory onDeleted={ticketsChanged} />}
           {master && <ProductMaster />}
+          {quotations && (
+            <Suspense fallback={<p role="status">Loading quotations…</p>}>
+              <Quotations />
+            </Suspense>
+          )}
           {activeFeature && (
             <Feature
               key={policy.binding}

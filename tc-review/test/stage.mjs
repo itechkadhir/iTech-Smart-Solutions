@@ -153,6 +153,7 @@ export async function prepare(dir) {
   cpSync('../shared/tc', join(dir, 'shared', 'tc'), { recursive: true, filter: allowlist })
   cpSync('../shared/reports', join(dir, 'shared', 'reports'), { recursive: true, filter: allowlist })
   put('backend/reportRoutes.js', source('backend/reportRoutes.js'))
+  put('backend/quotations.js', source('backend/quotations.js'))
   mkdirSync(join(back, 'signing'))
   put('backend/signing/snapshot.js', source('backend/signing/snapshot.js'))
   put('backend/signing/validation.js', source('backend/signing/validation.js'))

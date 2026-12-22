@@ -37,6 +37,15 @@ function pageFrame(page, { width, height }) {
   ]
 }
 
+export const company = {
+  name: 'iTech Smart Solutions India (P) Ltd.',
+  address: ['#3, 1st Street, Yashoda Nagar,', 'Keelkattalai, Chennai 600117,'],
+  phone: '8072806219 / 9841330858',
+  email: 'support@itechsmartsolutions.com',
+  website: 'www.itechsmartsolutions.com',
+  gstin: '33AADCI7846L1Z7',
+}
+
 function letterhead() {
   return {
     columns: [
@@ -44,13 +53,12 @@ function letterhead() {
       {
         fontSize: 9.5,
         stack: [
-          { text: 'iTech Smart Solutions India (P) Ltd.,', fontSize: 12 },
-          '#3, 1st Street, Yashoda Nagar,',
-          'Keelkattalai, Chennai 600117,',
-          'Contact No: 8072806219 / 9841330858',
-          'Email: support@itechsmartsolutions.com',
-          'www.itechsmartsolutions.com',
-          'G.S.T. No: 33AADCI7846L1Z7',
+          { text: company.name + ',', fontSize: 12 },
+          ...company.address,
+          'Contact No: ' + company.phone,
+          'Email: ' + company.email,
+          company.website,
+          'G.S.T. No: ' + company.gstin,
         ],
       },
     ],
@@ -329,3 +337,5 @@ export function reportDefinition(ticket, report, amounts, logo, terms, signature
     ],
   }
 }
+
+export { heading, letterhead, money, pageFrame, reportText }

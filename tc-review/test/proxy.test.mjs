@@ -134,3 +134,38 @@ test('Readiness is private and record versions survive the staff proxy', async (
   }
   assert.equal((await call('customers/1', 'PUT', headers)).status, 204)
 })
+
+test('Quotation proxy limits mutations to staff and relays record versions', async () => {
+  const key = randomBytes(32).toString('hex')
+  const sha256 = createHash('sha256').update(key).digest('hex')
+  const source = readFileSync(new URL('../../frontend/worker.js', import.meta.url), 'utf8')
+    .replace(/^import access .*$/m, 'const access = ' + JSON.stringify({ sha256 }))
+  const { default: worker } = await import(
+    'data:text/javascript;base64,' + Buffer.from(source).toString('base64')
+  )
+  const origin = 'https://local.test'
+  const cookie = '__Host-itech=' + key
+  const env = {
+    BACKEND: {
+      async fetch(url, options) {
+        if (['PUT', 'DELETE'].includes(options.method)) {
+          assert.equal(options.headers['X-Record-Version'], 'previous')
+        }
+        return Response.json({}, { headers: { 'X-Record-Version': 'next' } })
+      },
+    },
+  }
+  const call = (path, method, headers) =>
+    worker.fetch(new Request(origin + '/api/quotations' + path, { method, headers }), env)
+  for (const [path, method] of [['', 'POST'], ['/search', 'POST'], ['/1', 'GET'], ['/1', 'PUT'], ['/1', 'DELETE']]) {
+    assert.equal((await call(path, method, { origin })).status, 401)
+    assert.equal((await call(path, method, { origin: 'https://other.test', cookie })).status, 403)
+    const res = await call(path, method, { origin, cookie, 'X-Record-Version': 'previous' })
+    if (path === '/1') assert.equal(res.headers.get('X-Record-Version'), 'next')
+    assert.equal(res.status, 200)
+    assert.equal(res.headers.get('Cache-Control'), 'no-store')
+  }
+  assert.equal((await call('/1', 'PATCH', { origin, cookie })).status, 404)
+  assert.equal((await call('/search', 'DELETE', { origin, cookie })).status, 404)
+  assert.equal((await call('/search', 'GET', { origin, cookie })).status, 404)
+})

@@ -39,6 +39,7 @@ function initialReport(ticket) {
 
 export default function ServiceReport({ ticket, onClose, onServiceTypeChange }) {
   const [saved, setSaved] = useState(undefined)
+  const [correction, setCorrection] = useState()
   const [failed, setFailed] = useState(false)
   const version = useRef(null)
 
@@ -47,6 +48,8 @@ export default function ServiceReport({ ticket, onClose, onServiceTypeChange }) 
     const controller = new AbortController()
     loadServiceReport(ticket, controller.signal, value => {
       if (!controller.signal.aborted) version.current = value
+    }, reason => {
+      if (!controller.signal.aborted) setCorrection(reason)
     })
       .then(data => {
         if (!controller.signal.aborted) setSaved(data)
@@ -83,12 +86,14 @@ export default function ServiceReport({ ticket, onClose, onServiceTypeChange }) 
     <ReportEditor
       ticket={ticket}
       saved={saved}
+      correction={correction}
       version={version}
       onReloadFailed={() => {
         setSaved(undefined)
         setFailed(true)
       }}
       onSaved={report => {
+        setCorrection(undefined)
         setSaved(report)
         if (report.serviceType !== saved?.serviceType) onServiceTypeChange?.()
       }}
@@ -97,7 +102,7 @@ export default function ServiceReport({ ticket, onClose, onServiceTypeChange }) 
   )
 }
 
-function ReportEditor({ ticket: currentTicket, saved, version, onSaved, onReloadFailed, onClose }) {
+function ReportEditor({ ticket: currentTicket, saved, correction, version, onSaved, onReloadFailed, onClose }) {
   const ink = saved?.signed
   const ticket = ink ? ink.snapshot.ticket : currentTicket
   const [initial] = useState(() => saved ?? initialReport(ticket))
@@ -373,6 +378,7 @@ function ReportEditor({ ticket: currentTicket, saved, version, onSaved, onReload
         )}
         <SignatureSection
           onSign={confirmSignature}
+          savedCorrection={dirty || ink ? undefined : correction}
           version={version}
           ticket={ticket}
           report={report}

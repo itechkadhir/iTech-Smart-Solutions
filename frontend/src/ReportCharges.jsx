@@ -6,7 +6,8 @@ import { currency } from './reportAmounts.js'
 import {
   newReportProduct,
   priceValue,
-  selectTax,
+  reportTaxLabel,
+  setReportGST,
   unitAmounts,
   validReportProduct,
 } from './reportPricing.js'
@@ -29,24 +30,6 @@ function PriceLine({ line, onChange, options, onRemove }) {
           onChange={event => onChange({ ...line, price: event.target.value, inclusive })}
           aria-invalid={invalid && line.inclusive === inclusive}
         />
-      </label>
-    )
-  }
-
-  function taxSelect(key, otherRate) {
-    return (
-      <label>
-        {key.toUpperCase()}
-        <select
-          value={line.tax118 ? '' : line[key]}
-          disabled={otherRate === 18}
-          onChange={event => onChange(selectTax(line, key, Number(event.target.value)))}
-        >
-          {line.tax118 && <option value="" hidden disabled>—</option>}
-          <option value="0">None</option>
-          <option value="9">9%</option>
-          <option value="18">18%</option>
-        </select>
       </label>
     )
   }
@@ -86,10 +69,14 @@ function PriceLine({ line, onChange, options, onRemove }) {
         )}
         {priceInput(product ? 'Unit price (₹)' : 'Charges (₹)', false)}
         {priceInput(product ? 'Unit price incl. tax (₹)' : 'Total incl. tax (₹)', true)}
-        <div className="report-wide report-rates">
-          {taxSelect('sgst', line.cgst)}
-          {taxSelect('cgst', line.sgst)}
-        </div>
+        <label className="report-wide report-gst">
+          <input
+            type="checkbox"
+            checked={Boolean(line.sgst || line.cgst || line.tax118)}
+            onChange={event => onChange(setReportGST(line, event.target.checked))}
+          />
+          {reportTaxLabel(line)}
+        </label>
         {product && amounts && (!onRemove || validReportProduct(line)) &&
           Number.isSafeInteger(amounts.total * line.quantity * 100) && (
           <strong className="report-wide">

@@ -2,7 +2,42 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { reportAmounts } from '../src/reportAmounts.js'
 import { reportDefinition } from '../src/reportDefinition.js'
-import { newReportProduct, reportPricing, pricedAmounts, priceValue, selectTax, unitAmounts } from '../src/reportPricing.js'
+import {
+  newReportProduct, reportPricing, pricedAmounts, priceValue,
+  reportTaxLabel, selectTax, setReportGST, unitAmounts,
+} from '../src/reportPricing.js'
+
+test('report GST toggles apply the split only to the selected line and preserve the base price', () => {
+  const pricing = reportPricing({ charges: '500' }, [{ id: 1, product: 'Laptop', quantity: 2 }])
+  const product = { ...pricing.products[0], price: '100' }
+  pricing.products[0] = setReportGST(product, true)
+  assert.deepEqual(unitAmounts(pricing.products[0]).taxes, [['SGST (9%)', 900], ['CGST (9%)', 900]])
+  assert.equal(pricedAmounts({ pricing }).total, '₹736.00')
+  pricing.service = setReportGST(pricing.service, true)
+  assert.equal(pricedAmounts({ pricing }).total, '₹826.00')
+  const reverse = { ...pricing.products[0], inclusive: true, price: '118' }
+  const untaxed = setReportGST(reverse, false)
+  assert.equal(priceValue(untaxed, true), '100.00')
+  assert.equal(priceValue(setReportGST(untaxed, true), true), '118.00')
+  assert.equal(setReportGST({ ...reverse, price: '-1' }, false).price, '-1')
+})
+
+test('report GST labels reflect saved tax rates until a checkbox is changed', () => {
+  const { service } = reportPricing({ charges: '100' })
+  assert.equal(reportTaxLabel(service), 'GST (18%)')
+  for (const [rates, label, total] of [
+    [{ sgst: 9 }, 'SGST (9%)', '109.00'],
+    [{ cgst: 18 }, 'CGST (18%)', '118.00'],
+    [{ tax118: true }, 'Tax (1.18%)', '101.18'],
+  ]) {
+    const saved = Object.freeze({ ...service, ...rates })
+    assert.equal(reportTaxLabel(saved), label)
+    const untaxed = setReportGST(saved, false)
+    assert.deepEqual(untaxed, service)
+    assert.equal(reportTaxLabel(setReportGST(untaxed, true)), 'GST (18%)')
+    assert.equal(priceValue(saved, true), total)
+  }
+})
 
 test('GST is added to both totals only when selected', () => {
   assert.deepEqual(reportAmounts('1200', true), {

@@ -3,6 +3,7 @@ import regular from '@fontsource/noto-serif/files/noto-serif-latin-400-normal.wo
 import bold from '@fontsource/noto-serif/files/noto-serif-latin-700-normal.woff?inline'
 import currency from '@fontsource/noto-serif/files/noto-serif-latin-ext-700-normal.woff?inline'
 import logo from './assets/itech-smart.png?inline'
+import { quotationDefinition } from './quotationDefinition.js'
 import { reportDefinition } from './reportDefinition.js'
 import { serviceTerms } from './serviceTerms.js'
 
@@ -51,6 +52,16 @@ export async function createReportPdf(ticket, report, amounts, signature) {
     signed?.snapshot.terms ?? serviceTerms,
     signed ?? signature,
   )
+  return renderPdf(definition)
+}
+
+export async function createQuotationPdf(quote) {
+  const { default: fonts } = await import('pdfmake/build/fonts/Roboto.js')
+  pdfMake.addFontContainer(fonts)
+  return renderPdf(quotationDefinition(quote, logo))
+}
+
+async function renderPdf(definition) {
   const fonts = new Set()
   collectFonts(definition.content, fonts)
   await Promise.all([...fonts].map(registerFont))

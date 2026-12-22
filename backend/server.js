@@ -4,8 +4,8 @@ import express from 'express'
 import mysql from 'mysql2/promise'
 import { deleteCustomerHistory, existingCustomerIds, insertCustomers, protectAmbiguousHistory } from './customerLookup.js'
 import { searchCustomers, searchTickets, ticketHistory, ticketPage } from './search.js'
-import { customerKey } from '../shared/customerKey.mjs'
 import {
+  allowsTicketApproval,
   recordPageSize,
   ticketAmountFields,
   ticketAmountPattern,
@@ -21,11 +21,13 @@ import {
 } from './readModels.js'
 import { registerCatalog } from './products/master.js'
 import { resolveTicketProducts, saveTicket, ticketProducts } from './products/tickets.js'
+import { registerQuotations } from './quotations.js'
 import { registerReports } from './reportRoutes.js'
 import {
   creationKey,
   customerHistoryPage,
   customerVersion,
+  signatureCustomer,
   generation,
   ticketVersion,
   transaction,
@@ -120,6 +122,7 @@ app.get('/api/ready', async (req, res) => {
 if (signatures) {
   app.locals.prepareAgreement = async (data) => {
     const values = ticket(data)
+    check(allowsTicketApproval(values.requestType), 'Only service requests support ticket approval.', 409)
     const lines = await resolveTicketProducts(db, values, data, { check, read })
     return { values, lines }
   }
@@ -248,6 +251,7 @@ function ticket(data, previousId) {
     'Product sales',
     'Project',
     'AMC',
+    'Warranty',
   ])
   const category = read(data, 'serviceCategory')
   const date = read(data, 'date', 30)
@@ -293,6 +297,7 @@ function formatTicket(row) {
 }
 
 registerCatalog(app, db, { check, read })
+registerQuotations(app, db, { check, read, checkVersion })
 
 app.get('/api/tickets', async (req, res) => {
   if (req.query.view === 'dashboard') {
@@ -390,11 +395,6 @@ app.post('/api/tickets/history', async (req, res) => {
   res.json(options.paged ? { ...result, rows } : rows)
 })
 
-// A ticket can be reassigned. Never show its original signature under another customer.
-function signatureCustomer(ticket) {
-  return createHash('sha256').update(JSON.stringify([customerKey(ticket), ticket.name])).digest()
-}
-
 app.get('/api/tickets/:id', async (req, res) => {
   const query = req.query.view === 'history'
     ? `SELECT t.*, s.customerHash, s.strokes, s.creationKey, s.originalSummary, s.summaryHash FROM tickets t
@@ -412,6 +412,12 @@ app.get('/api/tickets/:id', async (req, res) => {
       }
     }
     row.creationSignature = typeof strokes === 'string' ? JSON.parse(strokes) : strokes
+  } else if (customerHash) {
+    // A prior customer's signature must never be disclosed or overwritten.
+    row.approvalUnavailable = true
+  } else if (req.query.view === 'history') {
+    const reason = signatures?.savedCorrection?.(row)
+    if (reason) row.approvalCorrection = reason
   }
   const products = await ticketProducts(db, row)
   if (products.length) row.products = products
@@ -429,17 +435,21 @@ app.post('/api/tickets/outcome', async (req, res) => {
 })
 
 app.post('/api/tickets', async (req, res) => {
-  check(signatures, 'Customer signing is unavailable. Contact the administrator.', 503)
-  const { agreement, ...draft } = req.body ?? {}
+  check(req.body && typeof req.body === 'object' && !Array.isArray(req.body), 'Expected a ticket.')
+  const { agreement, ...draft } = req.body
   const values = ticket(draft)
-  const required = 'Customer agreement is required for this ticket. Request a new signature.'
-  check(typeof agreement === 'string', required, 403)
+  const invalid = 'Customer approval is invalid or expired. Request a new signature.'
+  if (agreement !== undefined) {
+    check(signatures, 'Customer signing is unavailable. Contact the administrator.', 503)
+    check(allowsTicketApproval(values.requestType) && typeof agreement === 'string', invalid, 403)
+  }
   await saveTicket(db, values, draft, null, {
     check,
     read,
     authorizeCreation(lines) {
+      if (agreement === undefined) return null
       const signature = signatures.reserveAgreement(agreement, draft, lines)
-      check(signature, required, 403)
+      check(signature, invalid, 403)
       return {
         ...signature,
         customerHash: signatureCustomer(values),
@@ -466,7 +476,7 @@ function checkVersion(req, version, message) {
   check(expected === version, message, 409)
 }
 
-registerReports(app, db, { check, checkVersion, missingTicket })
+registerReports(app, db, { check, checkVersion, missingTicket, signatures })
 
 app.get('/api/customers', async (req, res) => {
   if (req.query.view === 'page') {

@@ -2,14 +2,16 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { grantProducts, migrateProducts } from './products/migration.js'
 
-const version = '20261222-p2'
+const version = '20261222-quotations-v2'
 const read = name => readFileSync(new URL(name, import.meta.url), 'utf8').replaceAll('\r\n', '\n')
 const schema = read('./schema.sql')
-const inputs = [schema, ...['schema.sql', 'migration.js', 'catalog.json', 'hsn.sql', 'hsn.json']
+const quotations = read('./quotations.sql')
+const inputs = [schema, quotations, ...['schema.sql', 'migration.js', 'catalog.json', 'hsn.sql', 'hsn.json']
   .map(name => read('./products/' + name))]
 const checksum = createHash('sha256').update(JSON.stringify(inputs)).digest('hex')
 
 async function verify(db) {
+  await db.query('SELECT id, requestId, name, mobile, email, address, subject, reference, validUntil, products, totalPaise, createdAt FROM quotations LIMIT 0')
   await db.query(`SELECT t.editVersion, t.legacyDisputed, t.approximateServiceCharge,
       t.advanceAmount, s.creationKey, s.originalSummary, r.updatedAt, c.serial, p.categoryType, m.classificationCode
     FROM tickets t, ticket_signatures s, service_reports r, customers c,
@@ -63,6 +65,9 @@ export async function migrateService(db) {
     if (last && (last.version > version || (last.version === version && last.checksum !== checksum))) {
       throw Error('Migration checksum or version mismatch')
     }
+    const [[existing]] = await db.query(`SELECT TABLE_COMMENT AS marker FROM information_schema.TABLES
+      WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='quotations'`)
+    if (existing && existing.marker !== 'itech.quotations.v1') throw Error('Quotation table name collision')
     if (last?.version !== version) {
       await db.execute('INSERT INTO itech_schema_releases (version, checksum, phase) VALUES (?, ?, ?)',
         [version, checksum, 'started'])
@@ -75,6 +80,7 @@ export async function migrateService(db) {
     await checkpoint('core')
     const unmatched = await migrateProducts(db)
     await checkpoint('products')
+    for (const sql of quotations.split(';')) if (sql.trim()) await db.query(sql)
     await verify(db)
     await checkpoint('verified')
     return unmatched
@@ -87,6 +93,8 @@ export async function grantService(db, database, user) {
   for (const [table, grants] of [
     ['tickets', 'SELECT, INSERT, UPDATE, DELETE'],
     ['ticket_signatures', 'SELECT, INSERT'],
+    ['quotations', 'SELECT, INSERT, DELETE'],
+    ['quotations', 'UPDATE (name, mobile, email, address, subject, reference, validUntil, products, totalPaise)'],
     ['service_reports', 'SELECT, INSERT, UPDATE'],
     ['customers', 'SELECT, INSERT, DELETE'],
     ['customers', 'UPDATE (name, contact, mobile, email, gst, address, hiddenFromHistory, type)'],

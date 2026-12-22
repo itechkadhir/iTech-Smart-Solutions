@@ -16,6 +16,7 @@ export default function SignatureSection({
   onPreview,
   onSign,
   version,
+  savedCorrection,
 }) {
   const transfer = useRef(null)
   const [local, setLocal] = useState(null)
@@ -26,33 +27,36 @@ export default function SignatureSection({
   const [error, setError] = useState('')
   const ink = report.signed
 
-  function disconnect() {
+  function disconnect(revoke = false) {
     const live = transfer.current
     transfer.current = null
     if (!live) return
-    if (live.id) staff('revoke', { id: live.id }, { keepalive: true }).catch(() => {})
+    if (revoke && live.id) staff('revoke', { id: live.id }, { keepalive: true }).catch(() => {})
     live.controller.abort()
   }
 
+  // Leaving the report only detaches the staff window. An edit still
+  // invalidates the outstanding request, as does explicit revocation.
+  useLayoutEffect(() => () => disconnect(), [])
+
   useLayoutEffect(() => {
-    function reset() {
-      disconnect()
+    function reset(revoke) {
+      disconnect(revoke)
       setLink(null)
       setLocal(null)
-      setStatus('')
-      setNotice('')
+      setStatus(savedCorrection ? 'Correction Requested' : '')
+      setNotice(savedCorrection || '')
       setError('')
       setSending(false)
     }
-    reset()
-    window.addEventListener('pagehide', reset)
-    return () => {
-      window.removeEventListener('pagehide', reset)
-      disconnect()
-    }
-  }, [report])
+    const leave = () => reset(false)
+    reset(true)
+    window.addEventListener('pagehide', leave)
+    return () => window.removeEventListener('pagehide', leave)
+  }, [report, savedCorrection])
 
   function correction(input) {
+    setSending(false)
     setLink(null)
     setLocal(null)
     setError('')
@@ -66,7 +70,7 @@ export default function SignatureSection({
   }
 
   async function requestSignatureByEmail() {
-    disconnect()
+    disconnect(true)
     const live = { controller: new AbortController() }
     transfer.current = live
     setLink(null)
@@ -89,6 +93,10 @@ export default function SignatureSection({
           void email(event)
         } else if (event.type === 'viewed') {
           setStatus('Viewed')
+        } else if (event.type === 'correction') {
+          transfer.current = null
+          correction(event.input)
+          return true
         } else if (event.type === 'sign' || event.type === 'correct') {
           const body = { id: live.id, nonce: event.nonce }
           const acknowledge = () => staff('ack', body, { signal: live.controller.signal })
@@ -119,6 +127,7 @@ export default function SignatureSection({
     } catch (err) {
       if (transfer.current !== live) return
       disconnect()
+      setSending(false)
       setStatus('')
       setLink(null)
       setError(err.message)
@@ -130,18 +139,19 @@ export default function SignatureSection({
     setSending(true)
     setError('')
     try {
-      await staff('email', { id: request.id, token: request.token })
+      await staff('email', { id: request.id, token: request.token }, { keepalive: true })
       if (transfer.current?.id === request.id)
         setNotice('Accepted by the mail server. Delivery is not confirmed.')
     } catch (err) {
       if (transfer.current?.id === request.id) setError(err.message)
     } finally {
-      setSending(false)
+      if (transfer.current?.id === request.id) setSending(false)
     }
   }
 
   function cancel() {
-    disconnect()
+    disconnect(true)
+    setSending(false)
     setLink(null)
     setStatus('Revoked')
     setNotice('')
@@ -213,7 +223,8 @@ export default function SignatureSection({
       )}
       {link && (
         <p>
-          Keep this report open until the signature arrives. Link expires{' '}
+          {!sending && !error && 'You can close this report and the customer can sign later. '}
+          Link expires{' '}
           {link.expiresAt.slice(0, 16)} UTC at the latest.
         </p>
       )}

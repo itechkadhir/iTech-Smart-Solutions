@@ -7,13 +7,18 @@ import { sameReportProducts, storeReport, validateReport } from './serviceReport
 
 const changedReport = 'The ticket or report changed. Reopen the ticket before saving.'
 
-export function registerReports(app, db, { check, checkVersion, missingTicket }) {
+export function registerReports(app, db, { check, checkVersion, missingTicket, signatures }) {
   app.get('/api/tickets/:id/report', async (req, res) => {
     const state = await reportState(db, req.params.id)
     check(state, missingTicket, 404)
     const expected = req.get('X-Ticket-Generation')
     check(!expected || expected === generation(state.ticket), changedReport, 409)
-    res.set('X-Record-Version', state.version).json(state.details)
+    res.set('X-Record-Version', state.version)
+    if (req.query.view === 'signing') {
+      const correction = await signatures?.reportCorrection?.(state)
+      return res.json({ report: state.details, correction })
+    }
+    res.json(state.details)
   })
 
   // Lock the parent even on first save, when no service_reports row exists yet.

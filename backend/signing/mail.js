@@ -31,14 +31,18 @@ export function agreementRecipient(value) {
   return email
 }
 
-function agreementMessage({ recipient, name, contact }, expiresAt, url, from) {
+function agreementMessage({ recipient, name, contact, existing }, expiresAt, url, from) {
   const greeting = 'Hello ' + (contact || name || 'there').replace(/[\r\n]+/g, ' ') + ','
-  const intro = 'Thank you for contacting iTech. Please review your request and sign so we can create your service ticket.'
+  const intro = existing
+    ? 'Please review your saved service ticket and sign to confirm your approval.'
+    : 'Thank you for contacting iTech. Please review your request and sign so we can create your service ticket.'
   const correction = 'Need a change? Choose “Request Correction” on the review page before signing.'
   const local = /^https?:\/\/(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(url)
   const network = local ? 'Connect to the same Wi-Fi as your technician before opening this link.' : ''
-  const expiry = 'This link expires when your technician closes the request or at ' +
-    expiresAt.slice(0, 16) + ' UTC, whichever comes first.'
+  const deadline = expiresAt.slice(0, 16) + ' UTC'
+  const expiry = existing
+    ? 'Please sign by ' + deadline + '. If the ticket changes or the link expires, ask iTech for a new link.'
+    : 'This link expires when your technician closes the request or at ' + deadline + ', whichever comes first.'
   const privacy = 'This link is personal. Please do not forward it.'
   const link = html(url)
   return {
@@ -102,7 +106,7 @@ export function message({ ticket, report, expiresAt, agreement }, url, from) {
     'Ticket ID: ' + title,
     report.date && 'Service date: ' + report.date,
     'Please review the details and charges before signing. You can also rate the service from 1 to 5 stars.',
-    'Please sign while the technician has this report open. This private link expires by ' +
+    'This private link expires by ' +
       expiresAt.slice(0, 16) +
       ' UTC. Please do not forward it.',
   ].filter(Boolean)

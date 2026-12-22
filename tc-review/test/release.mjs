@@ -60,7 +60,7 @@ try {
   run('tc-review', '--test', '../frontend/test/*.test.js', '../backend/test/*.test.js',
     '../shared/tc/model.test.mjs', 'test/*.test.mjs')
   for (const test of ['firstUse', 'entry', 'p0', 'p1', 'recovery', 'customerDeletion', 'signing',
-    'products', 'run', 'p3', 'p2']) {
+    'products', 'quotations', 'run', 'p3', 'p2']) {
     run('tc-review', 'test/' + test + '.mjs')
   }
   run('tc-review', 'test/p2.mjs', '--p4')

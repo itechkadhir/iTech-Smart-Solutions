@@ -235,8 +235,30 @@ export async function resolveTicketProducts(connection, values, data, validation
       'Select a product name.',
     )
   }
-  const allowManual = !legacy && ['Product sales', 'Project', 'AMC'].includes(values.requestType)
-  return resolveLines(connection, input, saved, { legacy, allowManual }, validation)
+  // Only typed requests use the catalog. Older sales forms omitted Type.
+  const allowManual = !legacy && !values.serviceCategory
+  const lines = await resolveLines(connection, input, saved, { legacy, allowManual }, validation)
+  if (values.requestType === 'Warranty') {
+    check(lines.length && lines.every(line => line.product), 'Enter a Warranty product name.')
+    check(
+      lines.every(line => line.serials.length === line.quantity),
+      'Enter one serial number per Warranty unit.',
+    )
+  }
+  return lines
+}
+
+export async function insertTicketSignature(connection, ticketId, signature) {
+  await connection.execute(
+    `INSERT INTO ticket_signatures
+       (ticketId, strokes, signedAt, consentVersion, customerHash, summaryHash, creationKey, originalSummary)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      ticketId, JSON.stringify(signature.strokes), signature.signedAt,
+      signature.consentVersion, signature.customerHash, signature.summaryHash, signature.creationKey,
+      signature.originalSummary ?? null,
+    ],
+  )
 }
 
 export async function saveTicket(db, values, data, previousId, validation) {
@@ -262,11 +284,11 @@ export async function saveTicket(db, values, data, previousId, validation) {
     }
     const lines = await resolveTicketProducts(connection, values, data, validation, saved, previous)
     if (
-      values.requestType === 'Product sales' &&
+      ['Service request', 'Product sales'].includes(values.requestType) &&
       previous?.requestType === values.requestType &&
       data.serviceCategory === undefined
     ) {
-      // Existing sales tickets may have a saved Type that is no longer shown in the form.
+      // Keep the saved Type when a form doesn't show it for this request.
       values.serviceCategory = previous.serviceCategory
     }
     const retained = lines.filter((line) => line.id)
@@ -285,16 +307,7 @@ export async function saveTicket(db, values, data, previousId, validation) {
       signature = validation.authorizeCreation(lines)
       values.editVersion = randomBytes(16).toString('hex')
       await connection.query('INSERT INTO tickets SET ?', [values])
-      await connection.execute(
-        `INSERT INTO ticket_signatures
-           (ticketId, strokes, signedAt, consentVersion, customerHash, summaryHash, creationKey, originalSummary)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          values.id, JSON.stringify(signature.strokes), signature.signedAt,
-          signature.consentVersion, signature.customerHash, signature.summaryHash, signature.creationKey,
-          signature.originalSummary ?? null,
-        ],
-      )
+      if (signature) await insertTicketSignature(connection, values.id, signature)
       const [[created]] = await connection.execute(
         'SELECT createdAt FROM tickets WHERE id = ?', [values.id],
       )

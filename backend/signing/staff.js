@@ -89,16 +89,21 @@ export function staffRoutes(transfers, env, mail = sendEmail) {
     next()
   })
   router.reserveAgreement = transfers.reserveAgreement
+  router.savedCorrection = transfers.savedCorrection
+  router.reportCorrection = transfers.reportCorrection
   router.post('/agreement', express.json({ limit: '128kb' }), async (req, res) => {
-    fields(req.body, ['draft', 'recipient', 'device'])
-    const { device = false } = req.body
+    fields(req.body, ['draft', 'existing', 'recipient', 'device'])
+    const { draft, existing, device = false } = req.body
+    check((draft === undefined) !== (existing === undefined), 'Select one ticket.')
     check(typeof device === 'boolean')
     try {
-      const { values, lines } = await req.app.locals.prepareAgreement(req.body.draft)
+      const { values, lines } = existing === undefined
+        ? await req.app.locals.prepareAgreement(draft)
+        : await transfers.prepareSavedAgreement(existing)
       const recipient = !device && transfers.agreementOrigin()
         ? agreementRecipient(req.body.recipient ?? values.email)
         : null
-      transfers.openAgreement(req.body.draft, values, lines, res, recipient, device)
+      transfers.openAgreement(draft ?? values, values, lines, res, recipient, device, existing)
     } catch (error) {
       if (error.publicMessage) check(false, error.publicMessage, error.status)
       throw error
@@ -133,9 +138,10 @@ export function staffRoutes(transfers, env, mail = sendEmail) {
     check(origin, 'Email links need an available HTTPS signing address.', 409)
     check(emailReady(settings), 'Customer agreement email is not configured. Check SMTP settings.', 409)
     const { id, token } = req.body
-    const target = transfers.agreementTarget(id, token)
+    const target = await transfers.agreementTarget(id, token)
+    const prefix = target.agreement.existing ? 'approval.' : 'ticket.'
     await agreementSends(res, target.agreement.recipient,
-      () => mail(settings, target, origin + '/sign/#ticket.' + token),
+      () => transfers.deliverLink(id, () => mail(settings, target, origin + '/sign/#' + prefix + token)),
       () => transfers.agreementTarget(id, token))
     res.sendStatus(204)
   })
@@ -153,7 +159,7 @@ export function staffRoutes(transfers, env, mail = sendEmail) {
     const { id, token } = req.body
     const target = await transfers.emailTarget(id, token)
     await sent(res, agreementRecipient(target.ticket.email),
-      () => mail(settings, target, origin + '/sign/#' + token),
+      () => transfers.deliverLink(id, () => mail(settings, target, origin + '/sign/#' + token)),
       async () => {
         await transfers.emailTarget(id, token)
         if (config.preview) transfers.publishReport(id, origin)

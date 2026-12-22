@@ -26,31 +26,34 @@ export function initialProducts(ticket) {
     key: index,
     historical: !line.productId,
     quantity: String(line.quantity),
+    savedSerials: line.serials,
     serials: line.serials.join('\n'),
   }))
 }
 
-function started(line) {
+function started(line, showSerialNumbers) {
   return Boolean(
     line.categoryName ||
     line.product ||
     line.brand ||
     line.model ||
     line.problem ||
-    line.serials ||
+    (showSerialNumbers ? line.serials : line.savedSerials?.length) ||
     line.quantity !== '1',
   )
 }
 
-function serials(line) {
+function serials(line, showSerialNumbers) {
+  // Manual product drafts are shared. Only retain saved serials when the field is hidden.
+  if (!showSerialNumbers) return line.savedSerials ?? []
   return line.serials
     .split(/\r?\n/)
     .map((value) => value.trim())
     .filter(Boolean)
 }
 
-export function productPayload(lines) {
-  return lines.filter(started).map((line) => ({
+export function productPayload(lines, showSerialNumbers) {
+  return lines.filter(line => started(line, showSerialNumbers)).map((line) => ({
     id: line.id,
     categoryId: line.categoryId,
     productId: line.productId,
@@ -59,15 +62,17 @@ export function productPayload(lines) {
     model: line.model,
     quantity: Number(line.quantity),
     problem: line.problem,
-    serials: serials(line),
+    serials: serials(line, showSerialNumbers),
   }))
 }
 
-function ProductRow({ line, index, required, manual, categories, products, change, remove }) {
+function ProductRow({
+  line, index, required, manual, showSerialNumbers, categories, products, change, remove,
+}) {
   const available = line.categoryId
     ? products.filter((item) => item.categoryId === line.categoryId)
     : products
-  const numbers = serials(line)
+  const numbers = serials(line, showSerialNumbers)
   const many = Number(line.quantity) > 1 || line.serials.includes('\n')
   const SerialField = many ? 'textarea' : 'input'
 
@@ -101,7 +106,7 @@ function ProductRow({ line, index, required, manual, categories, products, chang
           </button>
         )}
       </div>
-      <div className="product-fields">
+      <div className={showSerialNumbers ? 'product-fields' : 'product-fields without-serial'}>
         {manual ? (
           <label className="manual-product-name">
             Product Name
@@ -141,7 +146,7 @@ function ProductRow({ line, index, required, manual, categories, products, chang
           Quantity
           <input
             type="number"
-            min="1"
+            min={showSerialNumbers ? 1 : Math.max(1, numbers.length)}
             max="4294967295"
             step="1"
             required
@@ -165,25 +170,28 @@ function ProductRow({ line, index, required, manual, categories, products, chang
             onChange={(event) => change({ model: event.target.value })}
           />
         </label>
-        <label>
-          Serial Number
-          <SerialField
-            aria-label="Serial Number"
-            value={line.serials}
-            rows={many ? 2 : undefined}
-            placeholder={many ? 'One per line' : undefined}
-            ref={(field) =>
-              field?.setCustomValidity(
-                numbers.length > Number(line.quantity)
-                  ? 'Enter at most one serial number per unit.'
-                  : numbers.some((number) => number.length > 255)
-                    ? 'Use at most 255 characters per serial number.'
-                    : '',
-              )
-            }
-            onChange={(event) => change({ serials: event.target.value })}
-          />
-        </label>
+        {showSerialNumbers && (
+          <label>
+            Serial Number
+            <SerialField
+              aria-label="Serial Number"
+              required
+              value={line.serials}
+              rows={many ? 2 : undefined}
+              placeholder={many ? 'One per line' : undefined}
+              ref={(field) =>
+                field?.setCustomValidity(
+                  numbers.length !== Number(line.quantity)
+                    ? 'Enter one serial number per Warranty unit.'
+                    : numbers.some((number) => number.length > 255)
+                      ? 'Use at most 255 characters per serial number.'
+                      : '',
+                )
+              }
+              onChange={(event) => change({ serials: event.target.value })}
+            />
+          </label>
+        )}
         <label className="full">
           Product-specific Problem
           <input
@@ -197,7 +205,9 @@ function ProductRow({ line, index, required, manual, categories, products, chang
   )
 }
 
-export default function ProductDetails({ visible, required, lines, setLines, catalog }) {
+export default function ProductDetails({
+  visible, required, lines, setLines, catalog, showSerialNumbers,
+}) {
   const nextKey = useRef(lines.at(-1).key + 1)
   const manual = catalog === 'Manual'
   const path = catalog === 'Software' || catalog === 'Hardware'
@@ -231,7 +241,8 @@ export default function ProductDetails({ visible, required, lines, setLines, cat
           line={line}
           index={index}
           manual={manual}
-          required={required || lines.length > 1 || started(line)}
+          showSerialNumbers={showSerialNumbers}
+          required={required || lines.length > 1 || started(line, showSerialNumbers)}
           categories={categories}
           products={products}
           change={(patch) =>

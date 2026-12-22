@@ -37,6 +37,12 @@ try {
     (ticketId, lineNo, categoryName, product, brand, model, problem)
     VALUES ('job', 1, '', 'Monitor', '', '', '')`)
   await admin.query("INSERT INTO ticket_product_serials VALUES (1, 1, 'demo')")
+  await admin.query(`INSERT INTO quotations
+    (requestId, name, mobile, email, address, products, totalPaise)
+    SELECT UUID(), 'Test buyer', '', '', '', JSON_ARRAY(JSON_OBJECT(
+      'productId', id, 'name', name, 'quantity', 2, 'price', '500',
+      'inclusive', JSON_EXTRACT('false', '$'), 'sgst', 9, 'cgst', 9)), 118000
+    FROM product_types WHERE name = 'Laptop' LIMIT 1`)
   const target = 'itech_restore_lab'
   await admin.query('CREATE DATABASE ?? CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci', [target])
   const key = join(dir, 'key')

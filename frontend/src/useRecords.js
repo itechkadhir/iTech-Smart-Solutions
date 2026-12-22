@@ -33,9 +33,15 @@ function writeHeaders(version) {
   return headers
 }
 
-export function loadServiceReport(ticket, signal, onVersion) {
+export async function loadServiceReport(ticket, signal, onVersion, onCorrection) {
   const headers = ticket.generation ? { 'X-Ticket-Generation': ticket.generation } : {}
-  return request(reportPath(ticket.id), { signal, headers }, onVersion)
+  const path = reportPath(ticket.id) + (onCorrection ? '?view=signing' : '')
+  const data = await request(path, { signal, headers }, onVersion)
+  if (onCorrection && data && Object.hasOwn(data, 'report')) {
+    onCorrection(data.correction)
+    return data.report
+  }
+  return data
 }
 
 export function signServiceReport(ticketId, report, signature, reviewed, version) {
@@ -145,7 +151,11 @@ export function useTicketSave(onSaved) {
       onSaved()
       return method === 'PATCH' ? result : true
     } catch (err) {
-      if (method === 'POST' && data.agreement && (!err.status || err.status >= 500)) {
+      if (method === 'POST' && (!err.status || err.status >= 500)) {
+        if (!data.agreement) {
+          window.alert('Could not confirm creation. Check ticket history before trying again.')
+          return false
+        }
         // A response can be lost after COMMIT. Check the outcome without replaying the POST.
         const result = await request('/tickets/outcome', {
           method: 'POST',

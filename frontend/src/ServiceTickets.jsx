@@ -280,6 +280,7 @@ export default function ServiceTickets({
         <TicketHistory
           customer={historyCustomer}
           onStatusChange={updateTicket}
+          onApproved={list.retry}
           onReport={ticket => setAction({ mode: 'report', ticket })}
           onClose={() => setHistoryCustomer(null)}
         />

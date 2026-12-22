@@ -38,12 +38,13 @@ function openLink() {
 
   // Remove the token from history without sending it in the request URL.
   history.replaceState(null, '', location.pathname)
-  const agreement = fragment.startsWith('ticket.')
-  const value = agreement ? fragment.slice('ticket.'.length) : fragment
+  const existing = fragment.startsWith('approval.')
+  const agreement = existing || fragment.startsWith('ticket.')
+  const value = agreement ? fragment.slice(fragment.indexOf('.') + 1) : fragment
   if (!/^[\w-]{43}$/.test(value)) return
   token = value
   root = createRoot(container)
-  root.render(<SigningPage submit={submit} agreement={agreement} />)
+  root.render(<SigningPage submit={submit} agreement={agreement} existing={existing} />)
 }
 
 window.addEventListener('pagehide', clearPage)

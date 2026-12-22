@@ -192,6 +192,33 @@ await stage(async ({ admin, host, hostPool, serve }) => {
     await page.keyboard.press('Escape')
     await form.waitFor({ state: 'detached' })
     console.log('PASS dirty draft Escape, close, navigation, confirmed discard and clean Escape')
+
+    await page.goto(origin + '/#new-ticket')
+    await form.getByLabel('Job number').fill('UNSIGNED')
+    await form.getByLabel('Customer name').fill('Unsigned customer')
+    await form.getByLabel('Service request', { exact: true }).check()
+    await form.getByLabel('Agreement email').fill('unfinished')
+    await form.getByText('Not approved', { exact: true }).waitFor()
+    await form.getByRole('button', { name: 'Create ticket' }).click()
+    await form.waitFor({ state: 'detached' })
+    await page.reload()
+    await chooseTicketAction(page, 'UNSIGNED', 'View Tickets')
+    await page.locator('[data-field=approval]').getByText('Not approved', { exact: true }).waitFor()
+    assert.equal(await page.locator('.signature-preview').count(), 0)
+    const unsigned = (await api('tickets/UNSIGNED?view=history')).body
+    assert.equal(unsigned.status, 'New')
+    assert.equal(unsigned.email, '')
+    assert.ok(!unsigned.creationSignature && !unsigned.originalSummary)
+    assert.equal((await admin.query("SELECT COUNT(*) n FROM ticket_signatures WHERE ticketId='UNSIGNED'"))[0][0].n, 0)
+    assert.equal((await create({ id: 'UNSIGNED' })).status, 409)
+    for (const requestType of ['Service request', 'Product sales', 'Project', 'AMC']) {
+      const result = await create({ requestType, approval: 'Approved', creationSignature: 'untrusted' })
+      assert.equal(result.status, 201)
+      const details = (await api('tickets/' + result.body.id + '?view=history')).body
+      assert.equal(details.requestType, requestType)
+      assert.ok(!details.creationSignature && !details.approval)
+    }
+    console.log('PASS unsigned creation, refresh, no signature row, duplicate job and all request types')
   } finally {
     await browser.close()
   }

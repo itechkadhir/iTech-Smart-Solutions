@@ -55,7 +55,8 @@ async function forward(request, url, env) {
   const contentType = request.headers.get('Content-Type')
   const outgoing = contentType ? { 'Content-Type': contentType } : {}
   const report = /^\/api\/tickets\/[^/]+\/report$/.test(url.pathname)
-  if (report || /^\/api\/(customers|tickets)\/[^/]+$/.test(url.pathname)) {
+  const quotation = /^\/api\/quotations\/[1-9]\d{0,9}$/.test(url.pathname)
+  if (quotation || report || /^\/api\/(customers|tickets)\/[^/]+$/.test(url.pathname)) {
     for (const name of ['X-Record-Version', 'X-Ticket-Generation']) {
       if (request.headers.has(name)) outgoing[name] = request.headers.get(name)
     }
@@ -91,7 +92,7 @@ async function forward(request, url, env) {
         : AbortSignal.timeout(30000),
     })
     const requestId = response.headers.get('X-Request-ID')
-    const version = (report || url.pathname === '/api/signatures/ack') && response.headers.get('X-Record-Version')
+    const version = (quotation || report || url.pathname === '/api/signatures/ack') && response.headers.get('X-Record-Version')
     const responseHeaders = { ...headers }
     if (signing) {
       for (const name of ['X-Mail-Attempt', 'Retry-After']) {
@@ -145,13 +146,18 @@ export default {
     const teamRoute = /^\/api\/tc\/(availability|state|search|tasks\/[a-zA-Z0-9_-]{1,80})$/.test(url.pathname)
     const staffRoute = request.method === 'POST' &&
       /^\/api\/signatures\/(generate|agreement|agreement-email|agreement-device|ack|revoke|email)$/.test(url.pathname)
+    const quotationRoute =
+      (request.method === 'POST' && /^\/api\/quotations(?:\/search)?$/.test(url.pathname)) ||
+      (['GET', 'PUT', 'DELETE'].includes(request.method) &&
+        /^\/api\/quotations\/[1-9]\d{0,9}$/.test(url.pathname))
     const productRoute =
       (request.method === 'GET' && url.pathname === '/api/products') ||
       (request.method === 'POST' && /^\/api\/products\/(categories|types)$/.test(url.pathname)) ||
       (['PUT', 'DELETE'].includes(request.method) &&
         /^\/api\/products\/(categories|types)\/[1-9]\d*$/.test(url.pathname))
     const readiness = request.method === 'GET' && url.pathname === '/api/ready'
-    if (!readiness && !staffRoute && !teamRoute && !productRoute && !/^\/api\/(tickets|customers)(\/|$)/.test(url.pathname)) {
+    if (!readiness && !staffRoute && !teamRoute && !productRoute && !quotationRoute &&
+        !/^\/api\/(tickets|customers)(\/|$)/.test(url.pathname)) {
       return failure(404, 'Unknown API endpoint.')
     }
     return forward(request, url, env)

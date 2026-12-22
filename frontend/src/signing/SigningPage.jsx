@@ -67,7 +67,7 @@ function Report({ data }) {
         {data.expiresAt &&
           ' Link expires ' +
             data.expiresAt.slice(0, 16) +
-            ' UTC or when the report closes.'}
+            ' UTC.'}
       </p>
       <dl>
         {rows
@@ -84,7 +84,7 @@ function Report({ data }) {
   )
 }
 
-export default function SigningPage({ initialData = null, submit, agreement = false }) {
+export default function SigningPage({ initialData = null, submit, agreement = false, existing = false }) {
   const [data, setData] = useState(initialData)
   const [result, setResult] = useState('')
   const [busy, setBusy] = useState(false)
@@ -111,7 +111,9 @@ export default function SigningPage({ initialData = null, submit, agreement = fa
       setResult(
         action === 'sign'
           ? data.summary
-            ? 'Thank you. You approved the request. iTech can now create your ticket.'
+            ? data.summary.ticketId
+              ? 'Thank you. Your ticket approval has been saved.'
+              : 'Thank you. You approved the request. iTech can now create your ticket.'
             : 'Thank you. Your service report has been signed successfully.'
           : 'Your correction request has been submitted. This version can no longer be signed.',
       )
@@ -186,7 +188,9 @@ export default function SigningPage({ initialData = null, submit, agreement = fa
         ) : !data ? (
           <>
             <p>{agreement
-              ? 'Review your request before iTech creates your ticket.'
+              ? existing
+                ? 'Review your saved service ticket before approving it.'
+                : 'Review your request before iTech creates your ticket.'
               : 'Open your private report to check the service details, charges and terms.'}</p>
             <button
               type="button"

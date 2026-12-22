@@ -52,7 +52,7 @@ try {
   assert.notEqual(+db.port, 3306)
   const core = [
     'customers', 'tickets', 'ticket_signatures', 'service_reports', 'product_categories',
-    'product_types', 'ticket_products', 'ticket_product_serials', 'itech_schema_releases',
+    'product_types', 'ticket_products', 'ticket_product_serials', 'itech_schema_releases', 'quotations',
   ]
   async function checkTables(allowed) {
     const [rows] = await admin.query('SHOW TABLES')
