@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { serviceTerms } from '../../frontend/src/serviceTerms.js'
 import { liveTransfers } from '../../backend/signing/store.js'
 import { publicSite } from '../../backend/signing/public.js'
 import { staffRoutes } from '../../backend/signing/staff.js'
@@ -11,11 +12,23 @@ export async function localSigning(serve, pool) {
     transfers = liveTransfers(pool, config)
     return publicSite(transfers, config)
   })
-  return origin => staffRoutes(transfers, {
+  const signing = origin => staffRoutes(transfers, {
     SIGNING_STAFF_ORIGIN: origin,
     PUBLIC_APP_URL: site.origin,
     SIGNING_LOCAL_ONLY: 'true',
   })
+  signing.customerOrigin = site.origin
+  return signing
+}
+
+// Keep the real signing stream and intercept only the outbound email request.
+export async function captureReportEmail(page, section, action = 'Send Email') {
+  const path = '**/api/signatures/email'
+  await page.route(path, route => route.fulfill({ status: 204 }), { times: 1 })
+  const request = page.waitForRequest(path)
+  await section.getByRole('button', { name: action, exact: true }).click()
+  await section.getByText(/Accepted by the mail server/).waitFor()
+  return (await request).postDataJSON().token
 }
 
 function post(origin, path, data) {
@@ -68,6 +81,8 @@ export async function approve(origin, draft, customerOrigin, verify = false) {
   const review = await send('review')
   assert.equal(review.status, 200)
   const { summary, consent } = await review.json()
+  assert.deepEqual(summary.terms, serviceTerms)
+  assert.match(consent, /agree to the Service Terms and Conditions/)
   assert.match(consent, /save my signature/)
   assert.equal(summary.name, draft.name ?? '')
   assert.ok(!('department' in summary || 'priority' in summary || 'email' in summary))
@@ -90,6 +105,17 @@ export async function approve(origin, draft, customerOrigin, verify = false) {
     assert.equal((await send('review')).status, 410)
   }
   return approved.proof
+}
+
+async function checkTicketTerms(review) {
+  await review.getByRole('heading', { name: 'Service Terms and Conditions' }).waitFor()
+  assert.deepEqual(
+    await review.locator('.signing-page ol li').allTextContents(),
+    serviceTerms.map(({ title, description }) => title + ': ' + description),
+  )
+  const consent = review.getByRole('checkbox', { name: /agree to the Service Terms and Conditions/ })
+  assert.equal(await consent.isChecked(), false)
+  assert.equal(await consent.getAttribute('required'), '')
 }
 
 async function checkTicketAmounts(form, review) {
@@ -126,6 +152,7 @@ export async function approveForm(page, form, correction = false) {
     await signer.getByText(/Hello .*please review/).waitFor()
     await signer.getByText(/signature will be saved with it/).waitFor()
     await signer.getByRole('checkbox', { name: /save my signature/ }).waitFor()
+    await checkTicketTerms(signer)
     await checkTicketAmounts(form, signer)
     if (correction) {
       await signer.getByText('Request Correction').click()
@@ -163,6 +190,7 @@ export async function approveOnDevice(page, form) {
   assert.ok(await create.isDisabled())
   await open.click()
   await dialog.getByText('Ticket agreement', { exact: true }).waitFor()
+  await checkTicketTerms(dialog)
   await checkTicketAmounts(form, dialog)
   await dialog.getByRole('button', { name: 'Close' }).click()
   await dialog.waitFor({ state: 'detached' })

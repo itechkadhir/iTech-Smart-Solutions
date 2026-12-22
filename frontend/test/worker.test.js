@@ -56,3 +56,33 @@ test('link sessions support JSON operations, reject cross-site writes and expire
     access.sha256 = previous
   }
 })
+
+test('catalog access requires a staff session and only forwards existing product routes', async () => {
+  const session = await open(key)
+  const cookie = session.headers.get('set-cookie').split(';')[0]
+  const headers = { cookie, origin, 'Content-Type': 'application/json' }
+  const env = {
+    BACKEND: {
+      async fetch(url, options) {
+        assert.equal(options.headers.Cookie, undefined)
+        return Response.json({ path: new URL(url).pathname, method: options.method })
+      },
+    },
+  }
+  assert.equal((await call('products?view=master')).status, 401)
+  assert.equal((await call('products?view=master', { headers }, env)).status, 200)
+  for (const resource of ['categories', 'types']) {
+    const path = 'products/' + resource
+    for (const method of ['POST', 'PUT', 'DELETE']) {
+      const endpoint = method === 'POST' ? path : path + '/123'
+      const options = { method, headers, body: '{}' }
+      const response = await call(endpoint, options, env)
+      assert.deepEqual(await response.json(), { path: '/api/' + endpoint, method })
+      assert.equal((await call(endpoint, { ...options, headers: { origin } }, env)).status, 401)
+      const foreign = { ...headers, origin: 'https://other.test' }
+      assert.equal((await call(endpoint, { ...options, headers: foreign }, env)).status, 403)
+    }
+    assert.equal((await call(path, { method: 'DELETE', headers }, env)).status, 404)
+  }
+  assert.equal((await call('products/unknown', { headers }, env)).status, 404)
+})

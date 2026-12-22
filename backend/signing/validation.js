@@ -69,9 +69,12 @@ export function validateSubmission(action, body) {
     return { reason: text(body.reason, 2000, 'a correction reason') }
   }
   check(action === 'sign')
-  fields(body, ['name', 'remarks', 'consent', 'strokes'])
+  fields(body, ['name', 'remarks', 'consent', 'strokes', 'rating'])
   check(body.consent === true, 'Confirm your consent before submitting.')
+  const { rating } = body
+  check(rating === undefined || [1, 2, 3, 4, 5].includes(rating), 'Choose 1 to 5 stars.')
   return {
+    ...(rating !== undefined && { rating }),
     name: text(body.name, 120, 'your full name'),
     remarks: text(body.remarks ?? '', 2000, 'remarks', false),
     strokes: validateInk(body.strokes),

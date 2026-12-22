@@ -6,7 +6,7 @@ async function withCategory(db, id, operation) {
   try {
     await connection.beginTransaction()
     const [[category]] = await connection.execute(
-      'SELECT id FROM product_categories WHERE id = ? AND deletedAt IS NULL FOR UPDATE',
+      'SELECT id, categoryType FROM product_categories WHERE id = ? AND deletedAt IS NULL FOR UPDATE',
       [id],
     )
     const result = await operation(connection, category)
@@ -24,11 +24,10 @@ export function registerCatalog(app, db, { check, read }) {
   app.get('/api/products', async (req, res) => {
     const master = req.query.view === 'master'
     const type = master ? undefined : req.query.type
-    const filter = type === 'Software' ? 'AND c.name = ?'
-      : type === 'Hardware' ? 'AND c.name <> ?' : ''
-    const params = filter ? ['Software & Licenses'] : []
+    const filter = type === 'Software' || type === 'Hardware' ? 'AND c.categoryType = ?' : ''
+    const params = filter ? [type] : []
     const [categories] = await db.query(`
-      SELECT ${master ? 'id, name, description, displayOrder, active, createdAt, updatedAt' : 'id, name'}
+      SELECT ${master ? 'id, name, categoryType, description, displayOrder, active, createdAt, updatedAt' : 'id, name'}
       FROM product_categories c WHERE deletedAt IS NULL ${master ? '' : 'AND active = 1'}
         ${filter}
       ORDER BY displayOrder, name
@@ -57,6 +56,12 @@ export function registerCatalog(app, db, { check, read }) {
       check(name, 'Enter a name.')
       const editing = Boolean(req.params.id)
       const values = { name }
+      if (!editing) {
+        if (data.categoryType !== undefined) {
+          check(['Software', 'Hardware'].includes(data.categoryType), 'Select Software or Hardware.')
+        }
+        if (!isProduct) values.categoryType = data.categoryType ?? 'Hardware'
+      }
       // Edit forms omit these fields. Keep existing values unless a caller supplies them.
       if (!editing || data.displayOrder !== undefined) {
         check(unsigned(data.displayOrder), 'Enter a whole display order of zero or more.')
@@ -87,7 +92,12 @@ export function registerCatalog(app, db, { check, read }) {
       }
 
       async function write(connection, category) {
-        if (isProduct) check(category, 'Select an existing category.')
+        if (isProduct) {
+          check(category, 'Select an existing category.')
+          if (!editing && data.categoryType !== undefined) {
+            check(category.categoryType === data.categoryType, 'Select a category of the chosen type.')
+          }
+        }
         if (editing) {
           const id = Number(req.params.id)
           check(unsigned(id) && id > 0, 'Invalid record.')

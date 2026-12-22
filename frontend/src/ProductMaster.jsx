@@ -27,6 +27,13 @@ function codeLabel(item) {
 function MasterForm({ record, categories, product, onClose, onSaved }) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [categoryType, setCategoryType] = useState(() =>
+    categories.find(category => category.id === Number(record.categoryId))?.categoryType ?? '',
+  )
+  const [categoryId, setCategoryId] = useState(record.categoryId ?? '')
+  const choices = record.id
+    ? categories
+    : categories.filter(category => category.categoryType === categoryType)
   const kind = product ? 'Product' : 'Category'
   const title = (record.id ? 'Edit ' : 'Add ') + kind
 
@@ -43,7 +50,7 @@ function MasterForm({ record, categories, product, onClose, onSaved }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: form.get('name'),
-          ...(!record.id && { description: '', displayOrder: 0, active: true }),
+          ...(!record.id && { categoryType, description: '', displayOrder: 0, active: true }),
           ...(product && { categoryId: Number(form.get('categoryId')) }),
           ...(hsnCode !== null && hsnCode !== (record.classificationCode ?? '') && { hsnCode }),
         }),
@@ -66,12 +73,37 @@ function MasterForm({ record, categories, product, onClose, onSaved }) {
     >
       <form className="customer-form" onSubmit={save}>
         <fieldset disabled={saving}>
+          {!record.id && (
+            <label>
+              Type
+              <select
+                name="categoryType"
+                required
+                data-initial-focus
+                value={categoryType}
+                onChange={event => {
+                  setCategoryType(event.target.value)
+                  setCategoryId('')
+                }}
+              >
+                <option value="">Select type</option>
+                <option>Software</option>
+                <option>Hardware</option>
+              </select>
+            </label>
+          )}
           {product && (
             <label>
               Product Category
-              <select name="categoryId" required defaultValue={record.categoryId ?? ''}>
+              <select
+                name="categoryId"
+                required
+                disabled={!record.id && !categoryType}
+                value={categoryId}
+                onChange={event => setCategoryId(event.target.value)}
+              >
                 <option value="">Select category</option>
-                {categories.map((category) => (
+                {choices.map((category) => (
                   <option key={category.id} value={category.id}>
                     {category.name}
                     {category.active ? '' : ' (Inactive)'}
@@ -82,7 +114,13 @@ function MasterForm({ record, categories, product, onClose, onSaved }) {
           )}
           <label>
             {kind} Name
-            <input name="name" required maxLength={255} defaultValue={record.name} />
+            <input
+              name="name"
+              required
+              disabled={!record.id && !categoryType}
+              maxLength={255}
+              defaultValue={record.name}
+            />
           </label>
           {product && record.classificationType === 'SAC' && (
             <label>

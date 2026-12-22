@@ -14,7 +14,7 @@ export function emailReady(env) {
   return Boolean(env.SMTP_HOST && env.SMTP_USER && env.SMTP_PASS && address(env.SMTP_FROM))
 }
 
-// Agreement-only settings must not enable SMTP for service reports.
+// Reports only share this sender when explicitly enabled.
 export function agreementSettings(env) {
   return {
     SMTP_HOST: env.AGREEMENT_SMTP_HOST,
@@ -101,7 +101,7 @@ export function message({ ticket, report, expiresAt, agreement }, url, from) {
     'Your iTech service report is ready for review.',
     'Ticket ID: ' + title,
     report.date && 'Service date: ' + report.date,
-    'Please review the details and charges before signing.',
+    'Please review the details and charges before signing. You can also rate the service from 1 to 5 stars.',
     'Please sign while the technician has this report open. This private link expires by ' +
       expiresAt.slice(0, 16) +
       ' UTC. Please do not forward it.',

@@ -110,3 +110,37 @@
     width: 100%;
   }
 }
+
+.signing-page .service-rating {
+  font-size: 14px;
+}
+
+.signing-page .service-rating > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.signing-page .service-rating label {
+  position: relative;
+  place-items: center;
+  width: 40px;
+  height: 44px;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.signing-page .service-rating input[type='radio'] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.signing-page .service-rating input:focus-visible + svg {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}

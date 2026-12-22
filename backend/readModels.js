@@ -1,3 +1,4 @@
+import { legacyTicketMatch } from './customerLookup.js'
 import { recordPageSize } from '../shared/recordOptions.mjs'
 import { orderBy, seekAfter, ticketFilters, ticketOrder } from './recordOrder.js'
 
@@ -65,9 +66,7 @@ export async function customerPage(db, before, size = pageSize) {
 
 const matchCustomer = `FROM customers c JOIN tickets t
   ON t.customer = BINARY c.customer
-  OR (t.customer = '' AND c.name <> '' AND BINARY LOWER(t.name) = LOWER(c.name)
-      AND ((c.mobile <> '' AND BINARY t.mobile = c.mobile)
-        OR (c.email <> '' AND BINARY LOWER(t.email) = LOWER(c.email))))
+  OR (t.customer = '' AND ${legacyTicketMatch('c')})
   WHERE c.serial = ?`
 
 export async function customerActivity(db, serial, paged, cursor, options = {}) {

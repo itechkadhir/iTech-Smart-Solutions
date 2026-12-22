@@ -51,19 +51,3 @@
 .device-review [data-initial-focus] {
   outline: none;
 }
-
-.signature-section textarea {
-  width: 100%;
-}
-
-.signing-qr > div:last-child {
-  display: grid;
-  justify-items: center;
-  padding: 16px;
-  gap: 16px;
-}
-
-.signing-qr canvas {
-  max-width: 100%;
-  height: auto !important;
-}

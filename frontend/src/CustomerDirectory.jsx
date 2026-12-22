@@ -12,7 +12,7 @@ import Pagination from './Pagination.jsx'
 import { useRecordPage } from './usePages.js'
 import './CustomerDirectory.css'
 
-export default function CustomerDirectory() {
+export default function CustomerDirectory({ onDeleted }) {
   const [dialog, setDialog] = useState(null)
   const [message, setMessage] = useState('')
   const [query, setQuery] = useState('')
@@ -187,7 +187,10 @@ export default function CustomerDirectory() {
         <DeleteCustomer
           customer={dialog.customer}
           onClose={closeDialog}
-          onDeleted={() => refresh('Customer deleted.')}
+          onDeleted={() => {
+            refresh('Customer deleted.')
+            onDeleted()
+          }}
         />
       )}
       {dialog?.mode === 'import' && (

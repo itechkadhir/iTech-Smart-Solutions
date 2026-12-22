@@ -8,11 +8,13 @@ async function seed(db) {
   const [existing] = await db.query('SELECT seedName FROM product_categories')
   const known = new Set(existing.map((row) => row.seedName))
   const categories = catalog
-    .map(([name], index) => [name, name, '', index + 1])
+    .map(([name], index) => [
+      name, name, '', index + 1, name === 'Software & Licenses' ? 'Software' : 'Hardware',
+    ])
     .filter(([name]) => !known.has(name))
   if (categories.length) {
     await db.query(
-      'INSERT INTO product_categories (name, seedName, description, displayOrder) VALUES ?',
+      'INSERT INTO product_categories (name, seedName, description, displayOrder, categoryType) VALUES ?',
       [categories],
     )
   }
@@ -74,12 +76,27 @@ export async function migrateProductDeletion(db) {
   }
 }
 
+export async function migrateCategoryTypes(db) {
+  await db.query(`
+    ALTER TABLE product_categories
+    ADD COLUMN IF NOT EXISTS categoryType ENUM('Software','Hardware') NULL
+  `)
+  // Preserve the original catalog grouping once, including custom categories.
+  await db.query(`
+    UPDATE product_categories
+    SET categoryType = IF(name = 'Software & Licenses', 'Software', 'Hardware'),
+        updatedAt = updatedAt
+    WHERE categoryType IS NULL
+  `)
+}
+
 export async function migrateProducts(db) {
   for (const sql of file('./schema.sql').split(';')) {
     if (sql.trim()) await db.query(sql)
   }
   await db.query(file('./hsn.sql'))
   await migrateProductDeletion(db)
+  await migrateCategoryTypes(db)
   await db.beginTransaction()
   try {
     await seed(db)

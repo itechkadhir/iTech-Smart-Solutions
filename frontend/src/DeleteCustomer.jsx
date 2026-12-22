@@ -12,7 +12,8 @@ export default function DeleteCustomer({ customer, onClose, onDeleted }) {
       onDeleted={onDeleted}
     >
       This permanently removes <strong>{name}</strong> from Customer history
-      and the New Ticket picker. Existing tickets keep their saved details.
+      and the New Ticket picker, along with their tickets, service reports, signatures,
+      feedback and ticket product details. Older tickets that match multiple customers are kept.
     </DeleteDialog>
   )
 }

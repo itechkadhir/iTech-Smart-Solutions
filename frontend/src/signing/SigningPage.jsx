@@ -1,8 +1,36 @@
 import { useRef, useState } from 'react'
+import { Star } from 'lucide-react'
 import { ticketAmountFields } from '../../../shared/recordOptions.mjs'
 import logo from '../assets/itech-smart.png'
 import SignaturePad from './SignaturePad.jsx'
 import './customer.css'
+
+function ServiceRating() {
+  const [rating, setRating] = useState(0)
+  return (
+    <div role="radiogroup" aria-label="Service rating" className="service-rating">
+      <span>Service rating (optional)</span>
+      <div>
+        {[1, 2, 3, 4, 5].map(value => (
+          <label key={value}>
+            <input
+              type="radio"
+              name="rating"
+              value={value}
+              checked={rating === value}
+              aria-label={value === 1 ? '1 star' : value + ' stars'}
+              onChange={() => setRating(value)}
+            />
+            <Star aria-hidden="true" fill={value <= rating ? 'currentColor' : 'none'} />
+          </label>
+        ))}
+        {rating > 0 && (
+          <button type="button" onClick={() => setRating(0)}>Clear rating</button>
+        )}
+      </div>
+    </div>
+  )
+}
 
 function Report({ data }) {
   const { ticket, report, amounts, terms } = data.snapshot
@@ -52,6 +80,14 @@ function Report({ data }) {
             </div>
           ))}
       </dl>
+      <ServiceTerms terms={terms} />
+    </>
+  )
+}
+
+function ServiceTerms({ terms }) {
+  return (
+    <>
       <h2>Service Terms and Conditions</h2>
       <ol>
         {terms.map(({ title, description }) => (
@@ -91,6 +127,7 @@ function TicketSummary({ summary }) {
           </div>
         ))}
       </dl>
+      <ServiceTerms terms={summary.terms} />
       <p>If iTech creates this ticket, your signature will be saved with it and visible to staff who can view the ticket.</p>
     </>
   )
@@ -166,6 +203,7 @@ export default function SigningPage({ initialData = null, submit, agreement = fa
     send('sign', {
       name,
       remarks: form.remarks?.value ?? '',
+      ...(form.rating?.value && { rating: Number(form.rating.value) }),
       consent: true,
       strokes: strokes.current,
     })
@@ -223,6 +261,7 @@ export default function SigningPage({ initialData = null, submit, agreement = fa
                     <textarea name="remarks" maxLength={2000} />
                   </label>
                 )}
+                {!data.summary && <ServiceRating />}
                 <SignaturePad strokes={strokes} disabled={busy || confirming} />
                 <label className="sign-consent">
                   <input type="checkbox" name="consent" required />

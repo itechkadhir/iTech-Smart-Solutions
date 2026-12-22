@@ -108,3 +108,27 @@ export async function insertCustomers(connection, rows, seen) {
   }
   return imported
 }
+
+// Only the fixed customer aliases in the history and deletion queries are used here.
+export function legacyTicketMatch(alias) {
+  return `(${alias}.name <> '' AND BINARY LOWER(t.name) = LOWER(${alias}.name)
+    AND ((${alias}.mobile <> '' AND BINARY t.mobile = ${alias}.mobile)
+      OR (${alias}.email <> '' AND BINARY LOWER(t.email) = LOWER(${alias}.email))))`
+}
+
+export async function deleteCustomerHistory(connection, serial) {
+  // Explicit links take precedence. Include hidden customers in the ambiguity check.
+  await connection.execute(
+    `DELETE t FROM tickets t JOIN customers c ON c.serial = ?
+     WHERE CASE
+       WHEN t.customer <> '' THEN t.customer = BINARY c.customer
+       WHEN BINARY LEFT(t.historyKey, 3) = 'id:' THEN t.historyKey = BINARY CONCAT('id:', c.customer)
+       ELSE ${legacyTicketMatch('c')}
+         AND NOT EXISTS (
+           SELECT 1 FROM customers other
+           WHERE other.serial <> c.serial AND ${legacyTicketMatch('other')}
+         )
+     END`,
+    [serial],
+  )
+}

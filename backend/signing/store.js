@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { check, consent, digest, invalid, tokenHash } from './validation.js'
 import { snapshotOf } from './snapshot.js'
+import { serviceTerms } from '../../frontend/src/serviceTerms.js'
 
 function write(stream, event) {
   stream.write(JSON.stringify(event) + '\n')
@@ -20,8 +21,9 @@ async function readReport(db, id) {
 // Report signatures remain transient. Ticket signatures wait here until the
 // approved draft is consumed, cancelled, disconnected or expired.
 const ticketConsent = {
-  version: 1,
-  text: 'I have reviewed this request and agree that iTech may create this ticket and save my signature with it for staff to view.',
+  version: 2,
+  text: 'I have reviewed this request and agree to the Service Terms and Conditions. ' +
+    'I agree that iTech may create this ticket and save my signature with it for staff to view.',
 }
 
 export function liveTransfers(db, config) {
@@ -80,6 +82,7 @@ export function liveTransfers(db, config) {
     const { name, contact, requestType, serviceCategory, issue } = values
     const summary = {
       name, contact, requestType, serviceCategory, issue,
+      terms: serviceTerms,
       promisedAt: draft.promisedAt || null,
       approximateServiceCharge: values.approximateServiceCharge,
       advanceAmount: values.advanceAmount,
@@ -164,11 +167,12 @@ export function liveTransfers(db, config) {
     return submit(session, action, input)
   }
 
-  async function customer(action, token, input, agreementsOnly = false) {
+  async function customer(action, token, input, publicListener = false) {
     const session = active(tokenHash(token).toString('hex'))
     check(!session.device, invalid, 410)
-    if (agreementsOnly) {
-      check(session.summary && session.origin && session.origin === agreementOrigin(), invalid, 410)
+    if (publicListener) {
+      // A local report stays private until staff request an email for this token.
+      check(session.origin && session.origin === agreementOrigin(), invalid, 410)
     }
     const snapshot = session.summary ? null : await current(session)
     check(!session.receipt && !session.approval, invalid, 410)
@@ -183,6 +187,7 @@ export function liveTransfers(db, config) {
   }
 
   async function submit(session, action, input) {
+    check(!session.summary || input.rating === undefined, 'Ratings are for service reports only.')
     const nonce = randomUUID()
     const received = receipt(session, nonce)
     if (session.summary && action === 'sign') {
@@ -224,6 +229,12 @@ export function liveTransfers(db, config) {
     }
   }
 
+  function publishReport(id, origin) {
+    const session = active(id)
+    check(session.ticketId && origin === agreementOrigin() && origin.startsWith('https://'), invalid, 410)
+    session.origin = origin
+  }
+
   async function emailTarget(id, token) {
     check(tokenHash(token).toString('hex') === id)
     const session = active(id)
@@ -235,7 +246,7 @@ export function liveTransfers(db, config) {
 
   return {
     open, openAgreement, consumeAgreement, agreementOrigin, agreementTarget,
-    customer, submitDevice, acknowledge, emailTarget,
+    customer, submitDevice, acknowledge, emailTarget, publishReport,
     revoke: (id) => close(active(id)),
   }
 }

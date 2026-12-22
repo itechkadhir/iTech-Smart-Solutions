@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import express from 'express'
 import mysql from 'mysql2/promise'
-import { existingCustomerIds, insertCustomers } from './customerLookup.js'
+import { deleteCustomerHistory, existingCustomerIds, insertCustomers } from './customerLookup.js'
 import { searchCustomers, searchTickets, ticketHistory, ticketPage } from './search.js'
 import { customerKey } from '../shared/customerKey.mjs'
 import {
@@ -399,6 +400,25 @@ app.get('/api/tickets/:id/report', async (req, res) => {
   res.json(typeof details === 'string' ? JSON.parse(details) : details)
 })
 
+// Save only the rating, and only against the report the customer reviewed.
+app.patch('/api/tickets/:id/report', async (req, res) => {
+  const { report, rating } = req.body ?? {}
+  check([1, 2, 3, 4, 5].includes(rating), 'Choose 1 to 5 stars.')
+  const [[row]] = await db.execute(
+    'SELECT CAST(details AS CHAR) AS details FROM service_reports WHERE ticketId = ?',
+    [req.params.id],
+  )
+  const changed = 'The report changed. Reopen it before collecting feedback.'
+  check(row && isDeepStrictEqual(JSON.parse(row.details), report), changed, 409)
+  const [result] = await db.execute(
+    `UPDATE service_reports SET details = JSON_SET(details, '$.rating', CAST(? AS UNSIGNED))
+     WHERE ticketId = ? AND BINARY CAST(details AS CHAR) = BINARY ?`,
+    [rating, req.params.id, row.details],
+  )
+  check(result.affectedRows, changed, 409)
+  res.status(204).end()
+})
+
 app.put('/api/tickets/:id/report', async (req, res) => {
   const error = validateReport(req.body)
   check(!error, error)
@@ -477,11 +497,28 @@ app.put('/api/customers/:serial', async (req, res) => {
 })
 
 app.delete('/api/customers/:serial', async (req, res) => {
-  const [result] = await db.execute(
-    'DELETE FROM customers WHERE serial = ?',
-    [req.params.serial],
-  )
-  check(result.affectedRows, 'Customer no longer exists. Refresh the page.', 404)
+  const { serial } = req.params
+  const connection = await db.getConnection()
+  try {
+    await connection.beginTransaction()
+    // Older clients explicitly promise to keep tickets. Only the new confirmation opts in.
+    if (req.body?.deleteHistory === true) {
+      const [[customer]] = await connection.execute(
+        'SELECT customer FROM customers WHERE serial = ? FOR UPDATE',
+        [serial],
+      )
+      check(customer, 'Customer no longer exists. Refresh the page.', 404)
+      await deleteCustomerHistory(connection, serial)
+    }
+    const [result] = await connection.execute('DELETE FROM customers WHERE serial = ?', [serial])
+    check(result.affectedRows, 'Customer no longer exists. Refresh the page.', 404)
+    await connection.commit()
+  } catch (error) {
+    await connection.rollback()
+    throw error
+  } finally {
+    connection.release()
+  }
   res.status(204).end()
 })
 

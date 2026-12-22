@@ -1,3 +1,4 @@
+import { chooseTicketAction } from './ticketMenu.mjs'
 import { approveForm } from './agreements.mjs'
 import assert from 'node:assert/strict'
 import { checkOrders } from './recordControls.mjs'
@@ -147,7 +148,6 @@ export async function checkReads({ api, customers, list, summary, admin, origin 
 }
 
 export async function checkInteractions(page) {
-  const view = page.locator('.results .primary').first()
   const history = page.locator('dialog.ticket-history')
   const cdp = await page.context().newCDPSession(page)
   async function memory() {
@@ -158,7 +158,7 @@ export async function checkInteractions(page) {
   }
   const samples = []
   for (let i = 0; i < 51; i++) {
-    await view.click()
+    await chooseTicketAction(page, 'ticket-1499', 'View Tickets')
     await history.locator('.report-button').first().waitFor()
     assert.equal(await history.locator('details').count(), 10)
     assert.equal(await history.locator('#history-title span').innerText(), '150')
@@ -230,7 +230,7 @@ async function checkWrites(page) {
   await form.waitFor({ state: 'detached' })
   const quick = page.getByRole('searchbox', { name: 'Search customers' })
   await quick.fill('5550004900')
-  await page.getByLabel('Edit ticket fixture-p4').click()
+  await chooseTicketAction(page, 'fixture-p4', 'Edit')
   assert.equal(await form.getByLabel('Agreement email').count(), 0)
   assert.equal(await form.getByLabel('Email ID').inputValue(), 'another@example.test')
   assert.equal(await promisedDay.inputValue(), '2030-02-12')
@@ -243,9 +243,11 @@ async function checkWrites(page) {
   assert.equal(await issue.inputValue(), 'Fixture problem')
   await issue.fill('Updated fixture')
   await form.getByRole('button', { name: 'Save changes' }).click()
-  await page.locator('.results').getByText('Updated fixture').waitFor()
-  await page.locator('.results .primary').click()
+  await form.waitFor({ state: 'detached' })
+  assert.equal(await page.locator('.results').getByText('Updated fixture').count(), 0)
+  await chooseTicketAction(page, 'fixture-p4', 'View Tickets')
   const history = page.locator('dialog.ticket-history')
+  await history.getByText('Updated fixture', { exact: true }).waitFor()
   const preview = history.getByRole('img', { name: 'Ticket creation signature' })
   await preview.waitFor()
   for (const status of ['Completed', 'Pending', 'Completed']) {
@@ -314,12 +316,12 @@ async function checkWrites(page) {
   await page.getByText('No matching tickets', { exact: true }).waitFor()
   await requestFilter.click()
   await choose('Warranty')
-  await page.getByLabel('Edit ticket fixture-p4').waitFor()
+  await page.getByLabel('Actions for ticket fixture-p4').waitFor()
   await requestFilter.click()
   await choose('All request types')
   await departmentFilter.click()
   await choose('All departments')
-  await page.locator('.results .delete-action').click()
+  await chooseTicketAction(page, 'fixture-p4', 'Delete')
   await page.locator('dialog.delete-ticket .confirm-delete').click()
   await page.getByText('No matching tickets', { exact: true }).waitFor()
   await quick.fill('')

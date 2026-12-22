@@ -1,3 +1,4 @@
+import { chooseTicketAction } from './ticketMenu.mjs'
 import assert from 'node:assert/strict'
 import { modules } from '../../shared/recordOptions.mjs'
 import { projectTasks } from '../../shared/tc/presentation.mjs'
@@ -267,7 +268,7 @@ export async function checkViews(browser, origin) {
     'Sample',
   )
   assert.equal(calls.length, reads)
-  await tickets.locator('.primary').first().click()
+  await chooseTicketAction(page, 'ticket-10', 'View Tickets')
   const history = page.locator('dialog.ticket-history')
   await history.getByLabel('Sort By').selectOption('oldest')
   assert.deepEqual(await history.locator('.filter-popup label').allTextContents(), historyFilters)
@@ -285,10 +286,14 @@ export async function checkViews(browser, origin) {
   await tickets.locator('article').first().waitFor()
   await page.reload()
   await tickets.locator('[title="Grid view"][aria-pressed=true]').waitFor()
-  const more = tickets.locator('.issue-toggle').first()
-  await more.click()
-  assert.equal(await more.getAttribute('aria-expanded'), 'true')
-  await more.click()
+  const row = tickets.locator('article').first()
+  await row.locator('.priority-badge').waitFor()
+  assert.equal(await row.locator('h3').innerText(), 'Sample 9')
+  assert.equal(await row.locator('.row-meta strong').innerText(), 'ticket-1499')
+  assert.equal(await row.locator('.priority-badge').innerText(), 'Normal priority')
+  assert.equal(await row.locator('time').getAttribute('datetime'), '2026-03-31T18:30:00.000Z')
+  assert.equal(await row.getByRole('button').count(), 1)
+  assert.doesNotMatch(await row.innerText(), /Project|Long description|New|Pending|Completed/)
   await widths('tickets', tickets)
   await page.goto(origin + '/#customer-register')
   await directory.locator('[title="List view"][aria-pressed=true]').waitFor()

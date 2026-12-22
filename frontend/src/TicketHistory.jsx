@@ -18,8 +18,6 @@ import SignaturePreview from './signing/SignaturePreview.jsx'
 import './TicketHistory.css'
 
 export function PriorityBadge({ ticket }) {
-  if (ticket.status === 'Completed') return null
-
   const { priority } = ticket
   return (
     <span className="priority-badge" data-priority={priority}>
@@ -83,7 +81,7 @@ function HistoryEntry({ ticket, expanded, onUpdate, onReport }) {
           </time>
         </div>
         <div className="job-badges">
-          <PriorityBadge ticket={ticket} />
+          {ticket.status !== 'Completed' && <PriorityBadge ticket={ticket} />}
           <span className="history-status" data-status={ticket.status} aria-live="polite">
             {ticket.status}
           </span>

@@ -60,3 +60,31 @@ test('report pricing rejects conflicting taxes, altered service charges and inva
     assert.ok(validateReport({ ...valid, pricing: { service, products: [{ ...product, ...invalid }] } }))
   }
 })
+
+test('report-only products require valid names, quantities, distinct keys and taxes', () => {
+  const service = { price: '', inclusive: false, sgst: 0, cgst: 0, tax118: false }
+  const extra = { ...service, id: 1, name: 'Spare cable', quantity: 2, price: '10' }
+  const validate = extraProducts => validateReport({
+    ...report, pricing: { service, products: [], extraProducts },
+  })
+  assert.equal(validate([extra]), null)
+  assert.equal(validate([]), null)
+  assert.ok(validate(null))
+  assert.ok(validate([extra, extra]))
+  for (const fields of [
+    { name: '   ' }, { name: 'x'.repeat(256) }, { quantity: 0 }, { quantity: 1.2 },
+    { sgst: 18, cgst: 9 }, { price: '-4' }, { tax118: true }, { productId: 2 },
+  ]) {
+    assert.ok(validate([{ ...extra, ...fields }]))
+  }
+})
+
+test('service report ratings are optional whole stars only', () => {
+  for (const rating of [1, 2, 3, 4, 5]) {
+    assert.equal(validateReport({ ...report, rating }), null)
+  }
+  for (const rating of [0, 6, 4.5, '3', null, false]) {
+    assert.ok(validateReport({ ...report, rating }))
+  }
+  assert.ok(validateReport({ ...report, rating: 4, strokes: [] }))
+})

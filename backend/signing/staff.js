@@ -91,18 +91,24 @@ export function staffRoutes(transfers, env, mail = sendEmail) {
   })
   router.post('/email', async (req, res) => {
     fields(req.body, ['id', 'token'])
+    const shared = env.REPORT_EMAIL_ENABLED === 'true'
+    const settings = shared && !emailReady(env) ? agreementSettings(env) : env
+    const origin = config.preview ? transfers.agreementOrigin() : config.origin
     check(
-      !config.preview && emailReady(env),
+      (!config.preview || (shared && origin && origin === env.AGREEMENT_PUBLIC_URL)) &&
+        emailReady(settings),
       'Email is unavailable. Configure SMTP or use another sharing method.',
       409,
     )
-    const id = req.body.id
-    const target = await transfers.emailTarget(id, req.body.token)
+    const { id, token } = req.body
+    const target = await transfers.emailTarget(id, token)
+    const key = digest(agreementRecipient(target.ticket.email).toLowerCase()).toString('hex')
     const now = Date.now()
     for (const [key, until] of sent) if (until <= now) sent.delete(key)
-    check(!sent.has(id) && sent.size < 30, 'Please wait a minute before resending.', 429)
-    sent.set(id, now + 60000)
-    await mail(env, target, config.origin + '/sign/#' + req.body.token)
+    check(!sent.has(key) && sent.size < 30, 'Please wait a minute before resending.', 429)
+    sent.set(key, now + 60000)
+    await mail(settings, target, origin + '/sign/#' + token)
+    if (config.preview) transfers.publishReport(id, origin)
     res.sendStatus(204)
   })
   router.use(handleError)
