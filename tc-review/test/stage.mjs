@@ -221,8 +221,6 @@ export async function prepare(dir) {
           'react',
           'react-dom',
           'lucide-react',
-          'qrcode.react',
-          'libphonenumber-js',
           '@fontsource-variable',
           'xlsx',
           'pdfmake',

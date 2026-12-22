@@ -4,6 +4,16 @@ function priceFields(price = '', split = false) {
   return { price, inclusive: false, sgst: split ? 9 : 0, cgst: split ? 9 : 0, tax118: false }
 }
 
+// Extra lines are snapshots owned by the report, independent of ticket product IDs.
+export function newReportProduct(id) {
+  return { id, name: '', quantity: 1, ...priceFields() }
+}
+
+export function validReportProduct({ name, quantity }) {
+  return typeof name === 'string' && name.isWellFormed() && name.trim().length > 0 &&
+    name.length <= 255 && Number.isSafeInteger(quantity) && quantity > 0 && quantity <= 4294967295
+}
+
 export function productIdentity(line) {
   return {
     id: line.id,
@@ -58,12 +68,13 @@ export function pricedAmounts(report, advanceAmount) {
     return reportAmounts(report.charges, false, advanceAmount)
   }
 
-  const { service, products } = reportPricing(report)
+  const { service, products, extraProducts = [] } = reportPricing(report)
+  if (!extraProducts.every(validReportProduct)) return null
   let base = 0
   let total = 0
   const taxes = new Map()
   const lines = []
-  for (const line of [service, ...products]) {
+  for (const line of [service, ...products, ...extraProducts]) {
     if (line.price === '') continue
     const unit = unitAmounts(line)
     if (!unit) return null
@@ -85,6 +96,10 @@ export function pricedAmounts(report, advanceAmount) {
   const amounts = formatTotals(lines.length ? base : null, taxes.size ? total - base : null, advanceAmount)
   if (!amounts) return null
   amounts.taxes = Array.from(taxes, ([label, amount]) => [label, money(amount)])
-  if (products.some(line => line.price !== '')) amounts.lines = lines
+  // Unpriced additions still need to be visible during customer review.
+  for (const { name, quantity, price } of extraProducts) {
+    if (price === '') lines.push({ name, quantity, unit: '—', total: '—' })
+  }
+  if (extraProducts.length || products.some(line => line.price !== '')) amounts.lines = lines
   return amounts
 }

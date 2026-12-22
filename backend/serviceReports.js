@@ -1,5 +1,5 @@
 import { parsePrice } from '../frontend/src/reportAmounts.js'
-import { pricedAmounts, priceValue, productIdentity } from '../frontend/src/reportPricing.js'
+import { pricedAmounts, priceValue, productIdentity, validReportProduct } from '../frontend/src/reportPricing.js'
 
 const textLimits = {
   date: 10,
@@ -38,9 +38,12 @@ export function sameReportProducts(prices, products) {
 
 // A save replaces the report. Require every key but allow empty field values.
 export function validateReport(report) {
+  const { rating, pricing: prices } = report ?? {}
+  if (rating !== undefined && ![1, 2, 3, 4, 5].includes(rating)) return 'Choose 1 to 5 stars.'
+  const optional = Number(prices !== undefined) + Number(rating !== undefined)
   if (
     typeof report?.includeGST !== 'boolean' ||
-    Object.keys(report).length !== Object.keys(textLimits).length + (report.pricing === undefined ? 1 : 2)
+    Object.keys(report).length !== Object.keys(textLimits).length + 1 + optional
   ) return 'Send all service report fields.'
 
   for (const [field, limit] of Object.entries(textLimits)) {
@@ -63,7 +66,15 @@ export function validateReport(report) {
 
   const { pricing } = report
   if (pricing !== undefined) {
-    if (!pricing || Object.keys(pricing).length !== 2 || !validLine(pricing.service) ||
+    const extras = pricing?.extraProducts
+    if (extras !== undefined && (
+      !Array.isArray(extras) ||
+      !extras.every(line => validLine(line, true) && validReportProduct(line) && !line.tax118) ||
+      new Set(extras.map(line => line.id)).size !== extras.length
+    )) return 'Check the added product names, quantities, prices and taxes.'
+
+    if (!pricing || Object.keys(pricing).length !== (extras === undefined ? 2 : 3) ||
+        !validLine(pricing.service) ||
         !Array.isArray(pricing.products) ||
         !pricing.products.every(line => validLine(line, true)) ||
         report.includeGST || charges !== priceValue(pricing.service, false) || !pricedAmounts(report)) {

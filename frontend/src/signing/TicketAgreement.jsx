@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { Mail, PenLine } from 'lucide-react'
-import { validRecipient } from './emailDraft.js'
 import { receiveStream, staff } from './transfer.js'
+
+function validRecipient(email) {
+  return Boolean(email && /^[a-zA-Z0-9._+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(email))
+}
 
 function disconnect(session) {
   if (!session) return

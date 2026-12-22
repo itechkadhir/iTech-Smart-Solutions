@@ -7,7 +7,7 @@ import { contactFields, TicketFields } from './TicketFields.jsx'
 import ReportCharges from './ReportCharges.jsx'
 import { pricedAmounts, priceValue, reportPricing } from './reportPricing.js'
 import { serviceTerms } from './serviceTerms.js'
-import { loadServiceReport, saveServiceReport } from './useRecords.js'
+import { loadServiceReport, saveReportRating, saveServiceReport } from './useRecords.js'
 import { serviceCallTypes } from '../../shared/recordOptions.mjs'
 import './ServiceReport.css'
 
@@ -91,6 +91,7 @@ export default function ServiceReport({ ticket, onClose, onServiceTypeChange }) 
 
 function ReportEditor({ ticket, saved, onSaved, onClose }) {
   const [report, setReport] = useState(() => saved ?? initialReport(ticket))
+  const [rating, setRating] = useState(saved?.rating)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   // Never include the signature in the saved report or its API payload.
@@ -125,6 +126,13 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
     return () => window.removeEventListener('keydown', printShortcut)
   }, [])
 
+  // Rating changes must not invalidate the temporary signature.
+  const withRating = rating ? { ...report, rating } : report
+  async function recordRating(value) {
+    if (!dirty) await saveReportRating(ticket.id, withRating, value)
+    setRating(value)
+  }
+
   async function runAction(action) {
     if (!amounts || busy) return
     const ink = signature.current
@@ -144,7 +152,7 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
     setBusy(action)
     try {
       if (!display && dirty) {
-        await saveServiceReport(ticket.id, report)
+        await saveServiceReport(ticket.id, withRating)
         onSaved(report)
       }
     } catch (reason) {
@@ -159,7 +167,7 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
       const { createReportPdf } = await loadPdf()
       const render = performance.now()
       performance.measure('report.load', { start, end: render })
-      const pdf = createReportPdf(ticket, report, amounts, ink)
+      const pdf = createReportPdf(ticket, withRating, amounts, ink)
       const serial = (report.serial || ticket.id).replace(/[^\w.-]+/g, '-')
       const filename = `Service-Report-${serial}.pdf`
       if (ink || preview) {
@@ -299,7 +307,13 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
             ))}
           </ol>
         </details>
+        {rating && (
+          <p>Customer rating <span aria-label={rating + ' out of 5 stars'}>
+            {'★'.repeat(rating)}{'☆'.repeat(5 - rating)}
+          </span> ({rating}/5)</p>
+        )}
         <SignatureSection
+          onRate={recordRating}
           ticket={ticket}
           report={report}
           amounts={amounts}

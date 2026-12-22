@@ -1,5 +1,4 @@
-import { useState } from 'react'
-import { Eye, History } from 'lucide-react'
+import { History } from 'lucide-react'
 import { TicketActions } from './TicketActions.jsx'
 import { PriorityBadge } from './TicketHistory.jsx'
 import Pagination from './Pagination.jsx'
@@ -11,11 +10,8 @@ const dateFormat = new Intl.DateTimeFormat('en-IN', {
   timeStyle: 'short',
 })
 
-function TicketRow({ ticket, grid, onViewTickets, onAction }) {
-  const [fullIssue, setFullIssue] = useState(false)
-  const longIssue = grid && ticket.issue?.length > 120
-  const name = ticket.name.trim()
-  const displayName = name || 'Unnamed customer'
+function TicketRow({ ticket, onViewTickets, onAction }) {
+  const displayName = ticket.name.trim() || 'Unnamed customer'
   const initials = displayName
     .split(/\s+/)
     .slice(0, 2)
@@ -38,52 +34,15 @@ function TicketRow({ ticket, grid, onViewTickets, onAction }) {
             </time>
           </div>
         </div>
-        <div className="row-badges">
-          {ticket.status !== 'New' && (
-            <span className="history-status" data-status={ticket.status}>
-              {ticket.status}
-            </span>
-          )}
-          <PriorityBadge ticket={ticket} />
-        </div>
+        <PriorityBadge ticket={ticket} />
       </div>
-
-      <div className="row-request">
-        <strong>{ticket.requestType}</strong>
-        {ticket.issue && (
-          <p>{longIssue && !fullIssue ? ticket.issue.slice(0, 120) + '…' : ticket.issue}</p>
-        )}
-        {longIssue && (
-          <button
-            type="button"
-            className="issue-toggle"
-            aria-expanded={fullIssue}
-            onClick={() => setFullIssue(!fullIssue)}
-          >
-            {fullIssue ? 'Show less' : 'Read full issue'}
-          </button>
-        )}
-      </div>
-
-      <div className="history-actions">
-        <button
-          type="button"
-          className="primary"
-          aria-label={`View Tickets for ${name || ticket.id}`}
-          aria-haspopup="dialog"
-          onClick={() => onViewTickets(ticket)}
-        >
-          <Eye size={16} /> View Tickets
-        </button>
-        <TicketActions ticket={ticket} onAction={onAction} />
-      </div>
+      <TicketActions ticket={ticket} onViewTickets={onViewTickets} onAction={onAction} />
     </article>
   )
 }
 
 export default function TicketList({ list, tools, ...actions }) {
   const { data, error, retry, total } = list
-  const grid = tools.layout.view === 'grid'
   return (
     <section
       className="panel results"
@@ -109,7 +68,7 @@ export default function TicketList({ list, tools, ...actions }) {
         </p>
       )}
       {data && !total && <p className="empty-history">No matching tickets</p>}
-      {data && <TicketRows rows={data.rows} grid={grid} {...actions} />}
+      {data && <TicketRows rows={data.rows} {...actions} />}
     </section>
   )
 }

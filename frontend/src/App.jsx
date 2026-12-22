@@ -16,10 +16,9 @@ function currentPage(hash = window.location.hash) {
   return pages.includes(route) ? route : 'tickets'
 }
 
-function TicketPages({ page, visible }) {
+function TicketPages({ page, visible, revision, onTicketsChanged }) {
   const dashboard = page === 'dashboard'
-  const [revision, setRevision] = useState(0)
-  const save = useTicketSave(() => setRevision(n => n + 1))
+  const save = useTicketSave(onTicketsChanged)
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
   const { data, error, retry } = useRead('/tickets?view=dashboard&zone=' + encodeURIComponent(zone), {
     enabled: dashboard,
@@ -78,6 +77,8 @@ function TicketPages({ page, visible }) {
 
 export default function App() {
   const [route, setPage] = useState(currentPage)
+  const [revision, setRevision] = useState(0)
+  const ticketsChanged = () => setRevision(n => n + 1)
   const { policy, revoke, suspended } = useFeature()
   const showTasks = policy?.enabled === true
   const checkingFeature = featureRoute(route) && policy === undefined
@@ -167,7 +168,7 @@ export default function App() {
         </header>
 
         <main>
-          {register && <CustomerDirectory />}
+          {register && <CustomerDirectory onDeleted={ticketsChanged} />}
           {master && <ProductMaster />}
           {activeFeature && (
             <Feature
@@ -179,7 +180,12 @@ export default function App() {
             />
           )}
           <div hidden={!showTickets}>
-            <TicketPages page={page} visible={showTickets} />
+            <TicketPages
+              page={page}
+              visible={showTickets}
+              revision={revision}
+              onTicketsChanged={ticketsChanged}
+            />
           </div>
         </main>
       </div>

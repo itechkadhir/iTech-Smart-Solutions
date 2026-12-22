@@ -25,6 +25,14 @@ export function loadServiceReport(ticketId, signal) {
   return request(reportPath(ticketId), { signal })
 }
 
+export function saveReportRating(ticketId, report, rating) {
+  return request(reportPath(ticketId), {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ report, rating }),
+  })
+}
+
 export function saveServiceReport(ticketId, report) {
   return request(reportPath(ticketId), {
     method: 'PUT',
@@ -53,7 +61,7 @@ export function deleteCustomer(serial) {
   return request(`/customers/${serial}`, {
     method: 'DELETE',
     headers: { 'Content-Type': 'application/json' },
-    body: '{}',
+    body: JSON.stringify({ deleteHistory: true }),
   })
 }
 

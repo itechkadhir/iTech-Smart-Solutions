@@ -1,4 +1,5 @@
-import { approve, approveOnDevice } from './agreements.mjs'
+import { chooseTicketAction } from './ticketMenu.mjs'
+import { approve, approveOnDevice, captureReportEmail } from './agreements.mjs'
 import assert from 'node:assert/strict'
 import { liveTransfers } from '../../backend/signing/store.js'
 import { randomBytes } from 'node:crypto'
@@ -10,8 +11,6 @@ import { publicSite } from '../../backend/signing/public.js'
 import { staffRoutes } from '../../backend/signing/staff.js'
 import { signingConfig } from '../../backend/signing/validation.js'
 import { emailReady, message, sendEmail } from '../../backend/signing/mail.js'
-import { emailDraft } from '../../frontend/src/signing/emailDraft.js'
-import { sharing } from '../../frontend/src/signing/sharing.js'
 
 const post = (body, origin, extra = {}) => ({
   method: 'POST',
@@ -59,7 +58,7 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
   let transfers
   const customer = await serve((origin) => {
     transfers = liveTransfers(hostPool, manual ? { ...cert, origin, preview: true } : cert)
-    return publicSite(transfers, { origin })
+    return publicSite(transfers, { origin }, process.env.ITECH_TEST_SIGNING_ROOT)
   })
   const outbox = []
   const capture = async (settings, target, url) =>
@@ -83,7 +82,7 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
       id,
       name: 'Example Company',
       mobile: '9876543210',
-      email: 'customer@example.test',
+      email: id === 'OTHER' ? 'reports@example.test' : 'customer@example.test',
       issue: 'Test issue',
       department: 'Private unit',
       advanceAmount: '300.25',
@@ -111,7 +110,7 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
     )
     assert.equal(signed.length, 1)
     assert.ok(signed[0].signedAt)
-    assert.equal(signed[0].consentVersion, 1)
+    assert.equal(signed[0].consentVersion, 2)
     console.log('PASS ticket agreement, stored drawing, draft integrity and concurrent single use')
     const url = api + 'tickets/' + id + '/report'
     const result = await fetch(url, { ...post(report, app.origin), method: 'PUT' })
@@ -157,8 +156,8 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
   ) => fetch(api + 'signatures/' + action, post(body, app.origin, headers))
   const publicCall = (action, token, body = {}) =>
     fetch(customer.origin + '/sign/' + action, post({ token, ...body }, customer.origin))
-  const generate = async () => {
-    const res = await staff('generate', { ticketId: 'TEST-1' })
+  const generate = async (send = staff) => {
+    const res = await send('generate', { ticketId: 'TEST-1' })
     assert.equal(res.status, 200, await errorOnly(res))
     const lines = res.body.pipeThrough(new TextDecoderStream()).getReader()
     let pending = ''
@@ -178,7 +177,7 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
     }
     const link = await read()
     assert.equal(link.type, 'ready')
-    return { ...link, ticket: link.snapshot.ticket, date: link.snapshot.report.date, read }
+    return { ...link, read }
   }
   assert.equal((await staff('generate', { ticketId: 'TEST-1' }, {})).status, 403)
   assert.equal((await staff('agreement-device', {}, {})).status, 403)
@@ -213,6 +212,10 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
   assert.equal(body.snapshot.amounts.balance, '₹879.75')
   for (const change of [
     { consent: false },
+    { rating: 0 },
+    { rating: 6 },
+    { rating: '4' },
+    { rating: 3.5 },
     { name: '  ' },
     { strokes: [] },
     {
@@ -241,33 +244,9 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
     (await publicCall('sign', first.token, { ...ink, remarks: 'x'.repeat(100000) })).status,
     413,
   )
-  const prepared = sharing(first, false)
-  const draft = new URL(emailDraft(first.ticket, first.date, first))
-  assert.equal(draft.protocol, 'mailto:')
-  assert.equal(draft.pathname, 'customer@example.test')
-  assert.equal(draft.searchParams.get('subject'), 'iTech - Service Report Ready for Signature | TEST-1')
-  assert.ok(draft.searchParams.get('body').includes(prepared.url))
-  assert.ok(draft.searchParams.get('body').includes(first.date))
-  assert.ok(!draft.searchParams.get('body').includes('Private unit'))
-  for (const local of [null, { ...first, preview: true }, { ...first, origin: 'http://127.0.0.1:3012' }]) {
-    const link = emailDraft(first.ticket, first.date, local)
-    assert.ok(!link.includes(first.token))
-    assert.ok(!link.includes('127.0.0.1'))
-    assert.equal(new URL(link).searchParams.get('subject'), 'iTech - Service Report | TEST-1')
-  }
-  for (const email of ['', 'invalid', 'user@example.test?bcc=other@example.test', 'user@example.test\r\nCc:other@example.test']) {
-    assert.equal(emailDraft({ ...first.ticket, email }, first.date, first), '')
-  }
-  const special = new URL(emailDraft({ ...first.ticket, id: 'JOB #1 & 2\r\nBcc: example' }, first.date))
-  assert.deepEqual([...special.searchParams.keys()], ['subject', 'body'])
-  assert.equal(special.searchParams.get('subject'), 'iTech - Service Report | JOB #1 & 2 Bcc: example')
-  console.log('PASS email draft recipient, subject, signing URL, local link exclusion and encoding')
-  assert.equal(new URL(prepared.whatsappUrl).pathname, '/919876543210')
-  assert.ok(new URL(prepared.whatsappUrl).searchParams.get('text').includes(prepared.url))
-  assert.ok(prepared.smsUrl.startsWith('sms:+919876543210?body='))
-  assert.ok(sharing(first, true).smsUrl.startsWith('sms:+919876543210&body='))
+  const signingUrl = first.origin + '/sign/#' + first.token
   const target = { ...body.snapshot, expiresAt: first.expiresAt }
-  await assert.rejects(sendEmail(env, target, prepared.url), /SMTP/)
+  await assert.rejects(sendEmail(env, target, signingUrl), /SMTP/)
   Object.assign(config, {
     SMTP_USER: 'test',
     SMTP_PASS: 'dummy',
@@ -275,7 +254,7 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
     SMTP_FROM: 'staff@example.test',
   })
   assert.equal((await staff('email', { id: first.id, token: first.token })).status, 204)
-  assert.deepEqual(outbox[0], message(target, prepared.url, config.SMTP_FROM))
+  assert.deepEqual(outbox[0], message(target, signingUrl, config.SMTP_FROM))
   delete config.SMTP_HOST
   assert.equal((await staff('revoke', { id: first.id })).status, 204)
   assert.equal((await publicCall('review', first.token)).status, 410)
@@ -307,13 +286,14 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
   const [tables] = await admin.query("SHOW TABLES LIKE 'service_sign%'")
   assert.equal(tables.length, 0)
   console.log(
-    'PASS one-use live transfer, scoped review, correction, replacement, stale version, sharing, no service report signature tables or record changes',
+    'PASS one-use live transfer, scoped review, correction, replacement, stale version, email, no service report signature tables or record changes',
   )
   const port = await freePort()
   const proxy = await startPortal(app.origin, { port })
   try {
     config.SIGNING_STAFF_ORIGIN = 'http://127.0.0.1:' + port
     Object.assign(config, {
+      REPORT_EMAIL_ENABLED: 'true',
       AGREEMENT_SMTP_USER: 'agreements@example.test',
       AGREEMENT_SMTP_PASS: 'test-only',
       AGREEMENT_SMTP_HOST: 'smtp.invalid',
@@ -322,7 +302,44 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
   } finally {
     await proxy.close()
   }
-  assert.deepEqual(await existing(), original)
+  const after = await existing()
+  const rated = after[2].rows.find(row => row.ticketId === 'OTHER')
+  const details = typeof rated.details === 'string' ? JSON.parse(rated.details) : rated.details
+  assert.deepEqual(details, { ...report, rating: 5 })
+  const previous = original[2].rows.find(row => row.ticketId === 'OTHER')
+  Object.assign(previous, { details: rated.details, updatedAt: rated.updatedAt })
+  assert.deepEqual(after, original)
+  console.log('PASS service feedback persisted with the report only, no signature data stored')
+  // The shared HTTPS listener should admit only explicitly emailed reports.
+  const local = { PUBLIC_APP_URL: customer.origin, SIGNING_LOCAL_ONLY: 'true' }
+  const shared = liveTransfers(hostPool, {
+    ...signingConfig(local),
+    agreementOrigin: () => env.PUBLIC_APP_URL,
+  })
+  const settings = { ...config, ...local, AGREEMENT_PUBLIC_URL: env.PUBLIC_APP_URL }
+  const portal = await serve((origin) => {
+    settings.SIGNING_STAFF_ORIGIN = origin
+    return host.team(hostPool, {
+      pool: featurePool,
+      port: new URL(origin).port,
+      signatures: staffRoutes(shared, settings, capture),
+    })
+  })
+  const send = (action, fields) => fetch(portal.origin + '/api/signatures/' + action,
+    post(fields, portal.origin, { 'X-Signing-Intent': 'staff', 'Sec-Fetch-Site': 'same-origin' }))
+  const { id, token } = await generate(send)
+  const open = () => shared.customer('review', token, {}, true)
+  await assert.rejects(open(), { status: 410 })
+  settings.REPORT_EMAIL_ENABLED = 'false'
+  assert.equal((await send('email', { id, token })).status, 409)
+  await assert.rejects(open(), { status: 410 })
+  settings.REPORT_EMAIL_ENABLED = 'true'
+  assert.equal((await send('email', { id, token })).status, 204)
+  assert.ok(outbox.at(-1).text.includes(env.PUBLIC_APP_URL + '/sign/#' + token))
+  assert.equal((await open()).snapshot.ticket.id, 'TEST-1')
+  assert.equal((await send('revoke', { id })).status, 204)
+  await assert.rejects(open(), { status: 410 })
+  console.log('PASS shared HTTPS signing accepts emailed reports only, respects revocation')
   let limited = false
   for (let i = 0; i < 65 && !limited; i++) {
     limited = (await publicCall('review', 'bad')).status === 429
@@ -348,9 +365,7 @@ async function browserFlow(origin, publicOrigin, outbox) {
     })
   }
   try {
-    const staff = await browser.newPage({
-      permissions: ['clipboard-read', 'clipboard-write'],
-    })
+    const staff = await browser.newPage()
     monitor(staff)
     const writes = []
     staff.on('request', (r) => {
@@ -384,8 +399,7 @@ async function browserFlow(origin, publicOrigin, outbox) {
     await form.getByRole('button', { name: 'Cancel', exact: true }).click()
     console.log('PASS automatic agreement email, alternate address, greeting, HTML escaping, HTTPS link, unchanged ticket email')
     await staff.goto(origin + '/#tickets')
-    const selected = staff.locator('.results article').filter({ hasText: 'OTHER' })
-    await selected.locator('.primary').click()
+    await chooseTicketAction(staff, 'OTHER', 'View Tickets')
     await staff.locator('.report-button').first().click()
     await staff.getByText('Advance amount ₹300.25', { exact: true }).waitFor()
     await staff.getByText('Balance amount ₹879.75', { exact: true }).waitFor()
@@ -394,29 +408,27 @@ async function browserFlow(origin, publicOrigin, outbox) {
     assert.equal((await unsigned).suggestedFilename(), 'Service-Report-SYNTHETIC.pdf')
     const section = staff.locator('.signature-section')
     await section.locator('summary').click()
-    const draftButton = section.getByRole('button', { name: 'Open Email Draft' })
-    await draftButton.waitFor()
-    await section.getByText(/Attach the saved PDF/).waitFor()
-    await section.getByText('Generate Signing Link').click()
-    await section.getByText('Copy Signing Link').click()
-    await section.getByText('Copied to clipboard.').waitFor()
-    const link = await staff.evaluate(() => navigator.clipboard.readText())
-    assert.ok(link.startsWith(env.PUBLIC_APP_URL + '/sign/#'))
-    await section.getByText('Generate QR Code').click()
-    await section.locator('canvas').waitFor()
-    const download = staff.waitForEvent('download')
-    await section.getByText('Download QR Code').click()
-    assert.equal((await download).suggestedFilename(), 'iTech-signing-QR.png')
-    await staff.keyboard.press('Escape')
-    await draftButton.waitFor()
-    await section.getByText(/Review the signing link/).waitFor()
+    const buttons = () => section.getByRole('button').allTextContents()
+    assert.deepEqual(await buttons(), ['Preview Service Report', 'Send Email', 'Sign on Device'])
+    await section.getByRole('button', { name: 'Send Email', exact: true }).click()
+    await section.getByText(/Accepted by the mail server/).waitFor()
+    const sentReport = outbox.at(-1)
+    assert.equal(sentReport.to, 'reports@example.test')
+    assert.equal(sentReport.from, 'agreements@example.test')
+    assert.match(sentReport.text, /1 to 5 stars/)
+    const reportLink = sentReport.text.match(/https:\/\/sign\.example\.test\/sign\/#([\w-]{43})/)[0]
+    assert.ok(sentReport.html.includes('href="' + reportLink + '"'))
+    assert.deepEqual(await buttons(), ['Preview Service Report', 'Resend Email', 'Revoke Signing Link'])
+    const resent = await captureReportEmail(staff, section, 'Resend Email')
+    assert.equal(resent, new URL(reportLink).hash.slice(1))
+    console.log('PASS email-only report controls, mock outbox and resend using the same link')
     const page = await browser.newPage({
       isMobile: true,
       hasTouch: true,
       viewport: { width: 390, height: 844 },
     })
     monitor(page)
-    await page.goto(publicOrigin + '/sign/' + new URL(link).hash)
+    await page.goto(publicOrigin + '/sign/' + new URL(reportLink).hash)
     await page.getByText('Review Service Report').click()
     await page.locator('canvas').waitFor()
     await page.getByText("Service engineer's recommendation", { exact: true }).waitFor()
@@ -426,6 +438,9 @@ async function browserFlow(origin, publicOrigin, outbox) {
     assert.equal(await page.locator('#sidebar').count(), 0)
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     await page.getByLabel('Customer full name').fill('Synthetic')
+    await page.getByRole('radio', { name: '4 stars' }).check()
+    await page.getByRole('button', { name: 'Clear rating' }).click()
+    await page.getByRole('radio', { name: '4 stars' }).check()
     await page.getByText('Submit Signature').click()
     assert.ok(await page.getByRole('checkbox').evaluate((el) => !el.validity.valid))
     await page.getByRole('checkbox').check()
@@ -468,6 +483,13 @@ async function browserFlow(origin, publicOrigin, outbox) {
       .waitFor()
     await staff.bringToFront()
     await section.getByText('Signed temporarily', { exact: true }).waitFor()
+    await staff.getByText(/Customer rating.*4\/5/).waitFor()
+    const saved = await staff.request.get(origin + '/api/tickets/OTHER/report')
+    assert.deepEqual(await saved.json(), { ...report, rating: 4 })
+    const conflict = await staff.request.patch(origin + '/api/tickets/OTHER/report', {
+      data: { report, rating: 3 },
+    })
+    assert.equal(conflict.status(), 409)
     const file = staff.waitForEvent('download')
     await staff.getByText('Save PDF', { exact: true }).click()
     const signed = await file
@@ -509,6 +531,7 @@ async function browserFlow(origin, publicOrigin, outbox) {
     const device = staff.locator('dialog.device-review')
     await device.getByText('₹879.75', { exact: true }).waitFor()
     await device.getByLabel('Customer full name').fill('On device example')
+    await device.getByRole('radio', { name: '5 stars' }).check()
     await device.getByRole('checkbox').check()
     const localPad = device.locator('canvas')
     await localPad.scrollIntoViewIfNeeded()
@@ -522,7 +545,7 @@ async function browserFlow(origin, publicOrigin, outbox) {
     await section.getByText('Signed temporarily', { exact: true }).waitFor()
     await staff.getByText('Save Report', { exact: true }).click()
     await staff.getByText('Report saved', { exact: true }).waitFor()
-    assert.deepEqual(writes, [report])
+    assert.deepEqual(writes, [{ ...report, rating: 5 }])
     await section.getByText('Signed temporarily', { exact: true }).waitFor()
     assert.ok(
       await staff.evaluate(
@@ -536,37 +559,23 @@ async function browserFlow(origin, publicOrigin, outbox) {
     await staff.locator('.report-button').first().click()
     await section.locator('summary').click()
     assert.equal(await section.locator('.signature-preview').count(), 0)
-    await section.getByText('Generate Signing Link').click()
-    await section.getByText('Copy Signing Link').click()
-    await section.getByText('Copied to clipboard.').waitFor()
-    const second = await staff.evaluate(() => navigator.clipboard.readText())
+    await staff.getByText(/Customer rating.*5\/5/).waitFor()
+    const second = await captureReportEmail(staff, section)
     await staff.reload()
     await staff.locator('.results article').first().waitFor()
     const res = await fetch(
       publicOrigin + '/sign/review',
-      post({ token: new URL(second).hash.slice(1) }, publicOrigin),
+      post({ token: second }, publicOrigin),
     )
     assert.equal(res.status, 410)
 
-    // Exercise the same local-only sharing mode as the private launcher.
-    Object.assign(
-      cert,
-      signingConfig({
-        PUBLIC_APP_URL: publicOrigin,
-        SIGNING_LOCAL_ONLY: 'true',
-      }),
-    )
-    await selected.locator('.primary').click()
+    await chooseTicketAction(staff, 'OTHER', 'View Tickets')
     await staff.locator('.report-button').first().click()
     await section.locator('summary').click()
-    await section.getByText('Generate Signing Link').click()
-    const opening = staff.context().waitForEvent('page')
-    await section.getByText('Open local signing page').click()
-    const localCustomer = await opening
+    const correctionToken = await captureReportEmail(staff, section)
+    const localCustomer = await browser.newPage()
     monitor(localCustomer)
-    assert.equal(await section.getByText('Copy Signing Link').count(), 0)
-    await draftButton.waitFor()
-    await section.getByText(/Attach the saved PDF/).waitFor()
+    await localCustomer.goto(publicOrigin + '/sign/#' + correctionToken)
     await localCustomer.getByText('Review Service Report').click()
     await localCustomer.getByText('Request Correction').click()
     await localCustomer.getByLabel('Correction reason').fill('Check test details')
@@ -574,10 +583,10 @@ async function browserFlow(origin, publicOrigin, outbox) {
     await localCustomer.getByText(/Your correction request has been submitted/).waitFor()
     await section.getByText('Check test details').waitFor()
     assert.equal(await section.getByText('Sign on Device').count(), 0)
-    console.log('PASS expiry, local signing page, live correction and sharing restrictions')
+    console.log('PASS expiry, signing page and live correction')
     assert.deepEqual(errors, [])
     console.log(
-      'PASS staff QR download, clipboard, mobile touch, resize, undo, mouse, confirmation, temporary PDF, local drawing, edit, close, reload and ordinary Save Report',
+      'PASS mobile touch, resize, undo, mouse, confirmation, temporary PDF, local drawing, edit, close, reload and ordinary Save Report',
     )
   } finally {
     await browser.close()

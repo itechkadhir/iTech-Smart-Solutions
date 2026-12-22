@@ -127,10 +127,9 @@ function serviceDetails(ticket, report, amounts) {
   const engineer = report.engineer === 'other'
     ? report.otherEngineer
     : report.engineer
-  const { service, products } = reportPricing(report, ticket.products)
-  const items = service.price
-    ? [...products, { ...service, name: 'Service charge', quantity: 1 }]
-    : products
+  const { service, products, extraProducts = [] } = reportPricing(report, ticket.products)
+  const items = [...products, ...extraProducts]
+  if (service.price) items.push({ ...service, name: 'Service charge', quantity: 1 })
   // Older snapshots can contain formatted lines without the original pricing fields.
   const chargeLines = items.length ? [] : amounts.lines ?? []
   const charges = chargeLines.map(line => [
@@ -141,8 +140,10 @@ function serviceDetails(ticket, report, amounts) {
       ' = ', ...money(line.total),
     ],
   ])
-  charges.push([items.length || amounts.lines ? 'Before Tax' : 'Charges', money(amounts.base)])
-  if (amounts.taxes?.length) {
+  if (!items.length) {
+    charges.push([amounts.lines ? 'Before Tax' : 'Charges', money(amounts.base)])
+  }
+  if (!items.length && amounts.taxes?.length) {
     const taxes = amounts.taxes.flatMap(([label, amount], index) => [
       (index ? '   ' : '') + label + ' ', ...money(amount),
     ])
@@ -245,6 +246,49 @@ function acknowledgement({ strokes, name, signedAt }) {
   ]
 }
 
+function feedbackStars(rating) {
+  // Draw the stars so the PDF does not depend on a symbol font.
+  const star = [
+    [6, 0], [7.8, 4], [12, 4.6], [9, 7.6], [9.7, 12],
+    [6, 9.8], [2.3, 12], [3, 7.6], [0, 4.6], [4.2, 4],
+  ]
+  return Array.from({ length: 5 }, (_, index) => ({
+    type: 'polyline',
+    points: star.map(([x, y]) => ({ x: x + index * 17, y })),
+    closePath: true,
+    lineWidth: 0.8,
+    lineColor: 'black',
+    ...(index < rating && { color: 'black' }),
+  }))
+}
+
+function signatureBlock(signature, rating) {
+  const rated = Number.isInteger(rating) && rating >= 1 && rating <= 5
+  const content = signature ? acknowledgement(signature) : []
+  const columns = [{ text: 'Signature & Seal', width: 194 }, { text: ':', width: 13 }]
+  if (rated) {
+    columns.push({
+      stack: [
+        ...(signature ? [{ columns: content }] : []),
+        {
+          marginTop: signature ? 5 : 44,
+          columns: [
+            { canvas: feedbackStars(rating), width: 136 },
+            { text: 'Customer feedback', fontSize: 8 },
+          ],
+        },
+      ],
+    })
+  } else {
+    columns.push(...content)
+  }
+  return {
+    unbreakable: true,
+    columns,
+    margin: [0, 5, 0, signature || rated ? 4 : 42],
+  }
+}
+
 export function reportDefinition(ticket, report, amounts, logo, terms, signature) {
   return {
     info: { title: 'Service Report ' + report.serial },
@@ -269,14 +313,7 @@ export function reportDefinition(ticket, report, amounts, logo, terms, signature
         marginBottom: 7,
       },
       ...serviceDetails(ticket, report, amounts),
-      {
-        unbreakable: true,
-        columns: [
-          { text: 'Signature & Seal', width: 194 },
-          ...(signature ? [{ text: ':', width: 13 }, ...acknowledgement(signature)] : [':']),
-        ],
-        margin: [0, 5, 0, signature ? 4 : 42],
-      },
+      signatureBlock(signature, report.rating),
       termsPage(terms),
     ],
   }

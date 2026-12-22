@@ -6,7 +6,7 @@ import { parseEnv } from 'node:util'
 import { createServer as createSocket } from 'node:net'
 import { startPortal } from './portal.mjs'
 
-// Keep the development API separate from the proxy's fixed backend port.
+// Standalone development still uses a private API port.
 const host = '127.0.0.1'
 async function privatePort() {
   const socket = createSocket().listen(0, host)
@@ -26,11 +26,25 @@ if (
 ) {
   throw Error('Expected the configured local iTech database and team account')
 }
-let api, vite, timer
-try {
-  const apiPort = await privatePort()
-  const target = 'http://' + host + ':' + apiPort
-  api = spawn(process.execPath, ['server.js'], {
+// Staff actions and the customer link must use the same in-memory agreement.
+async function hostedSigningActive() {
+  if (config.SIGNING_ENABLED !== 'true' || !config.SIGNING_STAFF_KEY ||
+      config.PORT !== '3001' || process.env.ITECH_AGREEMENT_TEST_ORIGIN) return false
+
+  try {
+    const health = await fetch('http://127.0.0.1:3001/api/health', {
+      redirect: 'error', signal: AbortSignal.timeout(5000),
+    })
+    if (health.ok && (await health.json()).status === 'ok') return true
+    throw Error('The hosted iTech backend is not ready.')
+  } catch (error) {
+    if (error.cause?.code === 'ECONNREFUSED') return false
+    throw error
+  }
+}
+
+function startPrivateApi(apiPort) {
+  return spawn(process.execPath, ['server.js'], {
     cwd: resolve('../backend'),
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'inherit'],
@@ -46,12 +60,22 @@ try {
       PORT: String(apiPort),
     },
   })
-  await Promise.race([
-    once(api.stdout, 'data'),
-    once(api, 'exit').then(() => {
-      throw Error('API failed')
-    }),
-  ])
+}
+
+let api, vite, timer
+try {
+  const shared = await hostedSigningActive()
+  const apiPort = shared ? config.PORT : await privatePort()
+  const target = 'http://' + host + ':' + apiPort
+  if (!shared) {
+    api = startPrivateApi(apiPort)
+    await Promise.race([
+      once(api.stdout, 'data'),
+      once(api, 'exit').then(() => {
+        throw Error('API failed')
+      }),
+    ])
+  }
   if (!(await fetch(target + '/api/health')).ok) throw Error('Health check failed')
   const access = await fetch(target + '/api/tc/availability')
   if (access.ok) {
@@ -67,14 +91,14 @@ try {
     throw Error('Tasks and Calendar access failed')
   }
   vite = await startPortal(target, { dev: process.argv.includes('--dev') })
-  console.log('Ready http://127.0.0.1:5173/#dashboard', process.pid, api.pid)
+  console.log('Ready http://127.0.0.1:5173/#dashboard', process.pid, api?.pid ?? 'shared signing API')
   await new Promise((done) => {
     timer = setInterval(() => {
       if (existsSync('.stage/stop-' + process.pid)) done()
     }, 1000)
     process.once('SIGINT', done)
     process.once('SIGTERM', done)
-    api.once('exit', done)
+    api?.once('exit', done)
   })
 } finally {
   clearInterval(timer)

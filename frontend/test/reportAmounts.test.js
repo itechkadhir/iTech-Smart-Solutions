@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { reportAmounts } from '../src/reportAmounts.js'
 import { reportDefinition } from '../src/reportDefinition.js'
-import { reportPricing, pricedAmounts, priceValue, selectTax, unitAmounts } from '../src/reportPricing.js'
+import { newReportProduct, reportPricing, pricedAmounts, priceValue, selectTax, unitAmounts } from '../src/reportPricing.js'
 
 test('GST is added to both totals only when selected', () => {
   assert.deepEqual(reportAmounts('1200', true), {
@@ -135,12 +135,37 @@ test('mixed products and service use their own rates, then subtract the advance 
     ['Service charge', '1', '₹500.00', '9%  ₹45.00', '9%  ₹45.00', '₹590.00'],
   ])
   const labels = table.body.map(row => row[0].text)
-  assert.deepEqual(labels.slice(0, 3), ['Before Tax', 'Tax', 'Total Amount'])
-  assert.ok(!labels.includes('Service charge'))
-  const breakdown = table.body[labels.indexOf('Tax')][2].text.join('')
+  assert.deepEqual(labels, [
+    'Total Amount', 'Rupees in words', 'Advance Amount', 'Balance Amount', 'Service Engineer Name',
+  ])
+  assert.equal(table.body[1][2].text, amounts.words)
+  const snapshot = reportDefinition({}, { date: '2026-12-21' }, amounts, '', [])
+  const rows = snapshot.content.find(item => item.table).table.body
+  assert.ok(rows.some(([label]) => label.text === 'Before Tax'))
+  const breakdown = rows.find(([label]) => label.text === 'Tax')[2].text.join('')
   for (const label of ['SGST (18%)', 'CGST (9%)', 'Tax (1.18%)']) {
     assert.ok(breakdown.includes(label))
   }
+})
+
+test('report additions appear in the PDF and customer review without ticket products', () => {
+  const pricing = reportPricing({ charges: '100' })
+  pricing.extraProducts = [
+    { ...newReportProduct(1), name: 'UPS', quantity: 2, price: '118', inclusive: true, sgst: 9, cgst: 9 },
+    { ...newReportProduct(2), name: 'Custom cable' },
+  ]
+  const report = { date: '2026-12-21', pricing }
+  const amounts = pricedAmounts(report, '36')
+  assert.equal(amounts.total, '₹336.00')
+  assert.equal(amounts.balance, '₹300.00')
+  assert.deepEqual(amounts.lines.map(line => line.name), ['Service charge', 'UPS', 'Custom cable'])
+  const pdf = reportDefinition({}, report, amounts, '', [])
+  const table = pdf.content.filter(item => item.table)[1].table
+  assert.deepEqual(productCells(table).slice(1), [
+    ['UPS', '2', '₹100.00', '9%  ₹18.00', '9%  ₹18.00', '₹236.00'],
+    ['Custom cable', '1', '—', '—', '—', '—'],
+    ['Service charge', '1', '₹100.00', '—', '—', '₹100.00'],
+  ])
 })
 
 function productCells(table) {
@@ -169,7 +194,8 @@ test('PDF shows each product once with quantity-adjusted taxes, even without a s
     ['Switch', '1', '₹0.00', '—', '—', '₹0.00'],
     ['Case', '1', '—', '—', '—', '—'],
   ])
-  assert.equal(summary.body[0][0].text, 'Before Tax')
+  assert.equal(summary.body[0][0].text, 'Total Amount')
+  assert.equal(summary.body[1][0].text, 'Rupees in words')
 })
 
 test('PDF includes a service-only charge with inclusive pricing or an explicit zero', () => {
@@ -184,4 +210,29 @@ test('PDF includes a service-only charge with inclusive pricing or an explicit z
   assert.deepEqual(serviceRow(), ['Service charge', '1', '₹100.00', '—', '18%  ₹18.00', '₹118.00'])
   Object.assign(pricing.service, { price: '0', cgst: 0 })
   assert.deepEqual(serviceRow(), ['Service charge', '1', '₹0.00', '—', '—', '₹0.00'])
+})
+
+test('PDF keeps feedback stars below the signature and omits missing feedback', () => {
+  const ink = { name: 'Test', signedAt: '12:00 UTC', strokes: [[[1, 2], [50, 18]]] }
+  function block(rating, signature) {
+    const report = { date: '2026-12-21', charges: '500', rating }
+    const pdf = reportDefinition({}, report, pricedAmounts(report), '', [], signature)
+    return pdf.content.find(node => node.columns?.[0]?.text === 'Signature & Seal')
+  }
+
+  for (const rating of [1, 2, 3, 4, 5]) {
+    const signed = block(rating, ink)
+    assert.equal(signed.unbreakable, true)
+    const [signature, feedback] = signed.columns[2].stack
+    assert.equal(signature.columns[0].canvas.length, 1)
+    const stars = feedback.columns[0].canvas
+    assert.equal(stars.length, 5)
+    assert.equal(stars.filter(star => star.color === 'black').length, rating)
+    assert.equal(feedback.columns[1].text, 'Customer feedback')
+    assert.deepEqual(block(rating).columns[2].stack[0].columns[0].canvas, stars)
+  }
+  for (const rating of [undefined, null, 0, 6, 2.5]) {
+    assert.equal(block(rating).columns.length, 2)
+    assert.equal(block(rating, ink).columns[2].canvas.length, 1)
+  }
 })

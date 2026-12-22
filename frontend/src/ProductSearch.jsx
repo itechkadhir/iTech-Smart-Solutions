@@ -1,7 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 
-export default function ProductSearch({ label, options, value, selected, required, onChange }) {
+export default function ProductSearch({
+  label, options, value, selected, required, onChange, allowCustom = false,
+}) {
   const listId = useId()
   const input = useRef(null)
   const [open, setOpen] = useState(false)
@@ -12,9 +14,9 @@ export default function ProductSearch({ label, options, value, selected, require
 
   useEffect(() => {
     input.current.setCustomValidity(
-      value && !selected ? 'Choose a matching option from the list.' : '',
+      value && !selected && !allowCustom ? 'Choose a matching option from the list.' : '',
     )
-  }, [value, selected])
+  }, [value, selected, allowCustom])
 
   function choose(item) {
     onChange(item.name, item)
@@ -49,7 +51,7 @@ export default function ProductSearch({ label, options, value, selected, require
 
   function search(text) {
     setOpen(true)
-    setIndex(0)
+    setIndex(allowCustom ? -1 : 0)
     setTerm(text.trim().toLowerCase())
     onChange(text, null)
   }
@@ -58,7 +60,7 @@ export default function ProductSearch({ label, options, value, selected, require
     // An exact prefix such as Laptop must not narrow a longer search while typing.
     const name = value.trim().toLowerCase()
     const exact =
-      !selected && name ? options.filter((item) => item.name.toLowerCase() === name) : []
+      !allowCustom && !selected && name ? options.filter((item) => item.name.toLowerCase() === name) : []
     if (exact.length === 1) choose(exact[0])
     else setOpen(false)
   }
@@ -76,7 +78,8 @@ export default function ProductSearch({ label, options, value, selected, require
             aria-controls={open ? listId : undefined}
             aria-activedescendant={active ? listId + '-' + index : undefined}
             autoComplete="off"
-            placeholder="Search…"
+            placeholder={allowCustom ? 'Search or type a name' : 'Search…'}
+            maxLength={allowCustom ? 255 : undefined}
             required={required}
             value={value}
             onFocus={(event) => {
@@ -95,7 +98,7 @@ export default function ProductSearch({ label, options, value, selected, require
       </label>
       {open && (
         <div className="choice-options" role="listbox" id={listId} aria-label={label}>
-          {!matches.length && <p>No matches</p>}
+          {!matches.length && <p>{allowCustom ? 'Use the typed name' : 'No matches'}</p>}
           {matches.map((item, i) => (
             <button
               key={item.id}

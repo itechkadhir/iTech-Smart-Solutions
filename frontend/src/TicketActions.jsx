@@ -1,28 +1,27 @@
 ﻿import { useEffect, useRef } from 'react'
-import { Pencil, Trash2 } from 'lucide-react'
+import { Eye, Pencil, Trash2 } from 'lucide-react'
+import { RowMenu } from './RecordActions.jsx'
 import './TicketActions.css'
 
-export function TicketActions({ ticket, onAction }) {
+const actions = [
+  { key: 'view', label: 'View Tickets', icon: Eye },
+  { key: 'edit', label: 'Edit', icon: Pencil },
+  { key: 'delete', label: 'Delete', icon: Trash2 },
+]
+
+export function TicketActions({ ticket, onViewTickets, onAction }) {
+  function choose(mode) {
+    if (mode === 'view') onViewTickets(ticket)
+    else onAction({ mode, ticket })
+  }
+
   return (
-    <div className="ticket-actions">
-      <button
-        type="button"
-        aria-label={`Edit ticket ${ticket.id}`}
-        aria-haspopup="dialog"
-        onClick={() => onAction({ mode: 'edit', ticket })}
-      >
-        <Pencil size={15} /> Edit
-      </button>
-      <button
-        type="button"
-        className="delete-action"
-        aria-label={`Delete ticket ${ticket.id}`}
-        aria-haspopup="dialog"
-        onClick={() => onAction({ mode: 'delete', ticket })}
-      >
-        <Trash2 size={15} /> Delete
-      </button>
-    </div>
+    <RowMenu
+      name={`ticket ${ticket.id}`}
+      menuLabel="Ticket actions"
+      actions={actions}
+      onChoose={choose}
+    />
   )
 }
 

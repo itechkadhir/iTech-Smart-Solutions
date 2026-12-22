@@ -1,17 +1,29 @@
-import ChoicePicker from './ChoicePicker'
-import { useState } from 'react'
-import { Monitor, Moon, Sun } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Moon, Sun } from 'lucide-react'
 
-const themes = {
-  light: { label: 'Light', icon: Sun },
-  dark: { label: 'Dark', icon: Moon },
-  system: { label: 'System', icon: Monitor },
+const systemDark = window.matchMedia('(prefers-color-scheme: dark)')
+
+function currentTheme() {
+  const theme = document.documentElement.dataset.theme
+  if (theme === 'system') return systemDark.matches ? 'dark' : 'light'
+  return theme || 'light'
 }
 
 export default function ThemePicker() {
-  const [theme, setTheme] = useState(document.documentElement.dataset.theme || 'light')
+  const [theme, setTheme] = useState(currentTheme)
+  const dark = theme === 'dark'
+  const Icon = dark ? Moon : Sun
+  const label = dark ? 'Dark' : 'Light'
+  const next = dark ? 'light' : 'dark'
 
-  function changeTheme(next) {
+  useEffect(() => {
+    if (document.documentElement.dataset.theme !== 'system') return
+    const sync = () => setTheme(currentTheme())
+    systemDark.addEventListener('change', sync)
+    return () => systemDark.removeEventListener('change', sync)
+  }, [theme])
+
+  function toggleTheme() {
     document.documentElement.dataset.theme = next
     setTheme(next)
     try {
@@ -22,12 +34,15 @@ export default function ThemePicker() {
   }
 
   return (
-    <ChoicePicker
-      label="Theme"
-      icon={themes[theme].icon}
-      value={theme}
-      onChange={changeTheme}
-      options={Object.entries(themes).map(([value, option]) => ({ value, ...option }))}
-    />
+    <button
+      type="button"
+      className="theme-toggle"
+      aria-label={`${label} theme. Switch to ${next} theme`}
+      title={`Switch to ${next} theme`}
+      onClick={toggleTheme}
+    >
+      <Icon size={17} aria-hidden="true" />
+      <span>{label}</span>
+    </button>
   )
 }

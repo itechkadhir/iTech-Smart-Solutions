@@ -129,7 +129,12 @@ export default {
     const teamRoute = /^\/api\/tc\/(availability|state|search|tasks\/[a-zA-Z0-9_-]{1,80})$/.test(url.pathname)
     const staffRoute = request.method === 'POST' &&
       /^\/api\/signatures\/(generate|agreement|agreement-email|agreement-device|ack|revoke|email)$/.test(url.pathname)
-    if (!staffRoute && !teamRoute && !/^\/api\/(tickets|customers)(\/|$)/.test(url.pathname)) {
+    const productRoute =
+      (request.method === 'GET' && url.pathname === '/api/products') ||
+      (request.method === 'POST' && /^\/api\/products\/(categories|types)$/.test(url.pathname)) ||
+      (['PUT', 'DELETE'].includes(request.method) &&
+        /^\/api\/products\/(categories|types)\/[1-9]\d*$/.test(url.pathname))
+    if (!staffRoute && !teamRoute && !productRoute && !/^\/api\/(tickets|customers)(\/|$)/.test(url.pathname)) {
       return failure(404, 'Unknown API endpoint.')
     }
     return forward(request, url, env)

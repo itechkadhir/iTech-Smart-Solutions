@@ -1,13 +1,10 @@
-import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import DeviceReview from './DeviceReview.jsx'
 import { consent } from './consent.js'
-import { emailDraft } from './emailDraft.js'
 import { reportView } from './reportView.js'
 import { receive, staff } from './transfer.js'
 import SignaturePreview from './SignaturePreview.jsx'
 import './SignatureSection.css'
-
-const ShareActions = lazy(() => import('./ShareActions.jsx'))
 
 export default function SignatureSection({
   ticket,
@@ -17,6 +14,7 @@ export default function SignatureSection({
   busy,
   signature,
   onPreview,
+  onRate,
 }) {
   const transfer = useRef(null)
   const [local, setLocal] = useState(false)
@@ -77,12 +75,15 @@ export default function SignatureSection({
     setNotice('Use Save PDF or Print before closing this report.')
   }
 
-  async function generate() {
-    if (
-      link &&
-      !window.confirm('Replace the current signing link? It will stop working immediately.')
-    )
-      return
+  async function signOnDevice(action, input) {
+    if (input.rating) await onRate(input.rating)
+    finish(action, input)
+    if (input.rating && dirty) {
+      setNotice('Save Report or Save PDF to keep the rating. Only PDF and Print include the signature.')
+    }
+  }
+
+  async function requestSignatureByEmail() {
     disconnect()
     const live = { controller: new AbortController() }
     transfer.current = live
@@ -101,11 +102,14 @@ export default function SignatureSection({
               'The saved report has changed. Reopen it before sending a link.',
             )
           }
-          setLink({ ...event, ticket: snapshot.ticket, date: report.date })
+          setLink({ id: event.id, token: event.token, expiresAt: event.expiresAt })
           setStatus('Awaiting Signature')
+          void email(event)
         } else if (event.type === 'viewed') {
           setStatus('Viewed')
         } else if (event.type === 'sign' || event.type === 'correct') {
+          if (event.input.rating) await onRate(event.input.rating)
+          if (transfer.current !== live) return true
           await staff(
             'ack',
             { id: live.id, nonce: event.nonce },
@@ -131,15 +135,15 @@ export default function SignatureSection({
     }
   }
 
-  async function email() {
+  async function email(request) {
     setSending(true)
     setError('')
     try {
-      await staff('email', { id: link.id, token: link.token })
-      if (transfer.current?.id === link.id)
+      await staff('email', { id: request.id, token: request.token })
+      if (transfer.current?.id === request.id)
         setNotice('Accepted by the mail server. Delivery is not confirmed.')
     } catch (err) {
-      if (transfer.current?.id === link.id) setError(err.message)
+      if (transfer.current?.id === request.id) setError(err.message)
     } finally {
       setSending(false)
     }
@@ -154,8 +158,7 @@ export default function SignatureSection({
   }
 
   const connecting = status === 'Connecting…'
-  const offerDraft = !dirty && !connecting && !link?.smtp
-  const draft = offerDraft ? emailDraft(ticket, report.date, link) : ''
+
   return (
     <details className="signature-section">
       <summary>Customer E-Signature {status && <span>{status}</span>}</summary>
@@ -179,14 +182,14 @@ export default function SignatureSection({
         >
           Preview Service Report
         </button>
-        {draft && (
+        {!ink && status !== 'Correction Requested' && (
           <button
             type="button"
             className="secondary"
-            disabled={busy}
-            onClick={() => window.location.assign(draft)}
+            disabled={dirty || busy || connecting || sending || !ticket.email}
+            onClick={() => (link ? email(link) : requestSignatureByEmail())}
           >
-            Open Email Draft
+            {sending ? 'Sending…' : link ? 'Resend Email' : 'Send Email'}
           </button>
         )}
         {!ink && status !== 'Correction Requested' && !link && !connecting && (
@@ -202,52 +205,25 @@ export default function SignatureSection({
             Sign on Device
           </button>
         )}
-        {!ink && status !== 'Correction Requested' && !dirty && !connecting && (
-          <button
-            type="button"
-            disabled={busy || sending}
-            className="secondary"
-            onClick={generate}
-          >
-            {link ? 'Resend Signing Link' : 'Generate Signing Link'}
-          </button>
-        )}
         {(link || connecting) && (
           <button type="button" onClick={cancel}>
             {link ? 'Revoke Signing Link' : 'Cancel'}
           </button>
         )}
       </div>
-      {draft && (
-        <p>
-          {link && !link.preview
-            ? 'Review the signing link and press Send in your email app.'
-            : 'Attach the saved PDF in your email app before sending.'}
-        </p>
-      )}
-      {offerDraft && !draft && <p>A valid customer email address is needed for a draft.</p>}
-      {dirty && !ink && <p>Save Report before generating a remote link.</p>}
+      {dirty && !ink && <p>Save Report before sending an email.</p>}
       {local && (
         <DeviceReview
           review={{ snapshot: reportView(ticket, report, amounts), consent }}
-          onSubmit={finish}
+          onSubmit={signOnDevice}
           close={() => setLocal(false)}
         />
       )}
       {link && (
-        <Suspense fallback={<p>Loading sharing options…</p>}>
-          <p>
-            Keep this report open until the signature arrives. Link expires{' '}
-            {link.expiresAt.slice(0, 16)} UTC at the latest.
-          </p>
-          <ShareActions
-            key={link.id}
-            link={link}
-            smtp={link.smtp}
-            send={email}
-            busy={sending}
-          />
-        </Suspense>
+        <p>
+          Keep this report open until the signature arrives. Link expires{' '}
+          {link.expiresAt.slice(0, 16)} UTC at the latest.
+        </p>
       )}
       {notice && <p role="status">{notice}</p>}
       {error && <p role="alert">{error}</p>}
