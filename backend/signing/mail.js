@@ -144,9 +144,12 @@ export async function sendEmail(env, target, url) {
   })
   try {
     const result = await transport.sendMail(data)
-    check(result.accepted?.length, 'SMTP did not accept the message.', 502)
-  } catch {
-    check(false, 'Could not send email. Check SMTP settings and try again.', 502)
+    if (!result.accepted?.length) throw Object.assign(Error(), { rejected: true })
+  } catch (error) {
+    // A connection loss after sending DATA cannot prove whether SMTP accepted it.
+    const rejected = error.rejected === true || error.responseCode >= 400 ||
+      ['EAUTH', 'EENVELOPE', 'EDNS', 'ECONNECTION', 'ETLS'].includes(error.code)
+    throw Object.assign(Error('SMTP attempt failed'), { rejected })
   } finally {
     transport.close()
   }

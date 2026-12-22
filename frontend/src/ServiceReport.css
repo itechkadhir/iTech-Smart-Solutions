@@ -24,6 +24,12 @@
   color: var(--accent);
 }
 
+fieldset.report-grid {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+}
+
 .report-editor dl,
 .report-grid {
   margin: 0;

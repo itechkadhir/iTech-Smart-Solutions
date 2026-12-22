@@ -107,8 +107,27 @@ export function registerCatalog(app, db, { check, read }) {
           check(result.affectedRows, 'Record not found.', 404)
           return id
         }
-        const [result] = await connection.query('INSERT INTO ?? SET ?', [table, values])
-        return result.insertId
+        try {
+          const [result] = await connection.query('INSERT INTO ?? SET ?', [table, values])
+          return result.insertId
+        } catch (error) {
+          if (error.code !== 'ER_DUP_ENTRY') throw error
+          // Restore only the deleted row in this name scope. LAST_INSERT_ID
+          // returns its original key on the same connection without a second read.
+          const scope = isProduct ? ' AND categoryId = ?' : ''
+          const restored = { ...values, deletedAt: null }
+          if (isProduct && data.hsnCode === '') {
+            restored.classificationType = null
+            restored.classificationCode = null
+            restored.classificationUpdatedAt = new Date()
+          }
+          const [result] = await connection.query(
+            'UPDATE ?? SET id = LAST_INSERT_ID(id), ? WHERE deletedAt IS NOT NULL AND name = ?' + scope,
+            [table, restored, name, ...(isProduct ? [data.categoryId] : [])],
+          )
+          if (!result.affectedRows) throw error
+          return result.insertId
+        }
       }
 
       try {

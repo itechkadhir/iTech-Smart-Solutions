@@ -1,25 +1,21 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { check, consent, digest, invalid, tokenHash } from './validation.js'
-import { snapshotOf } from './snapshot.js'
-import { serviceTerms } from '../../frontend/src/serviceTerms.js'
+import { generation, reportState, transaction } from '../recordVersions.js'
+import { reviewedReport, signedReport } from './snapshot.js'
+import { storeReport } from '../serviceReports.js'
+import { serviceTerms } from '../../shared/reports/serviceTerms.mjs'
 
 function write(stream, event) {
   stream.write(JSON.stringify(event) + '\n')
 }
 
 async function readReport(db, id) {
-  const [[row]] = await db.execute(
-    `SELECT t.id,t.name,t.contact,t.mobile,t.email,t.address,t.issue,
-            t.createdAt,t.advanceAmount,r.details
-       FROM tickets t JOIN service_reports r ON r.ticketId=t.id WHERE t.id=?`,
-    [id],
-  )
-  check(row, invalid, 410)
-  return { ...snapshotOf(row), created: String(row.createdAt) }
+  const state = await reportState(db, id)
+  check(state?.details && !state.details.signed, invalid, 410)
+  const review = await reviewedReport(db, state.ticket, state.details)
+  return { ...review, created: generation(state.ticket) }
 }
 
-// Report signatures remain transient. Ticket signatures wait here until the
-// approved draft is consumed, cancelled, disconnected or expired.
 const ticketConsent = {
   version: 2,
   text: 'I have reviewed this request and agree to the Service Terms and Conditions. ' +
@@ -30,6 +26,8 @@ export function liveTransfers(db, config) {
   const sessions = new Map()
   const byTicket = new Map()
   const approvals = new Map()
+  // Short-lived receipts contain only opaque IDs and the resulting record version.
+  const acknowledged = new Map()
 
   function close(session, reason = 'closed') {
     if (sessions.get(session.id) !== session) return
@@ -96,13 +94,23 @@ export function liveTransfers(db, config) {
 
   // Called synchronously inside the insert transaction after resolving current
   // catalog names. Only the staff stream receives the single-use creation proof.
-  function consumeAgreement(proof, draft, lines) {
+  function reserveAgreement(proof, draft, lines) {
     const session = approvals.get(digest(proof).toString('hex'))
-    if (!session || session.deadline <= Date.now() || session.stream.destroyed) return false
-    const matches = session.hash.equals(digest(JSON.stringify([draft, lines])))
-    const signature = matches && session.signature
-    close(session, matches ? 'used' : 'changed')
-    return signature
+    if (!session || session.reserved || session.deadline <= Date.now() || session.stream.destroyed) {
+      return false
+    }
+    if (!session.hash.equals(digest(JSON.stringify([draft, lines])))) {
+      close(session, 'changed')
+      return false
+    }
+    session.reserved = true
+    return {
+      ...session.signature,
+      finish(outcome) {
+        if (outcome === 'rolled-back') session.reserved = false
+        else close(session, outcome === 'committed' ? 'used' : 'closed')
+      },
+    }
   }
 
   function begin(metadata, stream, snapshot) {
@@ -190,12 +198,15 @@ export function liveTransfers(db, config) {
     check(!session.summary || input.rating === undefined, 'Ratings are for service reports only.')
     const nonce = randomUUID()
     const received = receipt(session, nonce)
+    if (!session.summary && action === 'sign') session.receipt.input = input
     if (session.summary && action === 'sign') {
+      const originalSummary = JSON.stringify(session.summary)
       session.signature = {
         strokes: input.strokes,
         signedAt: new Date().toISOString().slice(0, 23).replace('T', ' '),
         consentVersion: ticketConsent.version,
-        summaryHash: digest(JSON.stringify(session.summary)),
+        originalSummary,
+        summaryHash: digest(originalSummary),
       }
       session.receipt.agreed = true
       write(session.stream, { type: 'agreement', nonce })
@@ -206,9 +217,48 @@ export function liveTransfers(db, config) {
     return action === 'sign' ? { signed: true } : { corrected: true }
   }
 
-  function acknowledge(id, nonce) {
+  async function saveSignature(session, pending, version) {
+    const changed = 'Report changed. Reopen the report before requesting a new signature.'
+    const result = await transaction(db, async connection => {
+      const state = await reportState(connection, session.ticketId, true)
+      check(state?.details && !state.details.signed && state.version === version, changed, 409)
+      const review = await reviewedReport(connection, state.ticket, state.details)
+      check(review.hash.equals(session.hash) && generation(state.ticket) === session.created, changed, 409)
+      const signed = signedReport(state.details, review, pending.input)
+      await storeReport(connection, session.ticketId, signed)
+      const updated = await reportState(connection, session.ticketId, true)
+      // A revoke, disconnect or timeout while waiting on the row lock rolls back.
+      check(active(session.id).receipt === pending, invalid, 410)
+      return updated.version
+    })
+    if (session.receipt === pending) {
+      pending.finish(true)
+      close(session, 'received')
+    }
+    return result
+  }
+
+  function acknowledge(id, nonce, version) {
+    const now = Date.now()
+    for (const [key, record] of acknowledged) {
+      if (record.until > now) break
+      acknowledged.delete(key)
+    }
+    const previous = acknowledged.get(id)
+    if (previous && previous.nonce === nonce) return previous.result
     const session = active(id)
     check(session.receipt && session.receipt.nonce === nonce, invalid, 410)
+    if (session.receipt.input) {
+      check(typeof version === 'string' && version.length === 64, 'Refresh the report and request a new signature.', 409)
+      const result = saveSignature(session, session.receipt, version).catch(error => {
+        acknowledged.delete(id)
+        close(session)
+        throw error
+      })
+      if (acknowledged.size >= 1000) acknowledged.delete(acknowledged.keys().next().value)
+      acknowledged.set(id, { nonce, result, until: now + 60000 })
+      return result
+    }
     const agreed = session.receipt.agreed
     session.receipt.finish(true)
     if (!agreed) return close(session, 'received')
@@ -245,8 +295,11 @@ export function liveTransfers(db, config) {
   }
 
   return {
-    open, openAgreement, consumeAgreement, agreementOrigin, agreementTarget,
+    open, openAgreement, reserveAgreement, agreementOrigin, agreementTarget,
     customer, submitDevice, acknowledge, emailTarget, publishReport,
     revoke: (id) => close(active(id)),
+    shutdown() {
+      for (const session of sessions.values()) close(session, 'restart')
+    },
   }
 }

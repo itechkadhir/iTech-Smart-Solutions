@@ -94,3 +94,43 @@ test('Private ticket history and agreement streams require the existing staff se
   assert.equal((await staff('agreement-device', headers)).status, 204)
   assert.equal(calls, 4)
 })
+
+test('Readiness is private and record versions survive the staff proxy', async () => {
+  const key = randomBytes(32).toString('hex')
+  const sha256 = createHash('sha256').update(key).digest('hex')
+  const source = readFileSync(new URL('../../frontend/worker.js', import.meta.url), 'utf8')
+    .replace(/^import access .*$/m, 'const access = ' + JSON.stringify({ sha256 }))
+  const { default: worker } = await import(
+    'data:text/javascript;base64,' + Buffer.from(source).toString('base64')
+  )
+  const origin = 'https://local.test'
+  const cookie = '__Host-itech=' + key
+  const env = {
+    BACKEND: {
+      async fetch(url, options) {
+        if (url.endsWith('/ready')) return Response.json({ status: 'ready' })
+        const headers = { 'X-Record-Version': 'next' }
+        if (options.method === 'GET') {
+          assert.equal(options.headers['X-Ticket-Generation'], 'job')
+          return Response.json(null, { headers })
+        }
+        assert.equal(options.headers['X-Record-Version'], 'previous')
+        return new Response(null, { status: 204, headers })
+      },
+    },
+  }
+  const call = (path, method, headers) =>
+    worker.fetch(new Request(origin + '/api/' + path, { method, headers }), env)
+  assert.equal((await call('ready', 'GET', {})).status, 401)
+  assert.equal((await call('ready', 'GET', { cookie })).status, 200)
+  const path = 'tickets/job/report'
+  const current = await call(path, 'GET', { cookie, 'X-Ticket-Generation': 'job' })
+  assert.equal(current.headers.get('X-Record-Version'), 'next')
+  const headers = { cookie, origin, 'X-Record-Version': 'previous' }
+  for (const method of ['PUT', 'PATCH']) {
+    const result = await call(path, method, headers)
+    assert.equal(result.status, 204)
+    assert.equal(result.headers.get('X-Record-Version'), 'next')
+  }
+  assert.equal((await call('customers/1', 'PUT', headers)).status, 204)
+})

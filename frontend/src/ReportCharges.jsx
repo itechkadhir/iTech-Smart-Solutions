@@ -1,6 +1,6 @@
-import { useMemo, useRef } from 'react'
+import { useRef } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
-import ProductSearch from './ProductSearch.jsx'
+import ProductSearch, { useProductOptions } from './ProductSearch.jsx'
 import { useRead } from './useRecords.js'
 import { currency } from './reportAmounts.js'
 import {
@@ -112,11 +112,7 @@ export default function ReportCharges({ pricing, amounts, onChange }) {
   const { extraProducts = [] } = pricing
   const nextId = useRef((extraProducts.at(-1)?.id ?? 0) + 1)
   const { data, error, retry } = useRead('/products', { enabled: extraProducts.length > 0 })
-  const options = useMemo(() => {
-    if (!data) return []
-    const groups = new Map(data.categories.map(item => [item.id, item.name]))
-    return data.products.map(item => ({ ...item, group: groups.get(item.categoryId) }))
-  }, [data])
+  const options = useProductOptions(data)
 
   function updateExtras(lines) {
     onChange({ ...pricing, extraProducts: lines })

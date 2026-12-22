@@ -18,6 +18,8 @@ export function tasksCalendar({ pool, enabled = () => false, resolveAccess, orig
   const router = Router({ caseSensitive: true, strict: true })
   const rates = new Map()
   const pendingReads = new Map()
+  // One hot board per router. Access checks and actor-specific stars stay live.
+  const recent = {}
   function limit(binding) {
     const now = Date.now()
     // Fixed-duration buckets are inserted in expiry order.
@@ -101,7 +103,7 @@ export function tasksCalendar({ pool, enabled = () => false, resolveAccess, orig
       for (const k of ['member', 'workspace', 'binding', 'zone', 'board'])
         requireThat(current[k] === res.locals.tc[k], 403)
     }
-    return board(pool, res.locals.tc, mutation, recheck, { ...options, pendingReads })
+    return board(pool, res.locals.tc, mutation, recheck, { ...options, pendingReads, recent })
   }
   router.get('/availability', (req, res) => {
     const { binding, zone, csrf, permissions } = res.locals.tc

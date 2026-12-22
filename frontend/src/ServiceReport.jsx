@@ -7,7 +7,7 @@ import { contactFields, TicketFields } from './TicketFields.jsx'
 import ReportCharges from './ReportCharges.jsx'
 import { pricedAmounts, priceValue, reportPricing } from './reportPricing.js'
 import { serviceTerms } from './serviceTerms.js'
-import { loadServiceReport, saveReportRating, saveServiceReport } from './useRecords.js'
+import { loadServiceReport, saveServiceReport } from './useRecords.js'
 import { serviceCallTypes } from '../../shared/recordOptions.mjs'
 import './ServiceReport.css'
 
@@ -40,11 +40,14 @@ function initialReport(ticket) {
 export default function ServiceReport({ ticket, onClose, onServiceTypeChange }) {
   const [saved, setSaved] = useState(undefined)
   const [failed, setFailed] = useState(false)
+  const version = useRef(null)
 
   useEffect(() => {
     if (failed) return
     const controller = new AbortController()
-    loadServiceReport(ticket.id, controller.signal)
+    loadServiceReport(ticket, controller.signal, value => {
+      if (!controller.signal.aborted) version.current = value
+    })
       .then(data => {
         if (!controller.signal.aborted) setSaved(data)
       })
@@ -52,7 +55,7 @@ export default function ServiceReport({ ticket, onClose, onServiceTypeChange }) 
         if (!controller.signal.aborted) setFailed(true)
       })
     return () => controller.abort()
-  }, [ticket.id, failed])
+  }, [ticket, failed])
 
   if (saved === undefined) {
     return (
@@ -80,6 +83,11 @@ export default function ServiceReport({ ticket, onClose, onServiceTypeChange }) 
     <ReportEditor
       ticket={ticket}
       saved={saved}
+      version={version}
+      onReloadFailed={() => {
+        setSaved(undefined)
+        setFailed(true)
+      }}
       onSaved={report => {
         setSaved(report)
         if (report.serviceType !== saved?.serviceType) onServiceTypeChange?.()
@@ -89,18 +97,60 @@ export default function ServiceReport({ ticket, onClose, onServiceTypeChange }) 
   )
 }
 
-function ReportEditor({ ticket, saved, onSaved, onClose }) {
-  const [report, setReport] = useState(() => saved ?? initialReport(ticket))
-  const [rating, setRating] = useState(saved?.rating)
+function ReportEditor({ ticket: currentTicket, saved, version, onSaved, onReloadFailed, onClose }) {
+  const ink = saved?.signed
+  const ticket = ink ? ink.snapshot.ticket : currentTicket
+  const [initial] = useState(() => saved ?? initialReport(ticket))
+  const [draft, setReport] = useState(initial)
+  const report = ink ? saved : draft
+  const rating = report.rating
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
-  // Never include the signature in the saved report or its API payload.
-  const signature = useRef(null)
   const signedUrls = useRef(new Set())
   const printButton = useRef(null)
-  const pricing = reportPricing(report, ticket.products)
-  const amounts = pricedAmounts(report, ticket.advanceAmount)
+  const pricing = ink?.pricing ?? reportPricing(report, ticket.products)
+  const amounts = ink ? ink.snapshot.amounts : pricedAmounts(report, ticket.advanceAmount)
   const dirty = report !== saved
+  const locked = Boolean(ink) || busy === 'sign'
+  const Grid = locked ? 'fieldset' : 'div'
+  // A new report can be saved immediately, even before the first edit.
+  function hasChanges() {
+    return dirty && JSON.stringify(report) !== JSON.stringify(saved ?? initial)
+  }
+
+  function closeReport() {
+    if (hasChanges() && !window.confirm('Discard unsaved service report changes?')) return false
+    onClose()
+  }
+
+  useEffect(() => {
+    if (!dirty) return
+    const previous = window.location.href
+    function navigate(event) {
+      const destination = event.destination
+      if (destination && (!destination.sameDocument || !event.cancelable)) return
+      if ((destination?.url ?? window.location.href) === previous) return
+      if (!busy && closeReport() !== false) return
+      if (destination) event.preventDefault()
+      else {
+        event.stopImmediatePropagation()
+        window.history.replaceState(window.history.state, '', previous)
+      }
+    }
+    function warn(event) {
+      if (!hasChanges()) return
+      event.preventDefault()
+      event.returnValue = true
+    }
+    window.addEventListener('beforeunload', warn)
+    window.navigation?.addEventListener('navigate', navigate)
+    if (!window.navigation) window.addEventListener('popstate', navigate, true)
+    return () => {
+      window.removeEventListener('beforeunload', warn)
+      window.navigation?.removeEventListener('navigate', navigate)
+      window.removeEventListener('popstate', navigate, true)
+    }
+  })
 
   useEffect(() => {
     const urls = signedUrls.current
@@ -126,16 +176,30 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
     return () => window.removeEventListener('keydown', printShortcut)
   }, [])
 
-  // Rating changes must not invalidate the temporary signature.
-  const withRating = rating ? { ...report, rating } : report
-  async function recordRating(value) {
-    if (!dirty) await saveReportRating(ticket.id, withRating, value)
-    setRating(value)
+  function savedVersion(value) {
+    version.current = value
+  }
+
+  async function confirmSignature(commit) {
+    setBusy('sign')
+    setError('')
+    try {
+      await commit()
+      // Both signing methods reopen the committed copy, including the server timestamp.
+      try {
+        const signed = await loadServiceReport(currentTicket, undefined, savedVersion)
+        if (!signed?.signed) throw new Error('Missing signature')
+        onSaved(signed)
+      } catch {
+        onReloadFailed()
+      }
+    } finally {
+      setBusy('')
+    }
   }
 
   async function runAction(action) {
     if (!amounts || busy) return
-    const ink = signature.current
     const print = action === 'print'
     const preview = action === 'preview'
     const display = print || preview
@@ -152,7 +216,7 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
     setBusy(action)
     try {
       if (!display && dirty) {
-        await saveServiceReport(ticket.id, withRating)
+        await saveServiceReport(ticket.id, report, version.current, savedVersion)
         onSaved(report)
       }
     } catch (reason) {
@@ -167,17 +231,13 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
       const { createReportPdf } = await loadPdf()
       const render = performance.now()
       performance.measure('report.load', { start, end: render })
-      const pdf = createReportPdf(ticket, withRating, amounts, ink)
+      const pdf = await createReportPdf(ticket, report, amounts, ink)
       const serial = (report.serial || ticket.id).replace(/[^\w.-]+/g, '-')
       const filename = `Service-Report-${serial}.pdf`
       if (ink || preview) {
         // Release temporary PDF URLs when the report changes or closes.
         if (print) (await pdf.getStream()).setOpenActionAsPrint()
         const blob = await pdf.getBlob()
-        if (ink !== signature.current) {
-          viewer?.close()
-          return
-        }
         const url = URL.createObjectURL(blob)
         const urls = signedUrls.current
         urls.add(url)
@@ -203,8 +263,7 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
   }
 
   function updateField(name, value) {
-    if (report[name] === value) return
-    signature.current = null
+    if (locked || report[name] === value) return
     setError('')
     setReport(previous => {
       if (name === 'pricing') {
@@ -234,10 +293,10 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
       title="Service Report"
       icon={FileText}
       saving={Boolean(busy)}
-      onClose={onClose}
+      onClose={closeReport}
     >
       <div className="report-editor">
-        <div className="report-grid">
+        <Grid className="report-grid" disabled={locked}>
           <label>
             Report date
             <input type="date" {...field('date')} />
@@ -246,7 +305,7 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
             Serial number
             <input {...field('serial')} />
           </label>
-        </div>
+        </Grid>
 
         <TicketFields
           title={'Customer details · Job ' + ticket.id}
@@ -255,7 +314,7 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
         />
 
         <h3>Service details</h3>
-        <div className="report-grid">
+        <Grid className="report-grid" disabled={locked}>
           <label>
             Service product description
             <input {...field('product')} />
@@ -274,10 +333,10 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
             Service engineer&apos;s recommendation
             <textarea rows="2" {...field('recommendation')} />
           </label>
-        </div>
+        </Grid>
 
         <h3>Charges and service engineer</h3>
-        <div className="report-grid">
+        <Grid className="report-grid" disabled={locked}>
           <ReportCharges
             pricing={pricing}
             amounts={amounts}
@@ -296,11 +355,11 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
               <input {...field('otherEngineer')} />
             </label>
           )}
-        </div>
+        </Grid>
         <details>
           <summary>Service Terms and Conditions</summary>
           <ol>
-            {serviceTerms.map(({ title, description }) => (
+            {(ink?.snapshot.terms ?? serviceTerms).map(({ title, description }) => (
               <li key={title}>
                 <strong>{title}:</strong> {description}
               </li>
@@ -313,24 +372,24 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
           </span> ({rating}/5)</p>
         )}
         <SignatureSection
-          onRate={recordRating}
+          onSign={confirmSignature}
+          version={version}
           ticket={ticket}
           report={report}
           amounts={amounts}
           dirty={dirty}
-          signature={signature}
           onPreview={() => runAction('preview')}
           busy={Boolean(busy)}
         />
-        <p>Save Report stores the details for this ticket. Save PDF also downloads a copy.</p>
+        {!ink && <p>Save Report stores the details for this ticket. Save PDF also downloads a copy.</p>}
       </div>
       <div className="report-actions">
         {error ? (
           <p role="alert">{error}</p>
         ) : (
-          <p role="status">{dirty ? 'Report not saved' : 'Report saved'}</p>
+          <p role="status">{ink ? 'Signed report · Locked' : dirty ? 'Report not saved' : 'Report saved'}</p>
         )}
-        <button type="button" disabled={Boolean(busy)} onClick={onClose}>
+        <button type="button" disabled={Boolean(busy)} onClick={closeReport}>
           Back to tickets
         </button>
         <button

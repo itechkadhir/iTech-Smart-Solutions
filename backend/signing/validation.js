@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 
-export { consent } from '../../frontend/src/signing/consent.js'
+export { consent } from '../../shared/reports/consent.mjs'
 export const invalid = 'This signing link is invalid or no longer available.'
 export const digest = (value) => createHash('sha256').update(value).digest()
 export const decode = (value) => (typeof value === 'string' ? JSON.parse(value) : value)

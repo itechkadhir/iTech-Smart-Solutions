@@ -10,12 +10,16 @@ const font = (name) =>
 const regular = font('latin-400')
 const bold = font('latin-700')
 const currency = font('latin-ext-700')
+const tamil = frontend.resolve('@fontsource/noto-serif-tamil/files/noto-serif-tamil-tamil-700-normal.woff')
+const devanagari = frontend.resolve('@fontsource/noto-serif-devanagari/files/noto-serif-devanagari-devanagari-700-normal.woff')
 const logoPath = new URL('../../frontend/src/assets/itech-smart.png', import.meta.url)
 const logo = 'data:image/png;base64,' + readFileSync(logoPath).toString('base64')
 
 pdfMake.setUrlAccessPolicy(() => false)
-pdfMake.setLocalAccessPolicy((path) => [regular, bold, currency].includes(path))
+pdfMake.setLocalAccessPolicy((path) => [regular, bold, currency, tamil, devanagari].includes(path))
 pdfMake.addFonts({
+  Tamil: { normal: tamil, bold: tamil },
+  Devanagari: { normal: devanagari, bold: devanagari },
   Serif: { normal: regular, bold },
   Currency: { normal: currency, bold: currency },
 })

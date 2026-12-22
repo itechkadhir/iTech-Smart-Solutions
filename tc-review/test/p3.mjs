@@ -265,7 +265,8 @@ async function run({ admin, host, hostPool, featurePool, serve }) {
     assert.deepEqual(response.data.stars, ['task-' + index])
     return response
   }
-  await exercise('One reader', pool, clients.slice(0, 1), 5, read)
+  const repeated = await exercise('One reader', pool, clients.slice(0, 1), 5, read)
+  assert.equal(repeated.loads, 1)
   await exercise('Concurrent readers', pool, clients, 4, read)
   await exercise('Concurrent searches', pool, clients, 4, async (call) => {
     const result = await call('search?q=team%201999')

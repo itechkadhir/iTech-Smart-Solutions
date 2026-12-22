@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto'
+import { protectAmbiguousHistory } from '../customerLookup.js'
 import { isDeepStrictEqual } from 'node:util'
 
 const positive = (n) => Number.isInteger(n) && n > 0 && n <= 4294967295
@@ -240,16 +242,21 @@ export async function resolveTicketProducts(connection, values, data, validation
 export async function saveTicket(db, values, data, previousId, validation) {
   const { check } = validation
   const connection = await db.getConnection()
+  let signature
+  let committing = false
+  let outcome = 'unknown'
   try {
     await connection.beginTransaction()
     let saved = []
     let previous
     if (previousId) {
       const [[row]] = await connection.execute(
-        'SELECT id, requestType, serviceCategory, product, brand, model FROM tickets WHERE id = ? FOR UPDATE',
+        `SELECT id, customer, editVersion, createdAt, requestType, serviceCategory, product, brand, model
+           FROM tickets WHERE id = ? FOR UPDATE`,
         [previousId],
       )
       check(row, 'Ticket no longer exists. Refresh the page.', 404)
+      validation.checkTicket(row)
       previous = row
       saved = await ticketProducts(connection, previous)
     }
@@ -271,17 +278,21 @@ export async function saveTicket(db, values, data, previousId, validation) {
     // Keep the first line compatible with existing reports and older consumers.
     for (const field of ['product', 'brand', 'model']) values[field] = lines[0]?.[field] ?? ''
     if (previousId) {
+      if (!previous.customer) await protectAmbiguousHistory(connection, { ticketId: previousId })
+      values.editVersion = randomBytes(16).toString('hex')
       await connection.query('UPDATE tickets SET ? WHERE id = ?', [values, previousId])
     } else {
-      const signature = validation.authorizeCreation(lines)
+      signature = validation.authorizeCreation(lines)
+      values.editVersion = randomBytes(16).toString('hex')
       await connection.query('INSERT INTO tickets SET ?', [values])
       await connection.execute(
         `INSERT INTO ticket_signatures
-           (ticketId, strokes, signedAt, consentVersion, customerHash, summaryHash)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+           (ticketId, strokes, signedAt, consentVersion, customerHash, summaryHash, creationKey, originalSummary)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           values.id, JSON.stringify(signature.strokes), signature.signedAt,
-          signature.consentVersion, signature.customerHash, signature.summaryHash,
+          signature.consentVersion, signature.customerHash, signature.summaryHash, signature.creationKey,
+          signature.originalSummary ?? null,
         ],
       )
       const [[created]] = await connection.execute(
@@ -292,11 +303,16 @@ export async function saveTicket(db, values, data, previousId, validation) {
     if (saved[0]?.id === 0 || !isDeepStrictEqual(lines, saved)) {
       await writeLines(connection, values.id, lines, saved)
     }
+    committing = true
     await connection.commit()
+    outcome = 'committed'
   } catch (error) {
     await connection.rollback()
+    // A rollback after an interrupted COMMIT cannot prove that the insert failed.
+    if (!committing) outcome = 'rolled-back'
     throw error
   } finally {
     connection.release()
+    signature?.finish(outcome)
   }
 }

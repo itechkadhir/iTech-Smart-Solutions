@@ -15,6 +15,7 @@ import Pagination from './Pagination.jsx'
 import TicketDetail from './TicketDetail.jsx'
 import RecordTools from './RecordTools.jsx'
 import SignaturePreview from './signing/SignaturePreview.jsx'
+import { TicketSummary } from './signing/TicketSummary.jsx'
 import './TicketHistory.css'
 
 export function PriorityBadge({ ticket }) {
@@ -34,7 +35,7 @@ function TicketStatus({ ticket, onUpdate }) {
         <button
           type="button"
           aria-pressed={ticket.status === 'Pending'}
-          onClick={() => onUpdate(ticket.id, { status: 'Pending' })}
+          onClick={() => onUpdate(ticket.id, { status: 'Pending' }, ticket.editVersion)}
         >
           <Clock3 size={16} /> Pending
         </button>
@@ -42,7 +43,7 @@ function TicketStatus({ ticket, onUpdate }) {
           className="primary"
           type="button"
           aria-pressed={ticket.status === 'Completed'}
-          onClick={() => onUpdate(ticket.id, { status: 'Completed' })}
+          onClick={() => onUpdate(ticket.id, { status: 'Completed' }, ticket.editVersion)}
         >
           <CheckCircle2 size={16} /> Completed
         </button>
@@ -104,6 +105,20 @@ function HistoryEntry({ ticket, expanded, onUpdate, onReport }) {
   )
 }
 
+function OriginalAgreement({ summary }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <details onToggle={event => setOpen(event.currentTarget.open)}>
+      <summary>Original ticket agreement <ChevronDown size={16} /></summary>
+      {open && (
+        <div className="saved-feedback">
+          <TicketSummary summary={summary} historical />
+        </div>
+      )}
+    </details>
+  )
+}
+
 function HistoryInfo({ ticket, signature, onReport, onUpdate }) {
   return (
     <div className="history-info">
@@ -136,6 +151,9 @@ function HistoryInfo({ ticket, signature, onReport, onUpdate }) {
           <p>At ticket creation · View only</p>
         </SignaturePreview>
       )}
+      {signature && ticket.originalSummary && (
+        <OriginalAgreement summary={ticket.originalSummary} />
+      )}
       <TicketStatus ticket={ticket} onUpdate={onUpdate} />
     </div>
   )
@@ -158,9 +176,10 @@ export default function TicketHistory({
   const history = (data?.rows ?? [])
     .map(row => ({ ...row, ...updates.get(row.id), date: new Date(row.date) }))
 
-  async function update(id, changes) {
-    if (!await onStatusChange(id, changes)) return false
-    setUpdates(previous => new Map(previous).set(id, { ...previous.get(id), ...changes }))
+  async function update(id, changes, version) {
+    const saved = await onStatusChange(id, changes, version)
+    if (!saved) return false
+    setUpdates(previous => new Map(previous).set(id, { ...previous.get(id), ...saved }))
     return true
   }
 

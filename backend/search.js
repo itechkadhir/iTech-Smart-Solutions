@@ -1,3 +1,4 @@
+import { streamRows } from './runtime.js'
 import { recordPageSize, serviceCallTypes } from '../shared/recordOptions.mjs'
 import { customerKey } from '../shared/customerKey.mjs'
 import { orderBy, seekAfter, ticketFilters, ticketOrder } from './recordOrder.js'
@@ -105,7 +106,7 @@ export async function ticketPage(db, ids, format) {
   return ids.map((id) => byId.get(id)).filter(Boolean)
 }
 
-export async function searchTickets(db, search, format) {
+export async function searchTickets(db, search, format, res) {
   const { values, advanced, quick, bind } = predicates(search)
   const tests = advanced('t')
   if (search.term) {
@@ -136,7 +137,7 @@ export async function searchTickets(db, search, format) {
   if (search.until) tests.push('t.date < ' + bind(search.until))
   const where = tests.length ? 'WHERE ' + tests.join(' AND ') : ''
   if (search.paged) {
-    const page = await readTicketPage(db, search, tests, values, ticketFields)
+    const page = await readTicketPage(db, search, tests, values, ticketFields + ', editVersion, createdAt')
     return { ...page, rows: page.rows.map(format) }
   }
   // Collapsed lists transfer a bounded first page. Only Show more requests
@@ -144,8 +145,7 @@ export async function searchTickets(db, search, format) {
   const order = orderBy(ticketOrder(search.sort))
   const ordered = `FROM tickets t ${where} ORDER BY ${order}`
   if (search.expanded) {
-    const [keys] = await db.execute('SELECT t.id ' + ordered, values)
-    return keys.map((row) => row.id)
+    return streamRows(db, res, 'SELECT t.id ' + ordered, values, row => row.id)
   }
   const [rows] = await db.execute(
     `SELECT ${ticketFields}, p.matches FROM (

@@ -1,5 +1,13 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
+
+export function useProductOptions(data) {
+  return useMemo(() => {
+    if (!data) return []
+    const groups = new Map(data.categories.map((item) => [item.id, item.name]))
+    return data.products.map((item) => ({ ...item, group: groups.get(item.categoryId) }))
+  }, [data])
+}
 
 export default function ProductSearch({
   label, options, value, selected, required, onChange, allowCustom = false,

@@ -24,9 +24,17 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
       const agreement = status === 400 ? 'invalid-product-fixture' : await approve(origin, body)
       body = { ...body, agreement }
     }
+    const headers = { 'Content-Type': 'application/json' }
+    if (/^tickets\/[^/]+$/.test(path) && ['PUT', 'DELETE'].includes(method)) {
+      headers['X-Record-Version'] = (await api(path)).editVersion
+    }
+    if (path.endsWith('/report') && method === 'PUT') {
+      const current = await fetch(origin + '/api/' + path)
+      headers['X-Record-Version'] = current.headers.get('X-Record-Version')
+    }
     const response = await fetch(origin + '/api/' + path, {
       method,
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify(body),
     })
     const data = status === 204 ? null : await response.json()
@@ -228,7 +236,7 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
   await admin.query(`CREATE TRIGGER reject_serial BEFORE INSERT ON ticket_product_serials
     FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'fixture'`)
   try {
-    await api('tickets', { id: 'broken', products: [{ ...third, serials: ['123'] }] }, 503)
+    await api('tickets', { id: 'broken', products: [{ ...third, serials: ['123'] }] }, 500)
     await api('tickets/broken', undefined, 404)
     await api(
       'tickets/renamed',
@@ -237,7 +245,7 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
         issue: 'Should roll back',
         products: [{ ...edited.products[0], serials: ['xyz'] }],
       },
-      503,
+      500,
       'PUT',
     )
     assert.deepEqual(await api('tickets/renamed'), edited)
@@ -322,6 +330,13 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
   await migrateProducts(admin)
   assert.ok(!(await api('products?view=master')).products.some(p => p.id === monitor.id))
   console.log('PASS safe deletion, stale requests, setup rerun and retained ticket history')
+  const restore = { ...master, name: 'History test' }
+  assert.equal((await api('products/categories', restore, 201)).id, group.id)
+  await api('products/categories', restore, 409)
+  assert.equal((await api('products/types', deviceData, 201)).id, deviceId)
+  await api('products/types', deviceData, 409)
+  assert.deepEqual((await api('tickets/retained')).products, original.products)
+  console.log('PASS restored catalog IDs, active duplicates and retained ticket lines')
 
   for (const [name, executablePath, width] of [
     ['Desktop', 'C:/Program Files/Google/Chrome/Application/chrome.exe', 1440],
@@ -570,7 +585,13 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
       await history.getByText('Laptop', { exact: true }).waitFor()
       assert.equal(await history.locator('[data-field="approximateServiceCharge"] dd').innerText(), '950.50')
       assert.equal(await history.locator('[data-field="advanceAmount"] dd').innerText(), '150.75')
-      console.log('PASS', name, 'ticket amounts on device, creation, edit and history')
+      const originalAgreement = history.getByText('Original ticket agreement', { exact: true })
+      await originalAgreement.click()
+      const agreed = history.locator('details .saved-feedback')
+      await agreed.getByText('0.00', { exact: true }).or(agreed.getByText('0', { exact: true })).waitFor()
+      await agreed.getByText('Service Terms and Conditions').waitFor()
+      await originalAgreement.click()
+      console.log('PASS', name, 'ticket amounts on device, creation, edit and original agreement')
       await button(history, 'Service Report').click()
       const report = page.locator('dialog.service-report')
       const service = report.getByRole('group', { name: 'Service charge' })

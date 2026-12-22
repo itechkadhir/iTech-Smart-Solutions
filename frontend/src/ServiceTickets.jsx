@@ -105,33 +105,32 @@ export default function ServiceTickets({
     setFilter('')
   }
 
-  function closeTicket() {
+  function closeTicket(navigating = false) {
     setAction(null)
-    if (creating) window.location.hash = 'tickets'
+    if (creating && !navigating) window.location.hash = 'tickets'
   }
 
-  function updateTicket(id, changes) {
-    return save('PATCH', id, changes)
+  function updateTicket(id, changes, version) {
+    return save('PATCH', id, changes, undefined, version)
   }
 
   async function deleteTicket() {
-    if (!await save('DELETE', action.ticket.id)) return
+    if (!await save('DELETE', action.ticket.id, {}, undefined, action.ticket.editVersion)) return
     setAction(null)
     setHistoryCustomer(null)
   }
 
-  async function saveTicket(data, duplicate) {
-    if (editing) {
-      const sameCustomer = editing.name === data.name
-        && editing.customer?.trim() === data.customer.trim()
-      const saved = await save('PUT', editing.id, {
+  async function saveTicket(data, duplicate, original) {
+    if (original) {
+      const sameCustomer = original.name === data.name
+        && original.customer?.trim() === data.customer.trim()
+      const saved = await save('PUT', original.id, {
         ...data,
-        historyKey: sameCustomer ? customerKey(editing) : undefined,
-      }, duplicate)
+        historyKey: sameCustomer ? customerKey(original) : undefined,
+      }, duplicate, original.editVersion)
       if (!saved) return
       setHistoryCustomer(null)
-      closeTicket()
-      return
+      return true
     }
 
     const ticket = {
@@ -140,9 +139,9 @@ export default function ServiceTickets({
     }
 
     if (!await save('POST', null, ticket, duplicate)) return
-    closeTicket()
     clearSearch()
     setExpanded(false)
+    return true
   }
 
   function applySearch(key, value) {
@@ -307,7 +306,7 @@ export default function ServiceTickets({
               editing={detail}
               initialCustomer={selectedCustomer}
               onClose={closeTicket}
-              onSave={saveTicket}
+              onSave={(data, duplicate) => saveTicket(data, duplicate, detail)}
             />
           )}
         </TicketDetail>

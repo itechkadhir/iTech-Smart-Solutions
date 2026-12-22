@@ -1,7 +1,7 @@
-import { useMemo, useRef } from 'react'
+import { useRef } from 'react'
 import { Package, Plus, Trash2 } from 'lucide-react'
 import { useRead } from './useRecords.js'
-import ProductSearch from './ProductSearch.jsx'
+import ProductSearch, { useProductOptions } from './ProductSearch.jsx'
 import './ProductDetails.css'
 
 function blank(key) {
@@ -205,11 +205,7 @@ export default function ProductDetails({ visible, required, lines, setLines, cat
     : '/products'
   const { data, error, retry } = useRead(path, { enabled: Boolean(visible) && !manual })
   const categories = data?.categories ?? []
-  const products = useMemo(() => {
-    if (!data) return []
-    const groups = new Map(data.categories.map((item) => [item.id, item.name]))
-    return data.products.map((item) => ({ ...item, group: groups.get(item.categoryId) }))
-  }, [data])
+  const products = useProductOptions(data)
   const quantity = lines.reduce((total, line) => {
     const count = Number(line.quantity)
     return total + (Number.isInteger(count) && count > 0 ? count : 0)

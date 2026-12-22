@@ -1,26 +1,49 @@
+import { createHmac, timingSafeEqual } from 'node:crypto'
 import express from 'express'
 import { fileURLToPath } from 'node:url'
+import { access, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { check, fields, handleError, validateSubmission } from './validation.js'
 
 const site = fileURLToPath(new URL('../../frontend/tmp/signing/', import.meta.url))
 
-function limit() {
+export async function signingAssetsReady(root = site) {
+  const html = await readFile(join(root, 'sign.html'), 'utf8')
+  const assets = [...html.matchAll(/(?:src|href)="\/(assets\/[\w.-]+)"/g)]
+  if (!assets.some(([, path]) => path.endsWith('.js'))) return false
+  await Promise.all(assets.map(([, path]) => access(join(root, path))))
+  return true
+}
+
+function clientBucket(req, secret, now) {
+  const value = req.get('X-Signing-Bucket')
+  if (!secret || secret.length < 32 || !value || req.ip !== '127.0.0.1') return req.ip
+  const match = /^(\d{1,10})\.([a-f0-9]{64})\.([a-f0-9]{64})$/.exec(value)
+  if (!match || Math.abs(Math.floor(now / 60000) - Number(match[1])) > 1) return req.ip
+  const expected = createHmac('sha256', secret).update('bucket:' + match[1] + '.' + match[2]).digest()
+  return timingSafeEqual(expected, Buffer.from(match[3], 'hex')) ? match[2] : req.ip
+}
+
+function limit(secret) {
   // Do not trust a caller-supplied forwarding header. Bound both memory and total work.
   const attempts = new Map()
   let reset = 0
   let total = 0
   return (req, res, next) => {
-    if (Date.now() >= reset) {
-      reset = Date.now() + 60000
+    const now = Date.now()
+    if (now >= reset) {
+      reset = now + 60000
       attempts.clear()
       total = 0
     }
-    const count = (attempts.get(req.ip) ?? 0) + 1
-    if (++total > 600 || count > 60) {
+    const client = clientBucket(req, secret, now)
+    const count = (attempts.get(client) ?? 0) + 1
+    if (total >= 600 || count > 60) {
+      res.set('Retry-After', String(Math.ceil((reset - now) / 1000)))
       return res.status(429).json({ error: 'Please wait a minute before trying again.' })
     }
-    attempts.set(req.ip, count)
+    total++
+    attempts.set(client, count)
     next()
   }
 }
@@ -55,7 +78,7 @@ export function publicSite(transfers, config, root = site) {
   )
   app.post(
     '/sign/:action',
-    limit(),
+    limit(config.proxyKey),
     (req, res, next) => {
       check(
         req.get('origin') === config.origin &&

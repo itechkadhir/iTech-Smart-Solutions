@@ -63,7 +63,16 @@ async function formRoundTrip(page, tc, user) {
     changed(page, () => tc.getByRole('button', { name: 'Save', exact: true }).click())
   await save()
   await tc.getByText('+ Task', { exact: true }).click()
-  await tc.getByLabel('Title', { exact: true }).fill('Form check')
+  const form = tc.getByRole('dialog', { name: 'New task', exact: true })
+  await form.getByLabel('Title', { exact: true }).fill('Form check')
+  const start = form.getByLabel('Start time')
+  const day = form.getByLabel('Calendar date')
+  await start.fill('14:45')
+  await form.getByText('Save', { exact: true }).click()
+  assert.ok(await day.evaluate((input) => input.validity.valueMissing))
+  assert.equal(await start.inputValue(), '14:45')
+  await start.fill('')
+  assert.ok(await day.evaluate((input) => input.validity.valid))
   await save()
   const actions = tc.getByLabel('Actions for Form check')
   await actions.selectOption('edit')
@@ -72,6 +81,89 @@ async function formRoundTrip(page, tc, user) {
   await tc.getByText('Saved.', { exact: true }).waitFor()
   const state = await user.read()
   assert.equal(state.tasks.find((t) => t.title === 'Form check').notes, 'Synthetic note')
+}
+
+async function taskSaveRecovery(page, tc, user) {
+  const dialog = tc.locator('dialog[open]')
+  const title = dialog.getByLabel('Title', { exact: true })
+  const notes = dialog.getByLabel('Notes')
+  const save = () => dialog.getByRole('button', { name: 'Save', exact: true }).click()
+  const add = async (name) => {
+    await tc.getByText('+ Task', { exact: true }).click()
+    await title.fill(name)
+  }
+  const path = '**/api/tc/state'
+  const writes = []
+  const track = (request) => {
+    if (request.method() === 'POST' && request.url().endsWith('/api/tc/state'))
+      writes.push(request.postDataJSON().action.id)
+  }
+  page.on('request', track)
+
+  await add('Delayed task')
+  const hold = Promise.withResolvers()
+  await page.route(path, async (route) => {
+    await hold.promise
+    await route.continue()
+  }, { times: 1 })
+  try {
+    const sent = page.waitForRequest(path)
+    await save()
+    await sent
+    assert.ok(await dialog.isVisible(), 'Keep the first task open until acknowledged')
+    await dialog.locator('form').evaluate((form) => form.requestSubmit())
+  } finally {
+    hold.resolve()
+  }
+  await dialog.waitFor({ state: 'hidden' })
+  assert.equal(writes.length, 1)
+
+  await add('Retry task')
+  await notes.fill('Keep these notes')
+  await page.route(path, (route) => route.fulfill({ status: 503 }), { times: 1 })
+  await changed(page, save, 503)
+  await dialog.getByText(/Operation unavailable/).waitFor()
+  assert.equal(await title.inputValue(), 'Retry task')
+  assert.equal(await notes.inputValue(), 'Keep these notes')
+  assert.ok(!(await user.read()).tasks.some((t) => t.title === 'Retry task'))
+  await changed(page, save)
+  await dialog.waitFor({ state: 'hidden' })
+  page.off('request', track)
+  assert.equal(writes.length, 3)
+  assert.equal(writes[1], writes[2])
+  const { tasks } = await user.read()
+  assert.equal(tasks.filter((t) => t.title === 'Delayed task').length, 1)
+  const retried = tasks.filter((t) => t.title === 'Retry task')
+  assert.equal(retried.length, 1)
+  assert.equal(retried[0].notes, 'Keep these notes')
+
+  // The server commits but the response never reaches the form.
+  await add('Lost acknowledgement')
+  await page.route(path, async (route) => {
+    const response = await route.fetch()
+    assert.equal(response.status(), 200)
+    await route.abort()
+  }, { times: 1 })
+  await save()
+  await dialog.locator('.status:not(:empty)').waitFor()
+  await changed(page, save, 409)
+  await dialog.getByText(/board changed/).waitFor()
+  await save()
+  await dialog.getByText(/already saved/).waitFor()
+  assert.equal((await user.read()).tasks.filter((t) => t.title === 'Lost acknowledgement').length, 1)
+  await dialog.getByText('Cancel').click()
+
+  await tc.getByLabel('Actions for Retry task').selectOption('edit')
+  await notes.fill('My draft')
+  await user.send({ type: 'set-complete', id: retried[0].id, done: true })
+  await changed(page, save, 409)
+  await dialog.getByText(/board changed/).waitFor()
+  assert.equal(await notes.inputValue(), 'My draft')
+  await save()
+  await dialog.getByText(/task changed/).waitFor()
+  assert.equal((await user.read()).tasks.find((t) => t.id === retried[0].id).notes, 'Keep these notes')
+  await dialog.getByText('Cancel').click()
+  console.log('PASS delayed task save, double submit, failed draft, single retry, lost response and conflict')
 }
 
 async function ticketReads(browser, origin, user) {
@@ -163,9 +255,14 @@ async function checkLayout(browser, origin, user) {
   await page.locator('.overview .fiscal-year').selectOption('custom')
   await page.getByLabel('From', { exact: true }).fill('2026-01-01')
   await grip(panels, 'Overall completion').press('ArrowLeft')
+  // LayoutGrip restores focus on the next frame. Finish that move before sending another key.
+  await panels.locator(':scope > [data-layout-item="completion"]:first-child').waitFor()
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => resolve())))
   assert.equal(await first(panels), 'completion')
   assert.equal(await page.getByLabel('From', { exact: true }).inputValue(), '2026-01-01')
   await grip(shortcuts, 'Pending tickets').press('ArrowUp')
+  await shortcuts.locator(':scope > [data-layout-item]').first()
+    .and(page.locator('[data-layout-item="Pending tickets"]')).waitFor()
   assert.equal(await first(shortcuts), 'Pending tickets')
   assert.deepEqual(await shortcuts.locator('.metric').allTextContents(), [initial[1], initial[0], ...initial.slice(2)])
   assert.deepEqual(writes, [])
@@ -214,6 +311,14 @@ async function desktop(browser, { origin, uiClient, toggle, baselineOrigin }) {
   })
   await page.reload()
   await tc.locator('[data-task=due]').waitFor()
+  const checkView = async (active) => {
+    for (const name of ['Tasks', 'Calendar']) {
+      const control = tc.getByRole('button', { name, exact: true, pressed: name === active })
+      await control.waitFor()
+      assert.equal(await control.getAttribute('aria-selected'), null)
+    }
+  }
+  await checkView('Tasks')
   assert.deepEqual(reads, ['/api/tc/state'])
   assert.equal(await nav.count(), 6)
   await changed(page, () => tc.locator('[data-task=due] input').check())
@@ -236,6 +341,27 @@ async function desktop(browser, { origin, uiClient, toggle, baselineOrigin }) {
   assert.equal(await tc.locator('[data-event=due]').count(), 0)
   await tc.locator('[data-slot=all] [data-event=all]').waitFor()
   await tc.getByText('3-day', { exact: true }).click()
+  await checkView('Calendar')
+  const dateBox = tc.getByLabel('Calendar date')
+  await dateBox.fill('')
+  await dateBox.press('Tab')
+  assert.equal(await dateBox.inputValue(), date)
+  assert.equal(await tc.locator('.day h3').first().innerText(), date)
+  const slots = await tc.locator('.days.three .day').evaluateAll((days) =>
+    days.map((day) => Array.from(day.querySelectorAll('[data-slot]'), (el) => el.getBoundingClientRect().top)),
+  )
+  assert.equal(slots.length, 3)
+  assert.equal(slots[0].length, 49)
+  assert.deepEqual(slots[0], slots[1])
+  assert.deepEqual(slots[0], slots[2])
+  const theme = page.locator('.theme-toggle:visible').first()
+  await theme.click()
+  const ink = await page.locator('body').evaluate((el) => getComputedStyle(el).color)
+  const headings = await tc.locator('main :is(h1,h2,h3)').evaluateAll((nodes) =>
+    nodes.map((el) => getComputedStyle(el).color),
+  )
+  assert.ok(headings.length && headings.every((color) => color === ink))
+  await theme.click()
   const source = tc.locator('[data-event=timed] .grip')
   const dest = tc.locator('[data-date="' + date + '"][data-slot="1410"]')
   await dest.scrollIntoViewIfNeeded()
@@ -284,6 +410,7 @@ async function desktop(browser, { origin, uiClient, toggle, baselineOrigin }) {
   await tc.getByText(/board changed/).waitFor()
   assert.deepEqual((await user.read()).stars.sort(), ['all', 'due'])
   await formRoundTrip(page, tc, user)
+  await taskSaveRecovery(page, tc, user)
   await page.goto(origin + '/#tasks/privateTask')
   await page.getByText('Tasks and Calendar are unavailable.').waitFor()
   await page.locator('#sidebar a[href="#tasks"]').click()
@@ -317,8 +444,14 @@ async function mobile(browser, { origin, uiClient }) {
   const { page, tc, errors } = await session(browser, origin, user, true)
   await page.goto(origin + '/#tickets')
   const quick = page.getByRole('searchbox', { name: 'Search customers' })
+  await page.setViewportSize({ width: 320, height: 640 })
+  const hint = 'Name, phone, GST or email'
+  await page.locator('input[aria-description="' + hint + '"]').waitFor()
+  assert.equal(await quick.getAttribute('placeholder'), 'Name, tel, GST, email')
   await quick.fill('synthetic-gst')
   await page.locator('.customer-match').waitFor()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByPlaceholder(hint, { exact: true }).waitFor()
   const advanced = page.getByRole('button', { name: 'Advanced search' })
   await advanced.tap()
   await page.getByLabel('Mobile number').fill('555')
@@ -383,6 +516,8 @@ async function mobile(browser, { origin, uiClient }) {
       0,
   )
   assert.deepEqual(await user.read(), before)
+  await tc.getByRole('tab', { name: 'One' }).click()
+  await taskSaveRecovery(page, tc, user)
   assert.deepEqual(errors, [])
   await page.context().close()
   console.log(

@@ -293,6 +293,13 @@ async function checkWrites(page) {
   await serviceType.click()
   await choose('Warranty')
   await report.getByLabel('Serial number').fill('P4')
+  const prompt = page.waitForEvent('dialog')
+  const escape = page.keyboard.press('Escape')
+  const confirmation = await prompt
+  await confirmation.dismiss()
+  await escape
+  assert.equal(confirmation.message(), 'Discard unsaved service report changes?')
+  assert.equal(await report.getByLabel('Serial number').inputValue(), 'P4')
   await report.getByText('Save Report', { exact: true }).click()
   await report.getByText('Report saved', { exact: true }).waitFor()
   await report.getByLabel('Close', { exact: true }).click()

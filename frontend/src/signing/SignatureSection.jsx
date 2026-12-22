@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
+import { signServiceReport } from '../useRecords.js'
 import DeviceReview from './DeviceReview.jsx'
 import { consent } from './consent.js'
 import { reportView } from './reportView.js'
@@ -12,18 +13,18 @@ export default function SignatureSection({
   amounts,
   dirty,
   busy,
-  signature,
   onPreview,
-  onRate,
+  onSign,
+  version,
 }) {
   const transfer = useRef(null)
-  const [local, setLocal] = useState(false)
+  const [local, setLocal] = useState(null)
   const [link, setLink] = useState(null)
   const [status, setStatus] = useState('')
   const [notice, setNotice] = useState('')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
-  const [ink, setInk] = useState(null)
+  const ink = report.signed
 
   function disconnect() {
     const live = transfer.current
@@ -36,10 +37,8 @@ export default function SignatureSection({
   useLayoutEffect(() => {
     function reset() {
       disconnect()
-      signature.current = null
-      setInk(null)
       setLink(null)
-      setLocal(false)
+      setLocal(null)
       setStatus('')
       setNotice('')
       setError('')
@@ -50,37 +49,20 @@ export default function SignatureSection({
     return () => {
       window.removeEventListener('pagehide', reset)
       disconnect()
-      signature.current = null
     }
-  }, [report, signature])
+  }, [report])
 
-  function finish(action, input) {
+  function correction(input) {
     setLink(null)
-    setLocal(false)
+    setLocal(null)
     setError('')
-    if (action === 'correct') {
-      setStatus('Correction Requested')
-      setNotice(input.reason)
-      return
-    }
-    const signedAt = new Date().toISOString().slice(0, 19).replace('T', ' ') + ' UTC'
-    signature.current = {
-      name: input.name,
-      strokes: input.strokes,
-      remarks: input.remarks,
-      signedAt,
-    }
-    setInk(signature.current)
-    setStatus('Signed temporarily')
-    setNotice('Use Save PDF or Print before closing this report.')
+    setStatus('Correction Requested')
+    setNotice(input.reason)
   }
 
   async function signOnDevice(action, input) {
-    if (input.rating) await onRate(input.rating)
-    finish(action, input)
-    if (input.rating && dirty) {
-      setNotice('Save Report or Save PDF to keep the rating. Only PDF and Print include the signature.')
-    }
+    if (action === 'correct') return correction(input)
+    await onSign(() => signServiceReport(ticket.id, report, input, local.snapshot, version.current))
   }
 
   async function requestSignatureByEmail() {
@@ -108,16 +90,24 @@ export default function SignatureSection({
         } else if (event.type === 'viewed') {
           setStatus('Viewed')
         } else if (event.type === 'sign' || event.type === 'correct') {
-          if (event.input.rating) await onRate(event.input.rating)
-          if (transfer.current !== live) return true
-          await staff(
-            'ack',
-            { id: live.id, nonce: event.nonce },
-            { signal: live.controller.signal },
-          )
-          if (transfer.current === live) {
-            transfer.current = null
-            finish(event.type, event.input)
+          const body = { id: live.id, nonce: event.nonce }
+          const acknowledge = () => staff('ack', body, { signal: live.controller.signal })
+          if (event.type === 'sign') {
+            body.version = version.current
+            await onSign(async () => {
+              // Retry the same receipt if the server committed but the response was lost.
+              await acknowledge().catch(error => {
+                if (error instanceof TypeError && transfer.current === live) return acknowledge()
+                throw error
+              })
+              transfer.current = null
+            })
+          } else {
+            await acknowledge()
+            if (transfer.current === live) {
+              transfer.current = null
+              correction(event.input)
+            }
           }
           return true
         } else {
@@ -136,6 +126,7 @@ export default function SignatureSection({
   }
 
   async function email(request) {
+    setNotice('')
     setSending(true)
     setError('')
     try {
@@ -161,13 +152,14 @@ export default function SignatureSection({
 
   return (
     <details className="signature-section">
-      <summary>Customer E-Signature {status && <span>{status}</span>}</summary>
+      <summary>Customer E-Signature {ink ? <span>Signed</span> : status && <span>{status}</span>}</summary>
       <p>
-        Temporary only. Editing, closing or reloading this report clears the signature. Save
-        Report never stores it.
+        {ink
+          ? 'The signature is saved with this report. Signed reports cannot be edited.'
+          : 'Signing automatically saves the report and locks it against edits.'}
       </p>
       {ink && (
-        <SignaturePreview strokes={ink.strokes}>
+        <SignaturePreview strokes={ink.strokes} label="Customer signature">
           <strong>{ink.name}</strong>
           <p>{ink.signedAt}</p>
           {ink.remarks && <p>{ink.remarks}</p>}
@@ -199,14 +191,14 @@ export default function SignatureSection({
             disabled={busy || !amounts}
             onClick={() => {
               setError('')
-              setLocal(true)
+              setLocal({ snapshot: reportView(ticket, report, amounts), consent })
             }}
           >
             Sign on Device
           </button>
         )}
         {(link || connecting) && (
-          <button type="button" onClick={cancel}>
+          <button type="button" disabled={busy} onClick={cancel}>
             {link ? 'Revoke Signing Link' : 'Cancel'}
           </button>
         )}
@@ -214,9 +206,9 @@ export default function SignatureSection({
       {dirty && !ink && <p>Save Report before sending an email.</p>}
       {local && (
         <DeviceReview
-          review={{ snapshot: reportView(ticket, report, amounts), consent }}
+          review={local}
           onSubmit={signOnDevice}
-          close={() => setLocal(false)}
+          close={() => busy ? false : setLocal(null)}
         />
       )}
       {link && (

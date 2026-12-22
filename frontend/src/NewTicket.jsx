@@ -162,6 +162,10 @@ function PromisedDateTime({ value }) {
   )
 }
 
+function draftValues(form, products) {
+  return JSON.stringify([Object.fromEntries(new FormData(form)), products])
+}
+
 export default function NewTicket({
   onSave,
   initialCustomer,
@@ -180,14 +184,65 @@ export default function NewTicket({
   const Icon = editing ? Pencil : TicketPlus
   const PriorityPicker = editing ? ChoicePicker : OptionPopup
 
+  const initial = useRef(null)
+  const saving = useRef(false)
+  const form = useRef(null)
+  const [initialLines] = useState(products)
   useEffect(() => {
     dialog.current.showModal()
-  }, [])
+    initial.current = draftValues(form.current, initialLines)
+  }, [initialLines])
 
-  function close() {
+  function dirty() {
+    return agreement.waiting || agreement.proof || agreement.alternate !== null ||
+      initial.current !== draftValues(form.current, products)
+  }
+
+  function canClose() {
+    return !saving.current && (!dirty() || window.confirm('Discard unsaved ticket changes?'))
+  }
+
+  function close(event) {
+    event.preventDefault()
+    if (!canClose()) return
     dialog.current.close()
     onClose()
   }
+
+  useEffect(() => {
+    const previous = window.location.href
+    function navigate(event) {
+      if (!dialog.current?.open) return
+      const destination = event.destination
+      if (destination && (!destination.sameDocument || !event.cancelable)) return
+      if ((destination?.url ?? window.location.href) === previous) return
+      if (canClose()) {
+        dialog.current.close()
+        onClose(true)
+      } else if (destination) {
+        event.preventDefault()
+      } else {
+        event.stopImmediatePropagation()
+        window.history.replaceState(window.history.state, '', previous)
+      }
+    }
+    function warn(event) {
+      if (dialog.current?.open && (saving.current || dirty())) {
+        event.preventDefault()
+        event.returnValue = true
+      }
+    }
+    window.navigation?.addEventListener('navigate', navigate)
+    window.addEventListener('popstate', navigate, true)
+    window.addEventListener('hashchange', navigate, true)
+    window.addEventListener('beforeunload', warn)
+    return () => {
+      window.navigation?.removeEventListener('navigate', navigate)
+      window.removeEventListener('popstate', navigate, true)
+      window.removeEventListener('hashchange', navigate, true)
+      window.removeEventListener('beforeunload', warn)
+    }
+  })
 
   function ticketData(form) {
     const data = Object.fromEntries(new FormData(form))
@@ -208,8 +263,9 @@ export default function NewTicket({
     }
   }
 
-  function submit(event) {
+  async function submit(event) {
     event.preventDefault()
+    if (saving.current) return
     const form = event.currentTarget
     const data = ticketData(form)
     if (!editing && !agreement.matches(data)) {
@@ -223,7 +279,16 @@ export default function NewTicket({
       form.reportValidity()
     }
 
-    onSave(editing ? data : { ...data, agreement: agreement.proof }, duplicate)
+    saving.current = true
+    try {
+      const saved = await onSave(editing ? data : { ...data, agreement: agreement.proof }, duplicate)
+      if (saved && dialog.current?.open) {
+        dialog.current.close()
+        onClose()
+      }
+    } finally {
+      saving.current = false
+    }
   }
 
   return (
@@ -235,7 +300,7 @@ export default function NewTicket({
           <X size={20} />
         </button>
       </div>
-      <form onSubmit={submit} onChangeCapture={editing ? undefined : () => agreement.reset()}>
+      <form ref={form} onSubmit={submit} onChangeCapture={editing ? undefined : () => agreement.reset()}>
         <div className="ticket-fields">
           <section className="ticket-section" aria-labelledby="called-title">
             <h3 className="full" id="called-title"><PhoneCall size={18} /> Customer called</h3>

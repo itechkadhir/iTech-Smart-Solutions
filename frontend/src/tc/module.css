@@ -41,7 +41,8 @@ button {
   cursor: pointer;
   min-height: 2.2rem;
 }
-button[aria-selected='true'] {
+button[aria-selected='true'],
+.view-button[aria-pressed='true'] {
   background: var(--pale);
   border-color: var(--accent);
   font-weight: 650;
@@ -93,7 +94,7 @@ input[type='search'] {
   margin-left: 1.3rem;
 }
 .muted {
-  color: #505a6f;
+  color: light-dark(#505a6f, var(--muted, #505a6f));
 }
 .tiny {
   font-size: 0.84rem;
@@ -156,6 +157,18 @@ summary {
   grid-template-columns: repeat(3, minmax(9rem, 1fr));
   min-width: 28rem;
 }
+@supports (grid-template-rows: subgrid) {
+  .days.three {
+    /* Date, all-day events and 48 half-hour slots share heights across days. */
+    grid-template-rows: auto auto repeat(48, auto);
+    row-gap: 0;
+  }
+  .days.three > .day {
+    display: grid;
+    grid-row: 1 / -1;
+    grid-template-rows: subgrid;
+  }
+}
 .day {
   border: 1px solid var(--line);
   border-radius: 0.3rem;
@@ -172,7 +185,7 @@ summary {
   font-size: 0.72rem;
   display: inline-block;
   margin-right: 0.4rem;
-  color: #505a6f;
+  color: light-dark(#505a6f, var(--muted, #505a6f));
 }
 .event {
   display: flex;
@@ -259,7 +272,10 @@ summary {
 .muted {
   overflow-wrap: anywhere;
 }
-:host {
+main :is(h1, h2, h3, summary, .status, .row label) {
+  color: light-dark(#17213b, var(--ink, #17213b));
+}
+:is(dialog, input, select, textarea, button, .record-tools, .task-grid .row) {
   color-scheme: light;
 }
 .grip {

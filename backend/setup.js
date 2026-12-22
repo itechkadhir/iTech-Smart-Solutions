@@ -1,8 +1,11 @@
 import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import mysql from 'mysql2/promise'
-import { grantProducts, migrateProducts } from './products/migration.js'
+import { grantService, migrateService } from './migrate.js'
 
+if (process.env.NODE_ENV === 'test' || process.env.ITECH_ISOLATED_TEST === '1') {
+  throw Error('Operational setup is disabled in tests.')
+}
 if (!existsSync('.env')) {
   const template = readFileSync('.env.example', 'utf8')
   const secret = randomBytes(32).toString('hex')
@@ -18,40 +21,18 @@ const db = await mysql.createConnection({
   host: DB_HOST, port: Number(DB_PORT), user: 'root', password: MYSQL_ADMIN_PASSWORD ?? '',
 })
 
-async function migrateCustomerType(table) {
-  const [columns] = await db.query("SHOW COLUMNS FROM ?? WHERE Field = 'type'", [table])
-  if (columns[0].Type !== "enum('Company')") return
-  await db.query(
-    "ALTER TABLE ?? MODIFY COLUMN type ENUM('Company','Individual') NOT NULL DEFAULT 'Company'",
-    [table],
-  )
-}
-
 try {
   await db.query('CREATE DATABASE IF NOT EXISTS itech_service CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci')
   await db.query('USE itech_service')
-  for (const sql of readFileSync('schema.sql', 'utf8').split(';')) {
-    if (sql.trim()) await db.query(sql)
-  }
-  await migrateCustomerType('customers')
-  await migrateCustomerType('tickets')
-  const unmatched = await migrateProducts(db)
+  const unmatched = await migrateService(db)
   if (unmatched.length) {
     console.warn('Historical product names retained for review. See ticket_products WHERE productId IS NULL.')
   }
   await db.query("CREATE USER IF NOT EXISTS 'itech_app'@'127.0.0.1' IDENTIFIED BY ?", [DB_PASSWORD])
-  await db.query("GRANT SELECT, INSERT, UPDATE, DELETE ON itech_service.tickets TO 'itech_app'@'127.0.0.1'")
-  await db.query("GRANT SELECT, INSERT ON itech_service.ticket_signatures TO 'itech_app'@'127.0.0.1'")
-  await db.query("GRANT SELECT, INSERT, UPDATE ON itech_service.service_reports TO 'itech_app'@'127.0.0.1'")
-  await db.query("GRANT SELECT, INSERT, DELETE ON itech_service.customers TO 'itech_app'@'127.0.0.1'")
-  await db.query(`
-    GRANT UPDATE (name, contact, mobile, email, gst, address, hiddenFromHistory, type)
-    ON itech_service.customers TO 'itech_app'@'127.0.0.1'
-  `)
-  await grantProducts(db, DB_NAME, DB_USER)
+  await grantService(db, DB_NAME, DB_USER)
   console.log('Local database and tables ready.')
 } catch (error) {
-  console.error('Database setup failed:', error.code)
+  console.error('Database setup failed:', error.code ?? 'Check engine, migration version, ledger and schema.')
   process.exitCode = 1
 } finally {
   await db.end()

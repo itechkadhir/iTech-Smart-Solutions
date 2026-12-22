@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { Star } from 'lucide-react'
-import { ticketAmountFields } from '../../../shared/recordOptions.mjs'
+import { ServiceTerms, TicketSummary } from './TicketSummary.jsx'
 import logo from '../assets/itech-smart.png'
 import SignaturePad from './SignaturePad.jsx'
 import './customer.css'
@@ -63,8 +63,7 @@ function Report({ data }) {
   return (
     <>
       <p>
-        This temporary signature goes to the technician's open report. Only a printed or
-        downloaded copy keeps it.
+        iTech will save your signature with this report. Once signed, the report cannot be edited.
         {data.expiresAt &&
           ' Link expires ' +
             data.expiresAt.slice(0, 16) +
@@ -81,54 +80,6 @@ function Report({ data }) {
           ))}
       </dl>
       <ServiceTerms terms={terms} />
-    </>
-  )
-}
-
-function ServiceTerms({ terms }) {
-  return (
-    <>
-      <h2>Service Terms and Conditions</h2>
-      <ol>
-        {terms.map(({ title, description }) => (
-          <li key={title}>
-            <strong>{title}: </strong>
-            {description}
-          </li>
-        ))}
-      </ol>
-    </>
-  )
-}
-
-function TicketSummary({ summary }) {
-  const rows = [
-    ['Customer', summary.name],
-    ['Request type', summary.requestType],
-    ['Type', summary.serviceCategory],
-    ...summary.products.map((line, index) => [
-      'Product ' + (index + 1),
-      [line.product + ' × ' + line.quantity, line.brand, line.model, line.problem]
-        .filter(Boolean).join(' · '),
-    ]),
-    ['Problem or service needed', summary.issue],
-    ['Promised date and time', summary.promisedAt && new Date(summary.promisedAt)
-      .toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'long' })],
-    ...ticketAmountFields.map(([key, label]) => [label, summary[key]]),
-  ]
-  return (
-    <>
-      <p>Hello {summary.contact || summary.name || 'there'}, please review your request.</p>
-      <dl>
-        {rows.filter(([, value]) => value).map(([label, value]) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-      </dl>
-      <ServiceTerms terms={summary.terms} />
-      <p>If iTech creates this ticket, your signature will be saved with it and visible to staff who can view the ticket.</p>
     </>
   )
 }
@@ -272,7 +223,7 @@ export default function SigningPage({ initialData = null, submit, agreement = fa
                 <p role="status">
                   {data.summary
                     ? 'Confirm that iTech may create this ticket?'
-                    : 'Send this temporary signature to the open service report?'}
+                    : 'Sign and lock this service report?'}
                 </p>
               )}
               <div className="actions">

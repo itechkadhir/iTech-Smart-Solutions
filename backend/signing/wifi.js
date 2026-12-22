@@ -45,5 +45,7 @@ export async function startWifiSigning(transfers, env, port) {
       }, handleRequest)
   server.listen(port, address)
   await once(server, 'listening')
-  return () => server.listening && wifiAddress(env)?.cidr === cidr ? origin : null
+  const currentOrigin = () => server.listening && wifiAddress(env)?.cidr === cidr ? origin : null
+  currentOrigin.close = () => server.close()
+  return currentOrigin
 }

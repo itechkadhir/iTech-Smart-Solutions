@@ -1,6 +1,6 @@
 import { once } from 'node:events'
 import { liveTransfers } from './store.js'
-import { publicSite } from './public.js'
+import { publicSite, signingAssetsReady } from './public.js'
 import { emailReady } from './mail.js'
 import { staffRoutes } from './staff.js'
 import { signingConfig } from './validation.js'
@@ -9,12 +9,14 @@ import { signingConfig } from './validation.js'
 // listener can be published to the signing origin.
 export async function startSigning(db, env) {
   const config = signingConfig(env)
+  config.proxyKey = env.SIGNING_PROXY_KEY
   config.smtp = !config.preview && emailReady(env)
   const port = Number(env.SIGNING_PORT || 3012)
   if (port === Number(env.PORT)) throw Error('Use a separate signing port')
   const transfers = liveTransfers(db, config)
   const server = publicSite(transfers, config).listen(port, '127.0.0.1')
   await once(server, 'listening')
+  const listeners = [server]
   // Give emailed ticket agreements their own public origin, independent of reports.
   const agreementUrl = env.AGREEMENT_PUBLIC_URL || env.AGREEMENT_TEST_ORIGIN
   if (config.preview && agreementUrl) {
@@ -22,9 +24,10 @@ export async function startSigning(db, env) {
       const { origin } = signingConfig({ PUBLIC_APP_URL: agreementUrl })
       const site = publicSite({
         customer: (action, token, input) => transfers.customer(action, token, input, true),
-      }, { origin })
+      }, { origin, proxyKey: config.proxyKey })
       const listener = site.listen(3013, '127.0.0.1')
       await once(listener, 'listening')
+      listeners.push(listener)
       config.agreementOrigin = () => listener.listening ? origin : null
     } catch {
       console.warn('Agreement signing unavailable. Check the HTTPS origin and port 3013. Using local preview.')
@@ -37,5 +40,18 @@ export async function startSigning(db, env) {
       console.warn('Wi-Fi signing unavailable. Check the address and certificate. Using local preview.')
     }
   }
-  return staffRoutes(transfers, env)
+  const router = staffRoutes(transfers, env)
+  router.shutdown = () => {
+    transfers.shutdown()
+    config.agreementOrigin?.close?.()
+    for (const listener of listeners) listener.close()
+  }
+  router.ready = async () => {
+    const remoteRequired = config.preview && (agreementUrl || env.AGREEMENT_WIFI_IP)
+    const staff = env.SIGNING_STAFF_KEY?.length >= 32 ||
+      /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(env.SIGNING_STAFF_ORIGIN)
+    return staff && server.listening && (!remoteRequired || Boolean(config.agreementOrigin?.())) &&
+      await signingAssetsReady()
+  }
+  return router
 }
