@@ -116,6 +116,21 @@ export function legacyTicketMatch(alias) {
       OR (${alias}.email <> '' AND BINARY LOWER(t.email) = LOWER(${alias}.email))))`
 }
 
+// Remember a conflict before a profile disappears or either side changes its details.
+// Hidden profiles still count. Explicit links always take precedence.
+export async function protectAmbiguousHistory(connection, { serial, ticketId }) {
+  const target = serial ? 'c.serial = ?' : 't.id = ?'
+  await connection.execute(
+    `UPDATE tickets t
+       JOIN customers c ON ${target} AND ${legacyTicketMatch('c')}
+       JOIN customers other ON other.serial <> c.serial AND ${legacyTicketMatch('other')}
+     SET t.legacyDisputed = TRUE
+     WHERE t.customer = '' AND t.legacyDisputed = FALSE
+       AND (t.historyKey IS NULL OR BINARY LEFT(t.historyKey, 3) <> 'id:')`,
+    [serial ?? ticketId],
+  )
+}
+
 export async function deleteCustomerHistory(connection, serial) {
   // Explicit links take precedence. Include hidden customers in the ambiguity check.
   await connection.execute(
@@ -123,7 +138,7 @@ export async function deleteCustomerHistory(connection, serial) {
      WHERE CASE
        WHEN t.customer <> '' THEN t.customer = BINARY c.customer
        WHEN BINARY LEFT(t.historyKey, 3) = 'id:' THEN t.historyKey = BINARY CONCAT('id:', c.customer)
-       ELSE ${legacyTicketMatch('c')}
+       ELSE t.legacyDisputed = FALSE AND ${legacyTicketMatch('c')}
          AND NOT EXISTS (
            SELECT 1 FROM customers other
            WHERE other.serial <> c.serial AND ${legacyTicketMatch('other')}

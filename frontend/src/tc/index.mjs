@@ -16,56 +16,9 @@ import {
 } from '../../../shared/tc/model.mjs'
 import { projectTasks } from '../../../shared/tc/presentation.mjs'
 import stylesheet from './module.css?url&no-inline'
-import { bindGrip } from '../grip.mjs'
+import { node, append, cls, button, field, label, select, grip } from './elements.mjs'
 import { appendRowGroups } from './rowGroups.mjs'
 
-const node = (tag, text) => {
-  const e = document.createElement(tag)
-  if (text !== undefined) e.textContent = text
-  return e
-}
-const append = (p, ...xs) => {
-  p.append(...xs.filter(Boolean))
-  return p
-}
-const cls = (t, c, text) => {
-  const e = node(t, text)
-  e.className = c
-  return e
-}
-const button = (text, click, label) => {
-  const e = node('button', text)
-  e.type = 'button'
-  if (label) e.setAttribute('aria-label', label)
-  if (click) e.addEventListener('click', click)
-  return e
-}
-const field = (tag, type, value) => {
-  const e = node(tag)
-  if (type) e.type = type
-  if (value !== undefined) e.value = value
-  return e
-}
-function label(text, field) {
-  return append(node('label'), node('span', text), field)
-}
-function select(values, value) {
-  const e = node('select')
-  for (const [k, v] of values) {
-    const o = node('option', v)
-    o.value = k
-    e.append(o)
-  }
-  e.value = value
-  return e
-}
-function grip(root, name, getTargets, onDrop, onKey) {
-  const g = button('⠿', null, name + '; use arrow keys to move')
-  g.className = 'grip'
-  g.title = 'Press and hold on touch, or use arrow keys'
-  bindGrip(g, root, getTargets, onDrop, onKey)
-  return g
-}
 export async function mountTasksCalendar(
   container,
   {
@@ -140,7 +93,7 @@ export async function mountTasksCalendar(
     render()
   }
   async function save(action, after) {
-    if (!canWrite || busy || dead) return
+    if (!canWrite || busy || dead) return false
     busy = true
     try {
       state = await adapter.mutate({ expectedRevision: state.revision, action })
@@ -154,10 +107,11 @@ export async function mountTasksCalendar(
           stars = new Set(state.stars)
           updateStar(cached.element.querySelector('.star'), current(action.id))
           app.querySelector('[role=status]').textContent = message
-          return
+          return true
         }
       }
       render()
+      return true
     } catch (e) {
       message = e?.message ?? 'Unable to save.'
       if (e?.code === 'conflict') {
@@ -166,6 +120,7 @@ export async function mountTasksCalendar(
         } catch {}
       }
       render()
+      return false
     } finally {
       busy = false
     }
@@ -184,6 +139,7 @@ export async function mountTasksCalendar(
   function form(heading, body, submit, extra) {
     const d = cls('dialog', 'overlay'),
       f = cls('form', 'form-grid')
+    d.setAttribute('aria-label', heading)
     f.setAttribute('aria-label', heading)
     const err = cls('p', 'status'),
       saveB = button('Save')
@@ -203,10 +159,12 @@ export async function mountTasksCalendar(
     d.append(f)
     root.append(d)
     d.addEventListener('close', () => d.remove())
-    f.addEventListener('submit', (e) => {
+    f.addEventListener('submit', async (e) => {
       e.preventDefault()
+      if (f.inert) return
+      err.textContent = ''
       try {
-        submit(d)
+        await submit(d, f)
       } catch (e) {
         err.textContent = e.message
       }
@@ -218,6 +176,8 @@ export async function mountTasksCalendar(
     d.showModal()
   }
   function taskForm(t = {}, parent) {
+    // Keep the same task ID if an acknowledgement is lost and the user retries.
+    let id = t.id
     const existing = !!t.id,
       defaults = {
         title: '',
@@ -266,6 +226,11 @@ export async function mountTasksCalendar(
     notes.maxLength = 5000
     duration.min = '1'
     duration.max = '1440'
+    // A due date alone does not schedule a task on the calendar.
+    day.required = Boolean(start.value)
+    start.addEventListener('input', () => {
+      day.required = Boolean(start.value)
+    })
     lis.disabled = existing || !!parent
     if (parent || v.parentId) section.disabled = true
     form(
@@ -282,7 +247,13 @@ export async function mountTasksCalendar(
         label('Start time (leave blank for all day)', start),
         label('Duration in minutes', duration),
       ],
-      (d) => {
+      async (d, f) => {
+        if (busy) throw Error('Another change is saving. Try again shortly.')
+        const latest = id && current(id)
+        if (!existing && latest)
+          throw Error('This task was already saved. Review it before editing.')
+        if (existing && latest !== t && JSON.stringify(latest) !== JSON.stringify(t))
+          throw Error('This task changed. Reopen it to review the latest version.')
         const schedule = day.value
           ? {
               date: day.value,
@@ -290,9 +261,10 @@ export async function mountTasksCalendar(
               duration: start.value ? Number(duration.value) : null,
             }
           : null
+        id ??= newId()
         const a = {
           type: existing ? 'edit-task' : 'add-task',
-          id: existing ? t.id : newId(),
+          id,
           listId: lis.value,
           parentId: t.parentId ?? parent?.id ?? null,
           title: title.value,
@@ -304,8 +276,13 @@ export async function mountTasksCalendar(
           schedule,
         }
         reduce(state, a)
-        d.close()
-        void save(a)
+        f.inert = true
+        try {
+          if (!(await save(a))) throw Error(message)
+          d.close()
+        } finally {
+          f.inert = false
+        }
       },
     )
   }
@@ -646,10 +623,16 @@ export async function mountTasksCalendar(
     const title = node('h2', 'Calendar'),
       dateBox = field('input', 'date', date)
     dateBox.setAttribute('aria-label', 'Calendar date')
+    dateBox.addEventListener('blur', () => {
+      if (!dateBox.value) dateBox.value = date
+    })
     dateBox.addEventListener('change', () => {
       if (dateBox.value) {
         date = dateBox.value
         render()
+      } else if (!dateBox.validity.badInput) {
+        // A cleared picker has no date, but a partially typed date can still be completed.
+        dateBox.value = date
       }
     })
     const set = (n) => {
@@ -797,6 +780,7 @@ export async function mountTasksCalendar(
   q.setAttribute('aria-label', 'Search tasks')
   const task = button('Tasks', () => setTab('tasks')),
     cal = button('Calendar', () => setTab('calendar'))
+  task.className = cal.className = 'view-button'
   bar.append(q, task, cal, toolbar)
   shell.append(node('h1', title), bar, res, app)
   let request = 0
@@ -904,8 +888,8 @@ export async function mountTasksCalendar(
     const focusedTask = focused?.closest('[data-task]')?.dataset.task
     disconnectRows()
     app.replaceChildren()
-    task.setAttribute('aria-selected', String(tab === 'tasks'))
-    cal.setAttribute('aria-selected', String(tab === 'calendar'))
+    task.setAttribute('aria-pressed', String(tab === 'tasks'))
+    cal.setAttribute('aria-pressed', String(tab === 'calendar'))
     if (requery) {
       q.value = wanted
       clearTimeout(delay)

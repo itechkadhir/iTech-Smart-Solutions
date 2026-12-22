@@ -1,18 +1,25 @@
 const headers = { 'Content-Type': 'application/json', 'X-Signing-Intent': 'staff' }
 
 export async function staff(action, body, options = {}) {
+  const sending = action === 'email' || action === 'agreement-email'
   const response = await fetch('/api/signatures/' + action, {
     method: 'POST',
     headers,
     cache: 'no-store',
     body: JSON.stringify(body),
     ...options,
+  }).catch(error => {
+    if (!sending || options.signal?.aborted) throw error
+    throw new Error('Email acceptance is unknown. Check with the customer and wait a minute before resending.')
   })
   if (!response.ok) {
     const result = await response.json().catch(() => null)
     const fallback = action === 'agreement' || action === 'agreement-email'
       ? 'Customer signing is unavailable. Check the signing service.'
       : 'Remote signing is unavailable. Try Sign on Device.'
+    if (sending && response.status >= 500 && !response.headers.has('X-Mail-Attempt')) {
+      throw new Error('Email acceptance is unknown. Check with the customer and wait a minute before resending.')
+    }
     throw new Error(result?.error || fallback)
   }
   return response
@@ -41,7 +48,11 @@ export async function receiveStream(action, body, signal, onEvent) {
       pending = lines.pop()
       for (const line of lines) {
         if (!line || signal.aborted) continue
-        if (await onEvent(JSON.parse(line))) return
+        const event = JSON.parse(line)
+        if (event.type === 'restart') {
+          throw new Error('Signing service restarted. Check ticket history and request a new signature if needed.')
+        }
+        if (await onEvent(event)) return
       }
     }
     if (!signal.aborted)

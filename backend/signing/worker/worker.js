@@ -9,6 +9,26 @@ function failure(status, error) {
   return Response.json({ error }, { status, headers })
 }
 
+// Only the edge-supplied address contributes to the bucket. Never forward it,
+// or a caller's bucket header, to the private origin.
+async function actionHeaders(request, origin, secret) {
+  const headers = { Origin: origin, 'Content-Type': 'application/json' }
+  const address = request.headers.get('CF-Connecting-IP')
+  if (!address || !secret || secret.length < 32) return headers
+  const encoder = new TextEncoder()
+  const key = await crypto.subtle.importKey('raw', encoder.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+  async function sign(value) {
+    const bytes = await crypto.subtle.sign('HMAC', key, encoder.encode(value))
+    return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('')
+  }
+  const minute = Math.floor(Date.now() / 60000)
+  const bucket = await sign('client:' + address)
+  const value = minute + '.' + bucket
+  headers['X-Signing-Bucket'] = value + '.' + await sign('bucket:' + value)
+  return headers
+}
+
 export default {
   async fetch(request, env) {
     const { protocol, origin, pathname } = new URL(request.url)
@@ -34,7 +54,7 @@ export default {
     try {
       const response = await env.AGREEMENTS.fetch('http://127.0.0.1:3013' + pathname, {
         method: request.method,
-        headers: action ? { Origin: origin, 'Content-Type': 'application/json' } : {},
+        headers: action ? await actionHeaders(request, origin, env.SIGNING_PROXY_KEY) : {},
         body: action ? request.body : undefined,
         redirect: 'manual',
         signal: AbortSignal.timeout(25000),
@@ -43,7 +63,7 @@ export default {
         return failure(503, 'Signing is temporarily unavailable. Please try again later.')
       }
       const output = new Headers(headers)
-      for (const key of ['Content-Type', 'Content-Security-Policy', 'Cross-Origin-Opener-Policy']) {
+      for (const key of ['Content-Type', 'Content-Security-Policy', 'Cross-Origin-Opener-Policy', 'Retry-After']) {
         if (response.headers.has(key)) output.set(key, response.headers.get(key))
       }
       return new Response(response.body, { status: response.status, headers: output })

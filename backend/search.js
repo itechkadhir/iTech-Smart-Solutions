@@ -1,4 +1,6 @@
-import { recordPageSize, serviceCallTypes } from '../shared/recordOptions.mjs'
+import { streamRows } from './runtime.js'
+import { signatureCustomer } from './recordVersions.js'
+import { allowsTicketApproval, recordPageSize, serviceCallTypes } from '../shared/recordOptions.mjs'
 import { customerKey } from '../shared/customerKey.mjs'
 import { orderBy, seekAfter, ticketFilters, ticketOrder } from './recordOrder.js'
 
@@ -105,7 +107,7 @@ export async function ticketPage(db, ids, format) {
   return ids.map((id) => byId.get(id)).filter(Boolean)
 }
 
-export async function searchTickets(db, search, format) {
+export async function searchTickets(db, search, format, res) {
   const { values, advanced, quick, bind } = predicates(search)
   const tests = advanced('t')
   if (search.term) {
@@ -121,10 +123,12 @@ export async function searchTickets(db, search, format) {
     if (search[key]) tests.push(`BINARY t.${key} = ${bind(search[key])}`)
   }
   if (serviceCallTypes.includes(search.requestType)) {
-    tests.push(`EXISTS (
+    // Warranty can be the ticket request itself or the service call on a report.
+    const warranty = search.requestType === 'Warranty' ? "BINARY t.requestType = 'Warranty' OR " : ''
+    tests.push(`(${warranty}EXISTS (
       SELECT 1 FROM service_reports r WHERE r.ticketId = t.id
         AND JSON_UNQUOTE(JSON_EXTRACT(r.details, '$.serviceType')) = ${bind(search.requestType)}
-    )`)
+    ))`)
   } else if (search.requestType) {
     const types = [search.requestType]
     if (search.requestType === 'Project') types.push('New project / Installation')
@@ -136,16 +140,24 @@ export async function searchTickets(db, search, format) {
   if (search.until) tests.push('t.date < ' + bind(search.until))
   const where = tests.length ? 'WHERE ' + tests.join(' AND ') : ''
   if (search.paged) {
-    const page = await readTicketPage(db, search, tests, values, ticketFields)
-    return { ...page, rows: page.rows.map(format) }
+    // Match the current customer just as View Tickets does, without fetching drawings.
+    const columns = `${ticketFields}, editVersion, createdAt,
+      (SELECT s.customerHash FROM ticket_signatures s WHERE s.ticketId = t.id) AS approvalHash`
+    const page = await readTicketPage(db, search, tests, values, columns)
+    const rows = page.rows.map(({ approvalHash, ...ticket }) => {
+      if (allowsTicketApproval(ticket.requestType)) {
+        ticket.approved = Boolean(approvalHash?.equals(signatureCustomer(ticket)))
+      }
+      return format(ticket)
+    })
+    return { ...page, rows }
   }
   // Collapsed lists transfer a bounded first page. Only Show more requests
   // the ordered keys for direct jumps to distant pages without OFFSET drift.
   const order = orderBy(ticketOrder(search.sort))
   const ordered = `FROM tickets t ${where} ORDER BY ${order}`
   if (search.expanded) {
-    const [keys] = await db.execute('SELECT t.id ' + ordered, values)
-    return keys.map((row) => row.id)
+    return streamRows(db, res, 'SELECT t.id ' + ordered, values, row => row.id)
   }
   const [rows] = await db.execute(
     `SELECT ${ticketFields}, p.matches FROM (

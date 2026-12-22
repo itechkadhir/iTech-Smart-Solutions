@@ -1,5 +1,17 @@
 import { currency } from './reportAmounts.js'
-import { reportPricing, unitAmounts } from './reportPricing.js'
+import { reportItems, unitAmounts } from './reportPricing.js'
+
+// Keep each script run together for shaping. Existing Latin and monetary spans stay intact.
+function reportText(value) {
+  if (typeof value !== 'string' || !/[\u0900-\u097f\u0b80-\u0bff]/u.test(value)) return value
+  return value.split(/([\u0b80-\u0bff\u200c\u200d]+|[\u0900-\u097f\u200c\u200d]+)/u)
+    .filter(Boolean)
+    .map(text => {
+      if (/[\u0b80-\u0bff]/u.test(text)) return { text, font: 'Tamil' }
+      if (/[\u0900-\u097f]/u.test(text)) return { text, font: 'Devanagari' }
+      return text
+    })
+}
 
 function pageFrame(page, { width, height }) {
   function border(inset, lineWidth) {
@@ -25,6 +37,15 @@ function pageFrame(page, { width, height }) {
   ]
 }
 
+export const company = {
+  name: 'iTech Smart Solutions India (P) Ltd.',
+  address: ['#3, 1st Street, Yashoda Nagar,', 'Keelkattalai, Chennai 600117,'],
+  phone: '8072806219 / 9841330858',
+  email: 'support@itechsmartsolutions.com',
+  website: 'www.itechsmartsolutions.com',
+  gstin: '33AADCI7846L1Z7',
+}
+
 function letterhead() {
   return {
     columns: [
@@ -32,13 +53,12 @@ function letterhead() {
       {
         fontSize: 9.5,
         stack: [
-          { text: 'iTech Smart Solutions India (P) Ltd.,', fontSize: 12 },
-          '#3, 1st Street, Yashoda Nagar,',
-          'Keelkattalai, Chennai 600117,',
-          'Contact No: 8072806219 / 9841330858',
-          'Email: support@itechsmartsolutions.com',
-          'www.itechsmartsolutions.com',
-          'G.S.T. No: 33AADCI7846L1Z7',
+          { text: company.name + ',', fontSize: 12 },
+          ...company.address,
+          'Contact No: ' + company.phone,
+          'Email: ' + company.email,
+          company.website,
+          'G.S.T. No: ' + company.gstin,
         ],
       },
     ],
@@ -60,6 +80,7 @@ function heading(text) {
 // The rupee glyph is supplied by the extended Latin font subset.
 function money(amount) {
   if (!amount) return []
+  if (amount === '—') return [amount]
   const [sign, digits] = amount.split('₹')
   return [sign, { text: '₹', font: 'Currency' }, digits]
 }
@@ -80,9 +101,9 @@ function productRow(product) {
   }
 
   // Allow long model codes to wrap within the product column.
-  const label = name.replace(/(\S{16})(?=\S)/gu, '$1\u200b')
+  const label = name.replace(/([!-~]{16})(?=[!-~])/gu, '$1\u200b')
   const row = [
-    { text: product.tax118 && unit ? label + '\nTax (1.18%)' : label },
+    { text: reportText(product.tax118 && unit ? label + '\nTax (1.18%)' : label) },
     { text: String(quantity), alignment: 'center' },
   ]
   if (!unit) return [...row, missing(), missing(), missing(), missing()]
@@ -127,9 +148,7 @@ function serviceDetails(ticket, report, amounts) {
   const engineer = report.engineer === 'other'
     ? report.otherEngineer
     : report.engineer
-  const { service, products, extraProducts = [] } = reportPricing(report, ticket.products)
-  const items = [...products, ...extraProducts]
-  if (service.price) items.push({ ...service, name: 'Service charge', quantity: 1 })
+  const items = reportItems(report, ticket.products)
   // Older snapshots can contain formatted lines without the original pricing fields.
   const chargeLines = items.length ? [] : amounts.lines ?? []
   const charges = chargeLines.map(line => [
@@ -188,7 +207,7 @@ function detailsTable(rows, compactRows = 0) {
       body: rows.map(([label, value]) => [
         { text: label, fontSize: 9.4 },
         ':',
-        { text: value ?? '' },
+        { text: reportText(value ?? '') },
       ]),
     },
     layout: {
@@ -241,7 +260,7 @@ function acknowledgement({ strokes, name, signedAt }) {
     },
     {
       fontSize: 8,
-      stack: ['Electronic acknowledgement', name, signedAt],
+      stack: ['Electronic acknowledgement', { text: reportText(name) }, signedAt],
     },
   ]
 }
@@ -307,8 +326,8 @@ export function reportDefinition(ticket, report, amounts, logo, terms, signature
       letterhead(),
       heading('Service Report'),
       {
-        text: 'Date: ' + report.date.split('-').reverse().join('/') +
-          '      S.No: ' + report.serial,
+        text: reportText('Date: ' + report.date.split('-').reverse().join('/') +
+          '      S.No: ' + report.serial),
         alignment: 'right',
         marginBottom: 7,
       },
@@ -318,3 +337,5 @@ export function reportDefinition(ticket, report, amounts, logo, terms, signature
     ],
   }
 }
+
+export { heading, letterhead, money, pageFrame, reportText }

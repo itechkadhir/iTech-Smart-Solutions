@@ -19,7 +19,7 @@ import assert from 'node:assert/strict'
 import { build } from '../../frontend/node_modules/vite/dist/node/index.js'
 import react from '../../frontend/node_modules/@vitejs/plugin-react/dist/index.js'
 import mysql from '../../backend/node_modules/mysql2/promise.js'
-import { grantProducts, migrateProducts } from '../../backend/products/migration.js'
+import { grantService, migrateService } from '../../backend/migrate.js'
 import { createRequire } from 'node:module'
 
 const token = () => randomBytes(20).toString('hex')
@@ -37,7 +37,7 @@ export async function database(dir) {
   const data = join(dir, 'data')
   const password = token(),
     port = await freePort()
-  assert.notEqual(port, 3306)
+  assert.ok(![3001, 3012, 3013, 3306, 5173].includes(port))
   try {
     execFileSync(
       join(bin, 'mariadb-install-db.exe'),
@@ -92,14 +92,13 @@ export async function database(dir) {
     if (!admin) throw Error('Private MariaDB not ready: ' + diagnostics.slice(-600))
     const [[row]] = await admin.query('SELECT @@datadir AS path,VERSION() AS version')
     assert.equal(realpathSync(row.path), realpathSync(data))
+    assert.match(row.version, /^10\.11\.19-MariaDB/)
     console.log('Disposable MariaDB', row.version)
     await admin.query(
       'CREATE DATABASE synthetic CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci',
     )
     await admin.query('USE synthetic')
-    const schema = readFileSync('../backend/schema.sql', 'utf8')
-    for (const s of schema.split(';')) if (s.trim()) await admin.query(s)
-    await migrateProducts(admin)
+    await migrateService(admin)
     const users = {}
     for (const user of ['test_host', 'test_tc']) {
       users[user] = { ...config, user, password: token(), database: 'synthetic' }
@@ -108,13 +107,7 @@ export async function database(dir) {
         users[user].password,
       ])
     }
-    await grantProducts(admin, 'synthetic', 'test_host')
-    await admin.query("GRANT SELECT, INSERT ON synthetic.ticket_signatures TO 'test_host'@'127.0.0.1'")
-    for (const t of ['customers', 'tickets', 'service_reports'])
-      await admin.query(
-        "GRANT SELECT,INSERT,UPDATE,DELETE ON synthetic.?? TO 'test_host'@'127.0.0.1'",
-        [t],
-      )
+    await grantService(admin, 'synthetic', 'test_host')
     return {
       admin,
       users,
@@ -158,11 +151,19 @@ export async function prepare(dir) {
   cpSync('../backend/products', join(back, 'products'), { recursive: true })
   cpSync('../backend/tc', join(back, 'tc'), { recursive: true, filter: allowlist })
   cpSync('../shared/tc', join(dir, 'shared', 'tc'), { recursive: true, filter: allowlist })
+  cpSync('../shared/reports', join(dir, 'shared', 'reports'), { recursive: true, filter: allowlist })
+  put('backend/reportRoutes.js', source('backend/reportRoutes.js'))
+  put('backend/quotations.js', source('backend/quotations.js'))
+  mkdirSync(join(back, 'signing'))
+  put('backend/signing/snapshot.js', source('backend/signing/snapshot.js'))
+  put('backend/signing/validation.js', source('backend/signing/validation.js'))
   put('shared/customerKey.mjs', source('shared/customerKey.mjs'))
   put('shared/recordOptions.mjs', source('shared/recordOptions.mjs'))
   put('backend/recordOrder.js', source('backend/recordOrder.js'))
   put('backend/search.js', source('backend/search.js'))
   put('package.json', '{"type":"module"}')
+  put('backend/runtime.js', source('backend/runtime.js'))
+  put('backend/recordVersions.js', source('backend/recordVersions.js'))
   put('backend/serviceReports.js', source('backend/serviceReports.js'))
   put('backend/customerLookup.js', source('backend/customerLookup.js'))
   put('backend/readModels.js', source('backend/readModels.js'))
@@ -194,7 +195,7 @@ export async function prepare(dir) {
           /const \{ DB_HOST[\s\S]+?const app = express\(\)/,
           'export function createHost(db,staging){\nconst signatures = staging?.signatures\nconst app = express()',
         )
-        .replace(/await db.query\('SELECT 1'\)\s*app.listen[\s\S]+$/, 'return app\n}'),
+        .replace(/await db.query\('SELECT 1'\)\s*const server = app.listen[\s\S]+$/, 'return app\n}'),
     )
   const before = fixture(server.replace(mount, ''))
   for (const src of [before, fixture(team), fixture(host)]) {

@@ -26,7 +26,9 @@ export default function CustomerDialog({
       className={`customer-dialog ${className}`}
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
-      onCancel={(event) => (saving ? event.preventDefault() : onClose())}
+      onCancel={event => {
+        if (saving || onClose() === false) event.preventDefault()
+      }}
     >
       <div className="line">
         <h2 id={titleId}>

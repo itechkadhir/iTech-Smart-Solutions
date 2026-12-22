@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { Check, ChevronDown } from 'lucide-react'
 import './ChoicePicker.css'
 
-export default function ChoicePicker({ label, name, value, options, onChange, icon: Icon }) {
+export default function ChoicePicker({ label, name, value, options, onChange }) {
   const [open, setOpen] = useState(false)
   const trigger = useRef(null)
   const menuId = useId()
@@ -42,14 +42,8 @@ export default function ChoicePicker({ label, name, value, options, onChange, ic
 
   return (
     <>
-      <label className={Icon ? 'theme-picker' : 'choice-field'}>
-        {Icon ? (
-          <>
-            <Icon size={17} aria-hidden="true" />
-            <span aria-hidden="true">{selected.label}</span>
-            <ChevronDown size={15} aria-hidden="true" />
-          </>
-        ) : label}
+      <label className="choice-field">
+        {label}
         <select
           name={name}
           aria-label={label}
@@ -61,8 +55,8 @@ export default function ChoicePicker({ label, name, value, options, onChange, ic
           ))}
         </select>
       </label>
-      <div className={Icon ? 'mobile-choice theme-choice' : 'mobile-choice'}>
-        {!Icon && <span>{label}</span>}
+      <div className="mobile-choice">
+        <span>{label}</span>
         <button
           type="button"
           aria-label={`${label}: ${selected.label}`}
@@ -71,7 +65,8 @@ export default function ChoicePicker({ label, name, value, options, onChange, ic
           aria-controls={open ? menuId : undefined}
           onClick={() => setOpen(!open)}
         >
-          {Icon ? <Icon size={18} /> : <>{selected.label}<ChevronDown size={16} /></>}
+          {selected.label}
+          <ChevronDown size={16} />
         </button>
         {open && (
           <div className="choice-options" id={menuId} role="group" aria-label={label}>
@@ -82,7 +77,6 @@ export default function ChoicePicker({ label, name, value, options, onChange, ic
                 aria-pressed={option.value === selected.value}
                 onClick={() => choose(option.value)}
               >
-                {option.icon && <option.icon size={18} />}
                 {option.label}
                 {option.value === selected.value && <Check size={18} />}
               </button>

@@ -25,14 +25,16 @@ export default function CustomerForm({ customer, onSaved, onClose }) {
     setError('')
     try {
       if (editing) {
-        await editCustomer(customer.serial, details)
+        await editCustomer(customer.serial, details, customer.editVersion)
         onSaved('Customer updated.')
         return
       }
 
       const result = await saveCustomers([details])
       if (!result.imported) {
-        setError('This customer is already in customer history.')
+        setError(
+          'This customer already exists. New Ticket search also finds customers hidden from history.',
+        )
         return
       }
       onSaved('Customer saved.')

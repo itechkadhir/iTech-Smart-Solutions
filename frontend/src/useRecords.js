@@ -2,8 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 
 const base = import.meta.env.VITE_API_BASE || '/api'
 
-export async function request(path, options) {
-  const response = await fetch(base + path, options)
+export async function request(path, options, onVersion) {
+  const deadline = AbortSignal.timeout(28000)
+  const signal = options?.signal
+    ? (AbortSignal.any?.([options.signal, deadline]) ?? options.signal)
+    : deadline
+  const response = await fetch(base + path, { ...options, signal })
+  if (response.ok && onVersion) onVersion(response.headers.get('X-Record-Version'))
   if (response.status === 204) return null
   if (!response.headers.get('content-type')?.includes('application/json')) {
     throw new Error('Local API unavailable. Check the backend and try again.')
@@ -12,6 +17,7 @@ export async function request(path, options) {
   if (!response.ok) {
     throw Object.assign(new Error(result.error || 'Request failed.'), {
       status: response.status,
+      code: result.code,
     })
   }
   return result
@@ -21,24 +27,37 @@ function reportPath(ticketId) {
   return `/tickets/${encodeURIComponent(ticketId)}/report`
 }
 
-export function loadServiceReport(ticketId, signal) {
-  return request(reportPath(ticketId), { signal })
+function writeHeaders(version) {
+  const headers = { 'Content-Type': 'application/json' }
+  if (version) headers['X-Record-Version'] = version
+  return headers
 }
 
-export function saveReportRating(ticketId, report, rating) {
+export async function loadServiceReport(ticket, signal, onVersion, onCorrection) {
+  const headers = ticket.generation ? { 'X-Ticket-Generation': ticket.generation } : {}
+  const path = reportPath(ticket.id) + (onCorrection ? '?view=signing' : '')
+  const data = await request(path, { signal, headers }, onVersion)
+  if (onCorrection && data && Object.hasOwn(data, 'report')) {
+    onCorrection(data.correction)
+    return data.report
+  }
+  return data
+}
+
+export function signServiceReport(ticketId, report, signature, reviewed, version) {
   return request(reportPath(ticketId), {
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ report, rating }),
+    headers: writeHeaders(version),
+    body: JSON.stringify({ report, signature, reviewed }),
   })
 }
 
-export function saveServiceReport(ticketId, report) {
+export function saveServiceReport(ticketId, report, version, onVersion) {
   return request(reportPath(ticketId), {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: writeHeaders(version),
     body: JSON.stringify(report),
-  })
+  }, onVersion)
 }
 
 export function saveCustomers(customers) {
@@ -49,10 +68,10 @@ export function saveCustomers(customers) {
   })
 }
 
-export function editCustomer(serial, details) {
+export function editCustomer(serial, details, version) {
   return request(`/customers/${serial}`, {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: writeHeaders(version),
     body: JSON.stringify(details),
   })
 }
@@ -119,20 +138,41 @@ export function useRead(path, { enabled = true, params, revision = 0, delay = 0 
 
 export function useTicketSave(onSaved) {
   const busy = useRef(false)
-  return async function save(method, id, data = {}, duplicate) {
+  return async function save(method, id, data = {}, duplicate, version) {
     if (busy.current) return false
     busy.current = true
     try {
       const url = id == null ? '/tickets' : '/tickets/' + encodeURIComponent(id)
-      await request(url, {
+      const result = await request(url, {
         method,
-        headers: { 'Content-Type': 'application/json' },
+        headers: writeHeaders(version),
         body: JSON.stringify(data),
       })
       onSaved()
-      return true
+      return method === 'PATCH' ? result : true
     } catch (err) {
-      if (err.status === 409 && duplicate) duplicate()
+      if (method === 'POST' && (!err.status || err.status >= 500)) {
+        if (!data.agreement) {
+          window.alert('Could not confirm creation. Check ticket history before trying again.')
+          return false
+        }
+        // A response can be lost after COMMIT. Check the outcome without replaying the POST.
+        const result = await request('/tickets/outcome', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ agreement: data.agreement }),
+          signal: AbortSignal.timeout(8000),
+        }).catch(() => null)
+        if (result?.ticketId) {
+          onSaved()
+          return true
+        }
+        if (!result) {
+          window.alert('Could not confirm creation. Check ticket history before trying again.')
+          return false
+        }
+      }
+      if (err.code === 'duplicate' && duplicate) duplicate()
       else window.alert('Could not save changes. ' + err.message)
       return false
     } finally {

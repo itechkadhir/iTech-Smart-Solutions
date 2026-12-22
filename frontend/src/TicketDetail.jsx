@@ -5,8 +5,7 @@ import { request } from './useRecords.js'
 export default function TicketDetail({ ticket, children, onCancel, history = false }) {
   const [detail, setDetail] = useState(null)
   const [error, setError] = useState('')
-  const complete =
-    !ticket || (!history && Object.hasOwn(ticket, 'address') && Object.hasOwn(ticket, 'feedback'))
+  const complete = !ticket
   const id = ticket?.id
   useEffect(() => {
     if (complete || error) return
@@ -34,5 +33,11 @@ export default function TicketDetail({ ticket, children, onCancel, history = fal
     )
   if (detail?.id !== id) return <p role="status">Loading...</p>
   const { creationSignature, ...fields } = detail
-  return children({ ...fields, ...ticket }, creationSignature)
+  // The list can predate this fetch. Only keep locally updated history status.
+  const current = { ...fields, date: new Date(fields.date) }
+  if (history && ticket.editVersion) {
+    current.status = ticket.status
+    current.editVersion = ticket.editVersion
+  }
+  return children(current, creationSignature)
 }

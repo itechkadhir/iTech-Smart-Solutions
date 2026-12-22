@@ -29,7 +29,7 @@ On **New Ticket**, open **Search** and enter all or part of a mobile number. Mat
 
 ## Ticket request details
 
-In **New Ticket**, select **Service request** and choose **Software**, **Hardware**, or **None** under **Type** to reveal the product, brand, model number and problem fields. **Product sales**, **Project** and **AMC** show those fields directly. The selection is optional. A saved service type appears in **View Tickets**. Changing the request to a different category clears the service type when you save.
+In **New Ticket**, select **Product sales** and choose **Software**, **Hardware**, or **None** under **Type** to browse the product catalog. **None** shows the full catalog. **Service request**, **Project**, **AMC** and **Warranty** use manual product names. Only **Warranty** shows product serial numbers. Enter one per unit, one per line. Older serial numbers on other request types remain stored. Existing tickets retain their saved product details and Type when edited without changing the request type.
 
 ## Service Report
 

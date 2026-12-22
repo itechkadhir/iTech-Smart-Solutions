@@ -32,6 +32,11 @@ function TicketRow({ ticket, onViewTickets, onAction }) {
             <time dateTime={ticket.date.toISOString()}>
               {dateFormat.format(ticket.date)}
             </time>
+            {typeof ticket.approved === 'boolean' && (
+              <span data-approved={ticket.approved}>
+                {ticket.approved ? 'Approved' : 'Not approved'}
+              </span>
+            )}
           </div>
         </div>
         <PriorityBadge ticket={ticket} />

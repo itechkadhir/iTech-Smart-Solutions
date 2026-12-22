@@ -18,6 +18,10 @@ export const departmentOptions = [
   'SOFTWARE',
 ]
 
+export function allowsTicketApproval(requestType) {
+  return requestType === 'Service request' || requestType === 'Service request / Calls'
+}
+
 export const serviceCallTypes = [
   'On-Call Service',
   'Annual Maintenance Contract',

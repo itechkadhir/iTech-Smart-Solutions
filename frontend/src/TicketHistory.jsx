@@ -8,6 +8,7 @@ import {
   Ticket,
   X,
 } from 'lucide-react'
+import { allowsTicketApproval } from '../../shared/recordOptions.mjs'
 import { contactFields, productFields, serviceFields, TicketFields } from './TicketFields.jsx'
 import { customerKey } from './tickets.js'
 import { useRecordPage } from './usePages.js'
@@ -15,6 +16,8 @@ import Pagination from './Pagination.jsx'
 import TicketDetail from './TicketDetail.jsx'
 import RecordTools from './RecordTools.jsx'
 import SignaturePreview from './signing/SignaturePreview.jsx'
+import { SavedTicketAgreement } from './signing/TicketAgreement.jsx'
+import { TicketSummary } from './signing/TicketSummary.jsx'
 import './TicketHistory.css'
 
 export function PriorityBadge({ ticket }) {
@@ -34,7 +37,7 @@ function TicketStatus({ ticket, onUpdate }) {
         <button
           type="button"
           aria-pressed={ticket.status === 'Pending'}
-          onClick={() => onUpdate(ticket.id, { status: 'Pending' })}
+          onClick={() => onUpdate(ticket.id, { status: 'Pending' }, ticket.editVersion)}
         >
           <Clock3 size={16} /> Pending
         </button>
@@ -42,7 +45,7 @@ function TicketStatus({ ticket, onUpdate }) {
           className="primary"
           type="button"
           aria-pressed={ticket.status === 'Completed'}
-          onClick={() => onUpdate(ticket.id, { status: 'Completed' })}
+          onClick={() => onUpdate(ticket.id, { status: 'Completed' }, ticket.editVersion)}
         >
           <CheckCircle2 size={16} /> Completed
         </button>
@@ -62,8 +65,9 @@ const dateFormat = new Intl.DateTimeFormat('en-IN', {
   hour: 'numeric', minute: '2-digit',
 })
 
-function HistoryEntry({ ticket, expanded, onUpdate, onReport }) {
+function HistoryEntry({ ticket, expanded, onUpdate, onApproved, onReport }) {
   const [opened, setOpened] = useState(expanded)
+  const [revision, setRevision] = useState(0)
   const date = dateFormat.format(ticket.date)
 
   return (
@@ -89,11 +93,15 @@ function HistoryEntry({ ticket, expanded, onUpdate, onReport }) {
         <ChevronDown className="history-chevron" size={18} />
       </summary>
       {(expanded || opened) && (
-        <TicketDetail ticket={ticket} history>
+        <TicketDetail key={revision} ticket={ticket} history>
           {(detail, signature) => (
             <HistoryInfo
               ticket={detail}
               signature={signature}
+              onApproved={() => {
+                setRevision(value => value + 1)
+                onApproved()
+              }}
               onReport={onReport}
               onUpdate={onUpdate}
             />
@@ -104,9 +112,27 @@ function HistoryEntry({ ticket, expanded, onUpdate, onReport }) {
   )
 }
 
-function HistoryInfo({ ticket, signature, onReport, onUpdate }) {
+function OriginalAgreement({ summary }) {
+  const [open, setOpen] = useState(false)
   return (
-    <div className="history-info">
+    <details onToggle={event => setOpen(event.currentTarget.open)}>
+      <summary>Original ticket agreement <ChevronDown size={16} /></summary>
+      {open && (
+        <div className="saved-feedback">
+          <TicketSummary summary={summary} historical />
+        </div>
+      )}
+    </details>
+  )
+}
+
+const historyFields = [...serviceFields, ['approval', 'Customer agreement']]
+
+function HistoryInfo({ ticket, signature, onApproved, onReport, onUpdate }) {
+  const canApprove = allowsTicketApproval(ticket.requestType)
+  const later = Boolean(ticket.originalSummary?.ticketId)
+  return (
+    <div className="history-info" data-approved={Boolean(signature)}>
       <div className="line">
         <h3>{ticket.requestType}</h3>
         <button
@@ -120,21 +146,33 @@ function HistoryInfo({ ticket, signature, onReport, onUpdate }) {
         </button>
       </div>
       {ticket.issue && <p>{ticket.issue}</p>}
-      <TicketFields ticket={ticket} fields={serviceFields} />
+      <TicketFields
+        ticket={{ ...ticket, approval: signature ? 'Approved' : 'Not approved' }}
+        fields={canApprove || signature ? historyFields : serviceFields}
+      />
       {(ticket.products ?? [ticket]).map((line, index) => (
         <TicketFields
           key={line.id}
           title={ticket.products ? 'Product ' + (index + 1) : undefined}
-          ticket={{ ...line, serialNumbers: line.serials?.join(', ') }}
+          ticket={{
+            ...line,
+            serialNumbers: ticket.requestType === 'Warranty' ? line.serials?.join(', ') : undefined,
+          }}
           fields={productFields}
         />
       ))}
       <TicketFields ticket={ticket} fields={contactFields} />
+      {canApprove && !signature && !ticket.approvalUnavailable && (
+        <SavedTicketAgreement key={ticket.editVersion} ticket={ticket} onApproved={onApproved} />
+      )}
       {signature && (
-        <SignaturePreview strokes={signature} label="Ticket creation signature">
+        <SignaturePreview strokes={signature} label={later ? 'Ticket approval signature' : 'Ticket creation signature'}>
           <strong>Customer e-signature</strong>
-          <p>At ticket creation · View only</p>
+          <p>{later ? 'After ticket creation' : 'At ticket creation'} · View only</p>
         </SignaturePreview>
+      )}
+      {signature && ticket.originalSummary && (
+        <OriginalAgreement summary={ticket.originalSummary} />
       )}
       <TicketStatus ticket={ticket} onUpdate={onUpdate} />
     </div>
@@ -145,6 +183,7 @@ export default function TicketHistory({
   customer,
   onClose,
   onStatusChange,
+  onApproved,
   onReport,
 }) {
   const dialog = useRef(null)
@@ -158,9 +197,10 @@ export default function TicketHistory({
   const history = (data?.rows ?? [])
     .map(row => ({ ...row, ...updates.get(row.id), date: new Date(row.date) }))
 
-  async function update(id, changes) {
-    if (!await onStatusChange(id, changes)) return false
-    setUpdates(previous => new Map(previous).set(id, { ...previous.get(id), ...changes }))
+  async function update(id, changes, version) {
+    const saved = await onStatusChange(id, changes, version)
+    if (!saved) return false
+    setUpdates(previous => new Map(previous).set(id, { ...previous.get(id), ...saved }))
     return true
   }
 
@@ -203,6 +243,7 @@ export default function TicketHistory({
             ticket={ticket}
             expanded={index === 0}
             onUpdate={update}
+            onApproved={onApproved}
             onReport={onReport}
           />
         ))}

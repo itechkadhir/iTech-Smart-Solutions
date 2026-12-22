@@ -1,3 +1,4 @@
+import { streamRows } from './runtime.js'
 import { legacyTicketMatch } from './customerLookup.js'
 import { recordPageSize } from '../shared/recordOptions.mjs'
 import { orderBy, seekAfter, ticketFilters, ticketOrder } from './recordOrder.js'
@@ -24,19 +25,16 @@ export async function dashboardRows(db, zone) {
   return rows.map((row) => ({ ...row, date: ticketTimestamp(row.date) }))
 }
 
-// Leave legacy collection reads unchanged for earlier clients.
-export async function ticketRows(db, view, format) {
+// Current clients use cursor pages. Keep the collection contract for older clients.
+export function ticketRows(db, view, format, res) {
   if (view === 'summary') {
-    // Keep UTC timestamps so fiscal, custom and month boundaries use the browser's zone.
-    const [rows] = await db.query('SELECT date, status FROM tickets')
-    return rows.map(({ date, status }) => ({ date: ticketTimestamp(date), status }))
+    return streamRows(db, res, 'SELECT date, status FROM tickets', [],
+      ({ date, status }) => ({ date: ticketTimestamp(date), status }))
   }
-  const fields =
-    view === 'list'
-      ? 'id, customer, name, mobile, email, historyKey, department, priority, requestType, issue, date, status'
-      : '*'
-  const [rows] = await db.query(`SELECT ${fields} FROM tickets ORDER BY createdAt DESC`)
-  return rows.map(format)
+  const fields = view === 'list'
+    ? 'id, customer, name, mobile, email, historyKey, department, priority, requestType, issue, date, status'
+    : '*'
+  return streamRows(db, res, `SELECT ${fields} FROM tickets ORDER BY createdAt DESC`, [], format)
 }
 
 export function ticketTimestamp(date) {

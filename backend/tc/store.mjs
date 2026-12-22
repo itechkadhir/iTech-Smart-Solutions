@@ -39,7 +39,7 @@ async function readVersion(db, owner, revision, pending) {
   }
 }
 
-async function load(db, owner, actor, mutation, { includeStars = true, pendingReads }) {
+async function load(db, owner, actor, mutation, { includeStars = true, pendingReads, recent }) {
   const [[head]] = await db.execute(
     'SELECT revision FROM tc_revisions WHERE ' + scope + (mutation ? ' FOR UPDATE' : ''),
     owner,
@@ -47,10 +47,15 @@ async function load(db, owner, actor, mutation, { includeStars = true, pendingRe
   if (mutation) requireThat(head?.revision === mutation.expectedRevision, 409)
   if (!head) return { revision: 0, lists: [], tasks: [], stars: [] }
 
-  const contents =
-    pendingReads && !mutation
+  // Every mutation still reads and locks the revision. Cache only immutable
+  // board content from a committed transaction, never permissions or stars.
+  const key = JSON.stringify([...owner, head.revision])
+  let contents = recent?.key === key && recent.until > Date.now() ? recent.contents : null
+  if (!contents) {
+    contents = pendingReads && !mutation
       ? await readVersion(db, owner, head.revision, pendingReads)
       : await readContents(db, owner)
+  }
   const state = { revision: head.revision, ...contents, stars: [] }
   if (mutation || includeStars) {
     const [stars] = await db.execute(
@@ -162,6 +167,19 @@ export async function board(pool, identity, mutation, recheck, options = {}) {
     }
     await recheck()
     await db.commit()
+    if (mutation && (state.tasks.length >= 1800 || state.lists.length >= 90)) {
+      console.warn(JSON.stringify({
+        event: 'board-near-capacity', tasks: state.tasks.length, lists: state.lists.length,
+      }))
+    }
+    if (options.recent && state.revision > 0) {
+      const key = JSON.stringify([...owner, state.revision])
+      if (options.recent.key !== key || options.recent.until <= Date.now()) {
+        options.recent.key = key
+        options.recent.contents = { lists: state.lists, tasks: state.tasks }
+        options.recent.until = Date.now() + 5000
+      }
+    }
     return visible(state)
   } catch (error) {
     await db.rollback()

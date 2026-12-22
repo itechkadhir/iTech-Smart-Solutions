@@ -16,6 +16,9 @@ async function privatePort() {
   return [3001, 3306, 5173].includes(port) ? privatePort() : port
 }
 
+if (process.env.NODE_ENV === 'test' || process.env.ITECH_ISOLATED_TEST === '1') {
+  throw Error('The staff launcher uses operational data. Run npm test for disposable staging.')
+}
 const config = parseEnv(readFileSync('../backend/.env', 'utf8'))
 if (
   config.DB_HOST !== host ||
@@ -47,7 +50,7 @@ function startPrivateApi(apiPort) {
   return spawn(process.execPath, ['server.js'], {
     cwd: resolve('../backend'),
     windowsHide: true,
-    stdio: ['ignore', 'pipe', 'inherit'],
+    stdio: ['ignore', 'pipe', 'inherit', 'ipc'],
     env: {
       SIGNING_ENABLED: 'true',
       SIGNING_STAFF_ORIGIN: 'http://127.0.0.1:5173',
@@ -76,6 +79,7 @@ try {
       }),
     ])
   }
+  api?.stdout.resume()
   if (!(await fetch(target + '/api/health')).ok) throw Error('Health check failed')
   const access = await fetch(target + '/api/tc/availability')
   if (access.ok) {
@@ -105,7 +109,7 @@ try {
   await vite?.close()
   if (api?.pid && api.exitCode === null && api.signalCode === null) {
     const exited = once(api, 'exit')
-    api.kill()
+    if (api.connected) api.send('shutdown')
     await exited
   }
 }

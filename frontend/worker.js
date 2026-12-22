@@ -54,6 +54,13 @@ async function health(env) {
 async function forward(request, url, env) {
   const contentType = request.headers.get('Content-Type')
   const outgoing = contentType ? { 'Content-Type': contentType } : {}
+  const report = /^\/api\/tickets\/[^/]+\/report$/.test(url.pathname)
+  const quotation = /^\/api\/quotations\/[1-9]\d{0,9}$/.test(url.pathname)
+  if (quotation || report || /^\/api\/(customers|tickets)\/[^/]+$/.test(url.pathname)) {
+    for (const name of ['X-Record-Version', 'X-Ticket-Generation']) {
+      if (request.headers.has(name)) outgoing[name] = request.headers.get(name)
+    }
+  }
   const signing = url.pathname.startsWith('/api/signatures/')
   const stream = signing && ['/api/signatures/generate', '/api/signatures/agreement'].includes(url.pathname)
   if (signing) {
@@ -84,7 +91,17 @@ async function forward(request, url, env) {
         ? request.signal
         : AbortSignal.timeout(30000),
     })
-    if (response.status === 204) return new Response(null, { status: 204, headers })
+    const requestId = response.headers.get('X-Request-ID')
+    const version = (quotation || report || url.pathname === '/api/signatures/ack') && response.headers.get('X-Record-Version')
+    const responseHeaders = { ...headers }
+    if (signing) {
+      for (const name of ['X-Mail-Attempt', 'Retry-After']) {
+        if (response.headers.has(name)) responseHeaders[name] = response.headers.get(name)
+      }
+    }
+    if (requestId) responseHeaders['X-Request-ID'] = requestId
+    if (version) responseHeaders['X-Record-Version'] = version
+    if (response.status === 204) return new Response(null, { status: 204, headers: responseHeaders })
     if (stream && response.ok &&
         response.headers.get('Content-Type')?.startsWith('application/x-ndjson')) {
       return new Response(response.body, {
@@ -94,7 +111,7 @@ async function forward(request, url, env) {
     if (!response.headers.get('Content-Type')?.includes('application/json')) {
       return failure(502, 'Unexpected response from the local API.')
     }
-    const resultHeaders = { ...headers, 'Content-Type': 'application/json; charset=utf-8' }
+    const resultHeaders = { ...responseHeaders, 'Content-Type': 'application/json; charset=utf-8' }
     if (isTeam && response.ok && url.pathname === '/api/tc/availability') {
       const session = response.headers.get('Set-Cookie')?.split(';')[0]
       if (/^itech_tc=[a-f0-9-]{36}$/.test(session)) {
@@ -129,12 +146,18 @@ export default {
     const teamRoute = /^\/api\/tc\/(availability|state|search|tasks\/[a-zA-Z0-9_-]{1,80})$/.test(url.pathname)
     const staffRoute = request.method === 'POST' &&
       /^\/api\/signatures\/(generate|agreement|agreement-email|agreement-device|ack|revoke|email)$/.test(url.pathname)
+    const quotationRoute =
+      (request.method === 'POST' && /^\/api\/quotations(?:\/search)?$/.test(url.pathname)) ||
+      (['GET', 'PUT', 'DELETE'].includes(request.method) &&
+        /^\/api\/quotations\/[1-9]\d{0,9}$/.test(url.pathname))
     const productRoute =
       (request.method === 'GET' && url.pathname === '/api/products') ||
       (request.method === 'POST' && /^\/api\/products\/(categories|types)$/.test(url.pathname)) ||
       (['PUT', 'DELETE'].includes(request.method) &&
         /^\/api\/products\/(categories|types)\/[1-9]\d*$/.test(url.pathname))
-    if (!staffRoute && !teamRoute && !productRoute && !/^\/api\/(tickets|customers)(\/|$)/.test(url.pathname)) {
+    const readiness = request.method === 'GET' && url.pathname === '/api/ready'
+    if (!readiness && !staffRoute && !teamRoute && !productRoute && !quotationRoute &&
+        !/^\/api\/(tickets|customers)(\/|$)/.test(url.pathname)) {
       return failure(404, 'Unknown API endpoint.')
     }
     return forward(request, url, env)

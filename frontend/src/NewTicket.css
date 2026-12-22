@@ -201,6 +201,10 @@ body:has(.new-ticket[open]) {
   gap: 7px;
 }
 
+.request-types label:last-child:has(input[name="requestType"]) {
+  grid-column: 1 / -1;
+}
+
 .request-types label {
   display: flex;
   align-items: center;
