@@ -6,7 +6,7 @@ import logo from './assets/itech-smart.png?inline'
 import { quotationDefinition } from './quotationDefinition.js'
 import { reportDefinition } from './reportDefinition.js'
 import { reportTicket } from './tickets.js'
-import { ticketDefinition } from './ticketDefinition.js'
+import { renderTicketPdf } from './ticketDefinition.js'
 import { displayTerms } from './serviceTerms.js'
 
 pdfMake.addVirtualFileSystem({
@@ -60,7 +60,7 @@ export async function createReportPdf(ticket, report, amounts, signature, stamp,
 }
 
 export function createTicketPdf(ticket, signature) {
-  return renderPdf(ticketDefinition(ticket, signature, logo))
+  return renderTicketPdf(ticket, signature, logo, renderPdf)
 }
 
 export async function createQuotationPdf(quote) {
