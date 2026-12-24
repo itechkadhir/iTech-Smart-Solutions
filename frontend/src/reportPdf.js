@@ -1,11 +1,13 @@
-import pdfMake from 'pdfmake/build/pdfmake'
+import pdfMake from 'pdfmake/build/pdfmake.min.js'
 import regular from '@fontsource/noto-serif/files/noto-serif-latin-400-normal.woff?inline'
 import bold from '@fontsource/noto-serif/files/noto-serif-latin-700-normal.woff?inline'
 import currency from '@fontsource/noto-serif/files/noto-serif-latin-ext-700-normal.woff?inline'
 import logo from './assets/itech-smart.png?inline'
 import { quotationDefinition } from './quotationDefinition.js'
 import { reportDefinition } from './reportDefinition.js'
-import { serviceTerms } from './serviceTerms.js'
+import { reportTicket } from './tickets.js'
+import { ticketDefinition } from './ticketDefinition.js'
+import { displayTerms } from './serviceTerms.js'
 
 pdfMake.addVirtualFileSystem({
   'regular.woff': regular.split(',')[1],
@@ -42,17 +44,23 @@ async function registerFont(name) {
   registered.add(name)
 }
 
-export async function createReportPdf(ticket, report, amounts, signature) {
+export async function createReportPdf(ticket, report, amounts, signature, stamp, engineerStrokes) {
   const signed = report.signed
   const definition = reportDefinition(
-    signed?.snapshot.ticket ?? ticket,
+    reportTicket(ticket, signed),
     signed?.pricing ? { ...report, pricing: signed.pricing } : report,
     signed?.snapshot.amounts ?? amounts,
     logo,
-    signed?.snapshot.terms ?? serviceTerms,
+    displayTerms(signed?.snapshot.terms),
     signed ?? signature,
+    signed && stamp,
+    signed && engineerStrokes,
   )
   return renderPdf(definition)
+}
+
+export function createTicketPdf(ticket, signature) {
+  return renderPdf(ticketDefinition(ticket, signature, logo))
 }
 
 export async function createQuotationPdf(quote) {

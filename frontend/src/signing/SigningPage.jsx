@@ -40,7 +40,7 @@ function Report({ data }) {
     ['Service date', report.date],
     ['Company name', ticket.name],
     ['Contact person', ticket.contact],
-    ['Address', ticket.address],
+    ['Address details', ticket.address],
     ['Mobile', ticket.mobile],
     ['Email', ticket.email],
     ['Service product description', report.product],
@@ -179,7 +179,7 @@ export default function SigningPage({ initialData = null, submit, agreement = fa
       <section className="panel">
         <img src={logo} alt="iTech Smart Solutions India (P) Ltd." />
         <p>iTech Smart Solutions India (P) Ltd.</p>
-        <h1>{agreement ? 'Ticket agreement' : 'Service Report'}</h1>
+        <h1>{agreement ? 'Ticket acknowledgement' : 'Service Report'}</h1>
         {result ? (
           <>
             <p role="status">{result}</p>

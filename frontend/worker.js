@@ -61,6 +61,9 @@ async function forward(request, url, env) {
       if (request.headers.has(name)) outgoing[name] = request.headers.get(name)
     }
   }
+  if (/^\/api\/products\/(categories|types)\/[1-9]\d*$/.test(url.pathname) && request.headers.has('X-Record-Version')) {
+    outgoing['X-Record-Version'] = request.headers.get('X-Record-Version')
+  }
   const signing = url.pathname.startsWith('/api/signatures/')
   const stream = signing && ['/api/signatures/generate', '/api/signatures/agreement'].includes(url.pathname)
   if (signing) {

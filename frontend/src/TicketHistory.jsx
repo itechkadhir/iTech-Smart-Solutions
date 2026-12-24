@@ -4,19 +4,22 @@ import {
   CheckCircle2,
   ChevronDown,
   Clock3,
+  Download,
   FileText,
+  Printer,
   Ticket,
   X,
 } from 'lucide-react'
 import { allowsTicketApproval } from '../../shared/recordOptions.mjs'
-import { contactFields, productFields, serviceFields, TicketFields } from './TicketFields.jsx'
-import { customerKey } from './tickets.js'
+import { contactFields, serviceFields, TicketFields, ticketProductFields } from './TicketFields.jsx'
+import { customerKey, requestTypeLabel, ticketStatusLabel, visibleServiceType, visibleTicketIssue } from './tickets.js'
 import { useRecordPage } from './usePages.js'
 import Pagination from './Pagination.jsx'
 import TicketDetail from './TicketDetail.jsx'
 import RecordTools from './RecordTools.jsx'
 import SignaturePreview from './signing/SignaturePreview.jsx'
 import { SavedTicketAgreement } from './signing/TicketAgreement.jsx'
+import { displayTerms } from './serviceTerms.js'
 import { TicketSummary } from './signing/TicketSummary.jsx'
 import './TicketHistory.css'
 
@@ -69,6 +72,7 @@ function HistoryEntry({ ticket, expanded, onUpdate, onApproved, onReport }) {
   const [opened, setOpened] = useState(expanded)
   const [revision, setRevision] = useState(0)
   const date = dateFormat.format(ticket.date)
+  const status = ticketStatusLabel(ticket.status)
 
   return (
     <details
@@ -86,9 +90,11 @@ function HistoryEntry({ ticket, expanded, onUpdate, onApproved, onReport }) {
         </div>
         <div className="job-badges">
           {ticket.status !== 'Completed' && <PriorityBadge ticket={ticket} />}
-          <span className="history-status" data-status={ticket.status} aria-live="polite">
-            {ticket.status}
-          </span>
+          {status && (
+            <span className="history-status" data-status={status} aria-live="polite">
+              {status}
+            </span>
+          )}
         </div>
         <ChevronDown className="history-chevron" size={18} />
       </summary>
@@ -112,42 +118,103 @@ function HistoryEntry({ ticket, expanded, onUpdate, onApproved, onReport }) {
   )
 }
 
-function OriginalAgreement({ summary }) {
+function OriginalAgreement({ summary, ticket }) {
   const [open, setOpen] = useState(false)
   return (
     <details onToggle={event => setOpen(event.currentTarget.open)}>
-      <summary>Original ticket agreement <ChevronDown size={16} /></summary>
+      <summary>Original ticket acknowledgement <ChevronDown size={16} /></summary>
       {open && (
         <div className="saved-feedback">
-          <TicketSummary summary={summary} historical />
+          <TicketSummary
+            summary={{
+              ...summary,
+              terms: displayTerms(summary.terms),
+              serviceCategory: visibleServiceType(summary),
+              issue: visibleTicketIssue(summary, ticket),
+            }}
+            historical
+          />
         </div>
       )}
     </details>
   )
 }
 
-const historyFields = [...serviceFields, ['approval', 'Customer agreement']]
+function TicketDocuments({ ticket, signature, onReport }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function output(print) {
+    if (busy) return
+    const viewer = print ? window.open('', '_blank') : null
+    if (print && !viewer) {
+      setError('Allow pop-ups to print, or export the PDF and print it from your device.')
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      const { createTicketPdf } = await import('./reportPdf.js')
+      const pdf = await createTicketPdf(ticket, signature)
+      if (viewer) {
+        // Limit the lifetime of print URLs that can contain a customer signature.
+        const stream = await pdf.getStream()
+        stream.setOpenActionAsPrint()
+        const url = URL.createObjectURL(await pdf.getBlob())
+        setTimeout(() => URL.revokeObjectURL(url), 60000)
+        viewer.location.replace(url)
+      } else {
+        await pdf.download('Ticket-' + ticket.id.replace(/[^\w.-]+/g, '-') + '.pdf')
+      }
+    } catch {
+      viewer?.close()
+      setError('Could not prepare the ticket PDF. Please try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="line">
+      <button
+        type="button"
+        className="secondary report-button"
+        aria-haspopup="dialog"
+        onClick={() => onReport(ticket)}
+      >
+        <FileText size={16} aria-hidden="true" />
+        Service Report
+      </button>
+      <button type="button" className="secondary" disabled={busy} onClick={() => output(false)}>
+        <Download size={16} /> Export PDF
+      </button>
+      <button type="button" className="secondary" disabled={busy} onClick={() => output(true)}>
+        <Printer size={16} /> Print
+      </button>
+      {error && <p role="alert">{error}</p>}
+    </div>
+  )
+}
+
+const historyFields = [...serviceFields, ['approval', 'Customer acknowledgement']]
 
 function HistoryInfo({ ticket, signature, onApproved, onReport, onUpdate }) {
   const canApprove = allowsTicketApproval(ticket.requestType)
+  const issue = visibleTicketIssue(ticket)
   const later = Boolean(ticket.originalSummary?.ticketId)
   return (
     <div className="history-info" data-approved={Boolean(signature)}>
       <div className="line">
-        <h3>{ticket.requestType}</h3>
-        <button
-          type="button"
-          className="secondary report-button"
-          aria-haspopup="dialog"
-          onClick={() => onReport(ticket)}
-        >
-          <FileText size={16} aria-hidden="true" />
-          Service Report
-        </button>
+        <h3>{requestTypeLabel(ticket.requestType)}</h3>
+        <TicketDocuments ticket={ticket} signature={signature} onReport={onReport} />
       </div>
-      {ticket.issue && <p>{ticket.issue}</p>}
+      {issue && <p>{issue}</p>}
       <TicketFields
-        ticket={{ ...ticket, approval: signature ? 'Approved' : 'Not approved' }}
+        ticket={{
+          ...ticket,
+          serviceCategory: visibleServiceType(ticket),
+          approval: signature ? 'Approved' : 'Not approved',
+        }}
         fields={canApprove || signature ? historyFields : serviceFields}
       />
       {(ticket.products ?? [ticket]).map((line, index) => (
@@ -158,7 +225,7 @@ function HistoryInfo({ ticket, signature, onApproved, onReport, onUpdate }) {
             ...line,
             serialNumbers: ticket.requestType === 'Warranty' ? line.serials?.join(', ') : undefined,
           }}
-          fields={productFields}
+          fields={ticketProductFields(ticket.requestType)}
         />
       ))}
       <TicketFields ticket={ticket} fields={contactFields} />
@@ -172,7 +239,7 @@ function HistoryInfo({ ticket, signature, onApproved, onReport, onUpdate }) {
         </SignaturePreview>
       )}
       {signature && ticket.originalSummary && (
-        <OriginalAgreement summary={ticket.originalSummary} />
+        <OriginalAgreement summary={ticket.originalSummary} ticket={ticket} />
       )}
       <TicketStatus ticket={ticket} onUpdate={onUpdate} />
     </div>

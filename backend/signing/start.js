@@ -30,7 +30,7 @@ export async function startSigning(db, env) {
       listeners.push(listener)
       config.agreementOrigin = () => listener.listening ? origin : null
     } catch {
-      console.warn('Agreement signing unavailable. Check the HTTPS origin and port 3013. Using local preview.')
+      console.warn('Acknowledgement signing unavailable. Check the HTTPS origin and port 3013. Using local preview.')
     }
   } else if (config.preview && env.AGREEMENT_WIFI_IP) {
     try {

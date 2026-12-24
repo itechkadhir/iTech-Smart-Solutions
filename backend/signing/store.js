@@ -1,9 +1,10 @@
-import { randomBytes, randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { check, consent, digest, invalid, tokenHash } from './validation.js'
 import { generation, reportState, ticketVersion, transaction } from '../recordVersions.js'
 import { reviewedReport, signedReport } from './snapshot.js'
 import { storeReport } from '../serviceReports.js'
 import { approveSavedTicket, checkSavedTicket, prepareSavedTicket } from './savedTicket.js'
+import { consumeLink, findLink, forgetLink, markViewed, rememberLink, reviewHash } from './approvalLinks.js'
 import { serviceTerms } from '../../shared/reports/serviceTerms.mjs'
 
 function write(stream, event) {
@@ -33,6 +34,7 @@ const savedConsent = {
 
 export function liveTransfers(db, config) {
   const sessions = new Map()
+  let creating = 0
   const byTicket = new Map()
   const approvals = new Map()
   const pendingTickets = new Map()
@@ -50,6 +52,7 @@ export function liveTransfers(db, config) {
     clearInterval(session.keepAlive)
     session.receipt?.finish(false)
     clearTimeout(session.expiry)
+    clearTimeout(session.handoff)
     if (session.stream && !session.stream.destroyed && !session.stream.writableEnded) {
       write(session.stream, { type: reason, input })
       session.stream.end()
@@ -58,9 +61,14 @@ export function liveTransfers(db, config) {
 
   // A sent link belongs to the server. Release the HTTP response
   // completely when staff leave, retaining only the time-limited approval.
-  function disconnected(session) {
-    if (sessions.get(session.id) !== session) return
-    if (!session.emailed) return close(session)
+  function disconnected(session, stream) {
+    if (sessions.get(session.id) !== session || session.stream !== stream) return
+    if (!session.emailed && !session.resumeHash) {
+      if (!session.savedTicket) return close(session)
+      // The browser can close before its keepalive email POST reaches us.
+      session.handoff = setTimeout(() => close(session), 60000)
+      session.handoff.unref()
+    }
     clearInterval(session.keepAlive)
     session.keepAlive = null
     session.stream = null
@@ -83,7 +91,8 @@ export function liveTransfers(db, config) {
   function active(id) {
     const session = sessions.get(id)
     check(
-      session && session.deadline > Date.now() && (session.emailed || !session.stream.destroyed),
+      session && session.deadline > Date.now() &&
+        (session.emailed || session.resumeHash || session.handoff || !session.stream.destroyed),
       invalid,
       410,
     )
@@ -103,20 +112,22 @@ export function liveTransfers(db, config) {
   async function open(ticketId, stream) {
     const { snapshot, hash, created, version } = await readReport(db, ticketId)
     if (stream.destroyed) return
+    // Supersede only the report link. Ticket approval has its own lifetime.
+    await db.execute('DELETE FROM report_email_links WHERE ticketId = ?', [snapshot.ticket.id])
+    if (stream.destroyed) return
     const previous = byTicket.get(snapshot.ticket.id)
     if (previous) close(previous, 'replaced')
     clearCorrection('report:' + snapshot.ticket.id)
-    begin({ ticketId: snapshot.ticket.id, hash, created, version }, stream, snapshot)
+    begin({ ticketId: snapshot.ticket.id, hash, created, version, durable: true }, stream, snapshot)
   }
 
   function agreementOrigin() {
     return config.preview ? config.agreementOrigin?.() : config.origin
   }
 
-  function openAgreement(draft, values, lines, stream, recipient, device = false, existing) {
-    if (stream.destroyed) return
+  function ticketSummary(draft, values, lines, existing) {
     const { name, contact, requestType, serviceCategory, issue } = values
-    const summary = {
+    return {
       ...(existing && { ticketId: values.id }),
       name, contact, requestType, serviceCategory, issue,
       terms: serviceTerms,
@@ -127,21 +138,39 @@ export function liveTransfers(db, config) {
         product, brand, model, quantity, problem,
       })),
     }
+  }
+
+  async function openAgreement(draft, values, lines, stream, options) {
+    const { recipient, device, existing, resumable, savedTicket, durable } = options
+    if (stream.destroyed) return
+    // Optional amount fields omitted by older clients are stored as SQL NULL.
+    const summary = ticketSummary(draft, durable
+      ? { approximateServiceCharge: null, advanceAmount: null, ...values }
+      : values, lines, existing)
     const origin = device ? null : agreementOrigin()
     if (existing) {
+      // A replacement (including Sign on Device) invalidates a previous
+      // email even if its issuing process is no longer running.
+      if (!savedTicket) await db.execute('DELETE FROM ticket_email_links WHERE ticketId = ?', [existing.id])
+      if (stream.destroyed) return
       clearCorrection('ticket:' + existing.id)
       const previous = pendingTickets.get(existing.id)
       if (previous) close(previous, 'replaced')
     }
     const hash = existing ? null : digest(JSON.stringify([draft, lines]))
-    begin({ summary, recipient, origin, device, hash, existing }, stream)
+    // Only staff receive the reconnect key. It never appears in the emailed URL.
+    const resume = resumable && origin && recipient && !existing && !device
+      ? randomBytes(32).toString('base64url')
+      : undefined
+    begin({ summary, recipient, origin, device, hash, existing, savedTicket, durable }, stream, undefined, resume)
   }
 
   // Called synchronously inside the insert transaction after resolving current
   // catalog names. Only the staff stream receives the single-use creation proof.
   function reserveAgreement(proof, draft, lines) {
     const session = approvals.get(digest(proof).toString('hex'))
-    if (!session || session.reserved || session.deadline <= Date.now() || session.stream.destroyed) {
+    if (!session || session.reserved || session.deadline <= Date.now() ||
+        (!session.resumeHash && session.stream.destroyed)) {
       return false
     }
     if (!session.hash.equals(digest(JSON.stringify([draft, lines])))) {
@@ -158,8 +187,47 @@ export function liveTransfers(db, config) {
     }
   }
 
-  function begin(metadata, stream, snapshot) {
-    check(sessions.size < 500, 'Too many open signing requests. Try again later.', 503)
+  function attach(session, stream) {
+    const previous = session.stream
+    session.stream = stream
+    clearTimeout(session.expiry)
+    clearInterval(session.keepAlive)
+    previous?.end()
+    stream.set({ 'Content-Type': 'application/x-ndjson', 'X-Accel-Buffering': 'no' })
+    stream.once('close', () => disconnected(session, stream))
+    session.keepAlive = setInterval(() => {
+      if (Date.now() >= session.deadline) close(session, 'expired')
+      else stream.write('\n')
+    }, 15000)
+  }
+
+  function resumeAgreement(id, resume, stream) {
+    const session = active(id)
+    check(session.resumeHash && !session.reserved &&
+      timingSafeEqual(session.resumeHash, tokenHash(resume)), invalid, 410)
+    if (stream.destroyed) return
+    attach(session, stream)
+    if (session.approval) return issueApproval(session)
+    if (session.correction) return sendCorrection(session)
+    // Do not replay 'ready': that event sends the email.
+    if (session.viewed) write(stream, { type: 'viewed' })
+    else stream.write('\n')
+  }
+
+  function checkCapacity() {
+    check(sessions.size + creating < 500, 'Too many open signing requests. Try again later.', 503)
+  }
+
+  // Reserve capacity across the ticket transaction so a concurrent request
+  // cannot take the last slot after the new job has been committed.
+  function reserveSlot() {
+    checkCapacity()
+    creating++
+    return () => { creating-- }
+  }
+
+  function begin(metadata, stream, snapshot, resume) {
+    checkCapacity()
     const token = randomBytes(32).toString('base64url')
     const id = tokenHash(token).toString('hex')
     const deadline = Date.now() + config.hours * 3600000
@@ -167,19 +235,14 @@ export function liveTransfers(db, config) {
     const session = {
       id,
       ...metadata,
-      stream,
+      resumeHash: resume && tokenHash(resume),
       deadline,
       expiresAt,
     }
     sessions.set(id, session)
     if (session.ticketId) byTicket.set(session.ticketId, session)
     if (session.existing) pendingTickets.set(session.existing.id, session)
-    stream.set({ 'Content-Type': 'application/x-ndjson', 'X-Accel-Buffering': 'no' })
-    stream.once('close', () => disconnected(session))
-    session.keepAlive = setInterval(() => {
-      if (Date.now() >= deadline) close(session, 'expired')
-      else stream.write('\n')
-    }, 15000)
+    attach(session, stream)
     if (session.device) {
       // The staff dialog receives the same review without issuing a customer link.
       return write(stream, { type: 'ready', id, review: ticketReview(session) })
@@ -188,6 +251,8 @@ export function liveTransfers(db, config) {
       type: 'ready',
       id,
       token,
+      resume,
+      savedTicket: session.savedTicket,
       expiresAt,
       origin: session.origin || config.origin,
       preview: session.summary ? !session.origin : config.preview,
@@ -222,20 +287,40 @@ export function liveTransfers(db, config) {
     return submit(session, action, input)
   }
 
+  async function restoredLink(id) {
+    const { reviewHash: expected, deadline, viewed, report, ...target } = await findLink(db, id)
+    const origin = agreementOrigin()
+    check(origin, invalid, 410)
+    const expiresAt = new Date(deadline).toISOString().replace('T', ' ').slice(0, 19)
+    const restored = { id, origin, deadline, expiresAt, viewed, emailed: true, durable: true }
+    if (report) {
+      const review = await readReport(db, target.id)
+      check(review.version === target.version && review.created === target.generation &&
+        expected.equals(reviewHash(origin, review.hash.toString('hex'), consent)), invalid, 410)
+      return { ...restored, ticketId: target.id, ...review }
+    }
+    const { values, lines } = await prepareSavedTicket(db, target, true)
+    const summary = ticketSummary(values, values, lines, target)
+    check(expected.equals(reviewHash(origin, summary, savedConsent)), invalid, 410)
+    return { ...restored, existing: target, summary }
+  }
+
   async function customer(action, token, input, publicListener = false) {
-    const session = active(tokenHash(token).toString('hex'))
+    const id = tokenHash(token).toString('hex')
+    const session = sessions.has(id) ? active(id) : await restoredLink(id)
     check(!session.device, invalid, 410)
     if (publicListener) {
       // A local report stays private until staff request an email for this token.
       check(session.origin && session.origin === agreementOrigin(), invalid, 410)
     }
-    if (session.existing) {
+    if (session.existing && sessions.get(id) === session) {
       await checkSavedTicket(db, session.existing)
       active(session.id)
     }
-    const snapshot = session.summary ? null : await current(session)
-    check(!session.receipt && !session.approval && !session.saving, invalid, 410)
+    const snapshot = session.summary ? null : session.snapshot ?? await current(session)
+    check(!session.receipt && !session.approval && !session.correction && !session.saving, invalid, 410)
     if (action === 'review') {
+      if (session.durable && session.emailed) await markViewed(db, id, session.ticketId)
       if (!session.viewed) write(session.stream, { type: 'viewed' })
       session.viewed = true
       if (session.summary) return ticketReview(session)
@@ -288,7 +373,8 @@ export function liveTransfers(db, config) {
     session.saving = true
     try {
       await approveSavedTicket(db, session.existing, ticketSignature(session, input),
-        () => active(session.id) === session)
+        () => session.durable ? session.deadline > Date.now() : active(session.id) === session,
+        session.durable ? session.id : undefined)
       close(session, 'saved')
       return { signed: true }
     } finally {
@@ -298,8 +384,31 @@ export function liveTransfers(db, config) {
 
   async function submit(session, action, input) {
     check(!session.summary || input.rating === undefined, 'Ratings are for service reports only.')
-    if (session.emailed && action === 'correct') return requestCorrection(session, input)
+    // An unsaved draft can outlive a suspended browser's HTTP connection.
+    // Keep the decision in memory only. Ticket creation still checks the reviewed draft.
+    if (session.resumeHash) {
+      if (action === 'correct') {
+        session.correction = input
+        sendCorrection(session)
+        return { corrected: true }
+      }
+      session.signature = ticketSignature(session, input)
+      issueApproval(session)
+      return { signed: true }
+    }
+    if (session.emailed && action === 'correct') {
+      if (session.durable) {
+        await consumeLink(db, session.id, session.ticketId ?? session.existing.id, Boolean(session.ticketId))
+      }
+      return requestCorrection(session, input)
+    }
     if (session.emailed && session.existing) return submitEmailedApproval(session, input)
+    // A restored report has no staff stream or receipt to acknowledge.
+    // Use the same locked save and consume the email in that transaction.
+    if (session.snapshot) {
+      await saveSignature(session, { input }, session.version)
+      return { signed: true }
+    }
     const nonce = randomUUID()
     const received = receipt(session, nonce)
     if (!session.summary && action === 'sign') session.receipt.input = input
@@ -328,7 +437,8 @@ export function liveTransfers(db, config) {
       await storeReport(connection, session.ticketId, signed)
       const updated = await reportState(connection, session.ticketId, true)
       // Revocation or expiry while waiting on the row lock must roll back the save.
-      check(active(session.id).receipt === pending, invalid, 410)
+      if (session.emailed) await consumeLink(connection, session.id, session.ticketId, true)
+      if (!session.snapshot) check(active(session.id).receipt === pending, invalid, 410)
       return updated.version
     })
     if (session.receipt === pending) {
@@ -374,6 +484,17 @@ export function liveTransfers(db, config) {
     const agreed = session.receipt.agreed
     session.receipt.finish(true)
     if (!agreed) return close(session, 'received')
+    issueApproval(session)
+  }
+
+  function sendCorrection(session) {
+    write(session.stream, { type: 'correction', input: session.correction })
+    session.stream?.end()
+  }
+
+  function issueApproval(session) {
+    // Reissue on reconnect without keeping a plaintext creation proof.
+    if (session.approval) approvals.delete(session.approval)
     const proof = randomBytes(32).toString('base64url')
     session.approval = digest(proof).toString('hex')
     approvals.set(session.approval, session)
@@ -386,13 +507,31 @@ export function liveTransfers(db, config) {
     check(!session.receipt && !session.device, invalid, 410)
     // The view can close before SMTP confirms acceptance. Keep an uncertain
     // delivery usable, but never retain a definitively rejected first send.
+    clearTimeout(session.handoff)
+    session.handoff = null
     session.emailed = true
+    if (session.durable) {
+      try {
+        const origin = session.ticketId ? agreementOrigin() : session.origin
+        check(origin, invalid, 410)
+        await rememberLink(db, session, origin, session.ticketId ? consent : savedConsent)
+        if (sessions.get(id) !== session) {
+          await forgetLink(db, id, session.ticketId)
+          check(false, invalid, 410)
+        }
+      } catch (error) {
+        session.emailed = false
+        if (!session.stream) close(session)
+        throw Object.assign(error, { rejected: true })
+      }
+    }
     try {
       await send()
     } catch (error) {
       if (error.rejected) {
         session.emailed = false
         if (!session.stream) close(session)
+        if (session.durable) await forgetLink(db, id, session.ticketId)
       }
       throw error
     }
@@ -401,7 +540,8 @@ export function liveTransfers(db, config) {
   async function agreementTarget(id, token) {
     check(tokenHash(token).toString('hex') === id)
     const session = active(id)
-    check(!session.device && session.summary && session.origin === agreementOrigin() && !session.receipt && !session.approval, invalid, 410)
+    check(!session.device && session.summary && session.origin === agreementOrigin() &&
+      !session.receipt && !session.approval && !session.correction, invalid, 410)
     if (session.existing) {
       await checkSavedTicket(db, session.existing)
       active(id)
@@ -431,10 +571,19 @@ export function liveTransfers(db, config) {
 
   return {
     prepareSavedAgreement: target => prepareSavedTicket(db, target),
-    open, openAgreement, reserveAgreement, agreementOrigin, agreementTarget,
+    open, openAgreement, resumeAgreement, reserveAgreement, agreementOrigin, agreementTarget, reserveSlot,
     customer, submitDevice, acknowledge, emailTarget, publishReport, deliverLink,
     savedCorrection, reportCorrection,
-    revoke: (id) => close(active(id)),
+    async revoke(id) {
+      const session = sessions.get(id)
+      if (!session || session.durable) {
+        check(typeof id === 'string' && /^[a-f0-9]{64}$/.test(id), invalid, 410)
+        const removed = await forgetLink(db, id, session?.ticketId) ||
+          (!session && await forgetLink(db, id, true))
+        if (!session) return check(removed, invalid, 410)
+      }
+      close(active(id))
+    },
     shutdown() {
       for (const id of corrections.keys()) clearCorrection(id)
       for (const session of sessions.values()) close(session, 'restart')

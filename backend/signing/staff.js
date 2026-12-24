@@ -92,19 +92,41 @@ export function staffRoutes(transfers, env, mail = sendEmail) {
   router.savedCorrection = transfers.savedCorrection
   router.reportCorrection = transfers.reportCorrection
   router.post('/agreement', express.json({ limit: '128kb' }), async (req, res) => {
-    fields(req.body, ['draft', 'existing', 'recipient', 'device'])
-    const { draft, existing, device = false } = req.body
+    if (req.body?.resume !== undefined) {
+      fields(req.body, ['id', 'resume'])
+      return transfers.resumeAgreement(req.body.id, req.body.resume, res)
+    }
+    fields(req.body, ['draft', 'existing', 'recipient', 'device', 'resumable', 'saveOnEmail'])
+    const { draft, existing, device = false, resumable = false, saveOnEmail = false } = req.body
+    check(typeof saveOnEmail === 'boolean' && (!saveOnEmail || (!device && !resumable)))
+    check(typeof resumable === 'boolean' && (!resumable || (draft && !device)))
     check((draft === undefined) !== (existing === undefined), 'Select one ticket.')
     check(typeof device === 'boolean')
     try {
-      const { values, lines } = existing === undefined
-        ? await req.app.locals.prepareAgreement(draft)
-        : await transfers.prepareSavedAgreement(existing)
-      const recipient = !device && transfers.agreementOrigin()
-        ? agreementRecipient(req.body.recipient ?? values.email)
-        : null
-      transfers.openAgreement(draft ?? values, values, lines, res, recipient, device, existing)
+      const remote = !device && transfers.agreementOrigin()
+      const create = saveOnEmail && Boolean(remote) && !existing
+      let recipient
+      if (create) {
+        recipient = agreementRecipient(req.body.recipient ?? draft.email)
+        check(emailReady(agreementSettings(env)), 'Customer acknowledgement email is not configured. Check SMTP settings.', 409)
+      }
+      const release = create ? transfers.reserveSlot() : null
+      let prepared
+      try {
+        prepared = existing === undefined
+          ? await req.app.locals.prepareAgreement(draft, create)
+          : await transfers.prepareSavedAgreement(existing)
+      } finally {
+        release?.()
+      }
+      const { values, lines, savedTicket } = prepared
+      if (remote && !create) recipient = agreementRecipient(req.body.recipient ?? values.email)
+      await transfers.openAgreement(draft ?? values, values, lines, res, {
+        recipient, device, existing: savedTicket ?? existing, resumable, savedTicket,
+        durable: Boolean(remote && (savedTicket || existing)),
+      })
     } catch (error) {
+      if (saveOnEmail && error.code === 'ER_DUP_ENTRY') check(false, 'This job number is already in use.', 409)
       if (error.publicMessage) check(false, error.publicMessage, error.status)
       throw error
     }
@@ -126,9 +148,9 @@ export function staffRoutes(transfers, env, mail = sendEmail) {
     if (version) res.set('X-Record-Version', version)
     res.sendStatus(204)
   })
-  router.post('/revoke', (req, res) => {
+  router.post('/revoke', async (req, res) => {
     fields(req.body, ['id'])
-    transfers.revoke(req.body.id)
+    await transfers.revoke(req.body.id)
     res.sendStatus(204)
   })
   router.post('/agreement-email', async (req, res) => {
@@ -136,7 +158,7 @@ export function staffRoutes(transfers, env, mail = sendEmail) {
     const settings = agreementSettings(env)
     const origin = transfers.agreementOrigin()
     check(origin, 'Email links need an available HTTPS signing address.', 409)
-    check(emailReady(settings), 'Customer agreement email is not configured. Check SMTP settings.', 409)
+    check(emailReady(settings), 'Customer acknowledgement email is not configured. Check SMTP settings.', 409)
     const { id, token } = req.body
     const target = await transfers.agreementTarget(id, token)
     const prefix = target.agreement.existing ? 'approval.' : 'ticket.'

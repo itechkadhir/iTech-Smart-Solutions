@@ -202,6 +202,8 @@ export function reduce(s, a, now = new Date().toISOString()) {
   }
   switch (a.type) {
     case 'new-list':
+      // A removed list can still own retained tasks. Never reattach them to a new list.
+      assert(!d.tasks.some((t) => t.listId === a.id), 'List ID is already used.')
       d.lists.push({ id: ensureId(a.id, d.lists), name: listName(a.name) })
       break
     case 'rename-list':
@@ -209,10 +211,7 @@ export function reduce(s, a, now = new Date().toISOString()) {
       break
     case 'remove-list':
       list(a.id)
-      assert(
-        !d.tasks.some((t) => t.listId === a.id),
-        'Only completely empty lists can be removed.',
-      )
+      assert(tasksIn(d, a.id).length === 0, 'Only completely empty lists can be removed.')
       d.lists = d.lists.filter((x) => x.id !== a.id)
       break
     case 'reorder-list':

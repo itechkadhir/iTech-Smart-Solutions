@@ -114,6 +114,14 @@ body:has(.new-ticket[open]) {
   grid-template-columns: minmax(212px, 1fr) repeat(2, minmax(0, 1fr));
 }
 
+.tickets .ticket-customer-search .directory-search {
+  width: 100%;
+}
+
+.tickets .ticket-customer-search .directory-search input {
+  padding-left: 38px;
+}
+
 .ticket-section + .ticket-section {
   margin-top: 14px;
 }

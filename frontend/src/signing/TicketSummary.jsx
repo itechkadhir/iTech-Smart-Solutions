@@ -1,3 +1,4 @@
+import { requestTypeLabel } from '../tickets.js'
 import { ticketAmountFields } from '../../../shared/recordOptions.mjs'
 
 export function ServiceTerms({ terms }) {
@@ -20,7 +21,7 @@ export function TicketSummary({ summary, historical = false }) {
   const rows = [
     ['Job number', summary.ticketId],
     ['Customer', summary.name],
-    ['Request type', summary.requestType],
+    ['Request type', requestTypeLabel(summary.requestType)],
     ['Type', summary.serviceCategory],
     ...summary.products.map((line, index) => [
       'Product ' + (index + 1),
@@ -28,13 +29,13 @@ export function TicketSummary({ summary, historical = false }) {
         .filter(Boolean).join(' · '),
     ]),
     ['Problem or service needed', summary.issue],
-    ['Promised date and time', summary.promisedAt && new Date(summary.promisedAt)
+    ['Requested date and time', summary.promisedAt && new Date(summary.promisedAt)
       .toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'long' })],
     ...ticketAmountFields.map(([key, label]) => [label, summary[key]]),
   ]
   return (
     <>
-      {historical ? <p>Original agreement for {summary.contact || summary.name || 'customer'}</p> : (
+      {historical ? <p>Original acknowledgement for {summary.contact || summary.name || 'customer'}</p> : (
         <p>Hello {summary.contact || summary.name || 'there'}, please review your request.</p>
       )}
       <dl>

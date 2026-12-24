@@ -85,7 +85,7 @@ function details(quote, number) {
         widths: ['*'],
         body: [[{
           text: 'QUOTATION', bold: true, fontSize: 11, characterSpacing: 1,
-          fillColor: navy, color: 'white', margin: [11, 4, 0, 4],
+          fillColor: '#083e32', color: 'white', margin: [11, 4, 0, 4],
         }]],
       },
     },

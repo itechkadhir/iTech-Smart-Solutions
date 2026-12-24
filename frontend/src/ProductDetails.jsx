@@ -1,7 +1,7 @@
 import { useRef } from 'react'
 import { Package, Plus, Trash2 } from 'lucide-react'
 import { useRead } from './useRecords.js'
-import ProductSearch, { useProductOptions } from './ProductSearch.jsx'
+import ProductSearch from './ProductSearch.jsx'
 import './ProductDetails.css'
 
 function blank(key) {
@@ -67,32 +67,19 @@ export function productPayload(lines, showSerialNumbers) {
 }
 
 function ProductRow({
-  line, index, required, manual, showSerialNumbers, categories, products, change, remove,
+  line, index, required, manual, showSerialNumbers, products, change, remove,
 }) {
-  const available = line.categoryId
-    ? products.filter((item) => item.categoryId === line.categoryId)
-    : products
   const numbers = serials(line, showSerialNumbers)
   const many = Number(line.quantity) > 1 || line.serials.includes('\n')
   const SerialField = many ? 'textarea' : 'input'
-
-  function selectCategory(text, item) {
-    if (line.categoryId && item?.id === line.categoryId) return
-    change({
-      categoryId: item?.id ?? null,
-      categoryName: item?.name ?? text,
-      productId: null,
-      product: '',
-      historical: false,
-    })
-  }
 
   function selectProduct(text, item) {
     change({
       productId: item?.id ?? null,
       product: item?.name ?? text,
       historical: false,
-      ...(item && { categoryId: item.categoryId, categoryName: item.group }),
+      categoryId: item?.categoryId ?? null,
+      categoryName: '',
     })
   }
 
@@ -124,23 +111,14 @@ function ProductRow({
             />
           </label>
         ) : (
-          <>
-            <ProductSearch
-              label="Product Category"
-              options={categories}
-              selected={Boolean(line.categoryId)}
-              value={line.categoryName}
-              onChange={selectCategory}
-            />
-            <ProductSearch
-              label="Product Name"
-              options={available}
-              selected={Boolean(line.productId || line.historical)}
-              value={line.product}
-              required={required && !line.historical}
-              onChange={selectProduct}
-            />
-          </>
+          <ProductSearch
+            label="Product Name"
+            options={products}
+            selected={Boolean(line.productId || line.historical)}
+            value={line.product}
+            required={required && !line.historical}
+            onChange={selectProduct}
+          />
         )}
         <label className="product-quantity">
           Quantity
@@ -193,7 +171,7 @@ function ProductRow({
           </label>
         )}
         <label className="full">
-          Product-specific Problem
+          {manual ? 'Product-specific Problem' : 'Product specification'}
           <input
             maxLength={4000}
             value={line.problem}
@@ -206,16 +184,10 @@ function ProductRow({
 }
 
 export default function ProductDetails({
-  visible, required, lines, setLines, catalog, showSerialNumbers,
+  visible, required, lines, setLines, manual, showSerialNumbers,
 }) {
   const nextKey = useRef(lines.at(-1).key + 1)
-  const manual = catalog === 'Manual'
-  const path = catalog === 'Software' || catalog === 'Hardware'
-    ? '/products?type=' + catalog
-    : '/products'
-  const { data, error, retry } = useRead(path, { enabled: Boolean(visible) && !manual })
-  const categories = data?.categories ?? []
-  const products = useProductOptions(data)
+  const { data, error, retry } = useRead('/products', { enabled: visible && !manual })
   const quantity = lines.reduce((total, line) => {
     const count = Number(line.quantity)
     return total + (Number.isInteger(count) && count > 0 ? count : 0)
@@ -243,8 +215,7 @@ export default function ProductDetails({
           manual={manual}
           showSerialNumbers={showSerialNumbers}
           required={required || lines.length > 1 || started(line, showSerialNumbers)}
-          categories={categories}
-          products={products}
+          products={data?.products ?? []}
           change={(patch) =>
             setLines((rows) => rows.map((row) => (row === line ? { ...row, ...patch } : row)))
           }

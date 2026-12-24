@@ -57,5 +57,20 @@ export async function checkTeam(origin) {
   await b.write(2, star, 409)
   await b.write(3, { type: 'set-complete', id: 'shared', done: true })
   assert.ok((await a.request('search?q=fixture'))[0].completedAt)
+  const remove = { type: 'remove-list', id: 'team' }
+  await a.write(4, remove, 400) // Completed tasks still belong to the list.
+  await a.write(4, { type: 'remove-task', id: 'shared' })
+  await b.write(4, remove, 409)
+  const empty = await b.write(5, remove)
+  assert.deepEqual(empty, { revision: 6, tasks: [], lists: [], stars: [] })
+  assert.deepEqual(await a.request('state'), empty)
+  await a.request('tasks/shared', undefined, 404)
+  await a.write(6, { type: 'new-list', id: 'team', name: 'Reused ID' }, 400)
+  const fresh = await a.write(6, { type: 'new-list', id: 'fresh', name: 'Team' })
+  assert.deepEqual(fresh.lists, [{ id: 'fresh', name: 'Team' }])
+  assert.deepEqual(fresh.tasks, [])
+  assert.deepEqual(fresh.stars, [])
+  await b.write(7, { type: 'remove-list', id: 'fresh' })
+  console.log('PASS removal after task deletion, stale revision, private star and list name reuse')
   console.log('PASS two team sessions share tasks and schedules, independent stars and CSRF')
 }

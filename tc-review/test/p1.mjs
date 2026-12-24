@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import { stage } from './stage.mjs'
 import { migrateService } from '../../backend/migrate.js'
 import { boundedPool } from '../../backend/runtime.js'
@@ -44,7 +45,9 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     [id, name, mobile, email],
   )
   const remove = async serial => {
-    const result = await call('customers/' + serial, 'DELETE', { deleteHistory: true })
+    const path = 'customers/' + serial
+    const { data } = await call(path + '/deletion')
+    const result = await call(path, 'DELETE', { deleteHistory: true }, data.deleteVersion)
     assert.equal(result.status, 204)
   }
   for (const mode of ['left', 'right', 'edit']) {
@@ -92,6 +95,53 @@ await stage(async ({ admin, host, serve, hostPool }) => {
   assert.deepEqual([a.status, b.status].sort(), [200, 409])
   assert.equal((await call(path, 'DELETE', {}, detail.editVersion)).status, 409)
   console.log('PASS stale edits, product revision, status collision and stale delete')
+
+  const draft = { name: 'Retry', requestType: 'Project', products: [line], requestId: randomUUID() }
+  const create = body => call('tickets', 'POST', body)
+  assert.equal((await create({ ...draft, requestId: 'invalid' })).status, 400)
+  assert.equal((await create({ ...draft, products: [{ ...line, quantity: 0 }] })).status, 400)
+  const pair = await Promise.all([create(draft), create(draft)])
+  assert.deepEqual(pair.map(result => result.status).sort(), [200, 201])
+  const id = pair[0].data.id
+  assert.equal(pair[1].data.id, id)
+  const saved = (await call('tickets/' + id)).data
+  for (const row of [saved, ...pair.map(result => result.data)]) {
+    assert.ok(!('createRequestId' in row || 'createPayloadHash' in row))
+  }
+  assert.equal(saved.products.length, 1)
+  assert.equal((await create({ ...draft, name: 'Changed' })).status, 409)
+  assert.equal((await create({ ...draft, id, requestId: randomUUID() })).status, 409)
+  const separate = await create({ ...draft, requestId: randomUUID() })
+  assert.equal(separate.status, 201)
+  assert.notEqual(separate.data.id, id)
+  console.log('PASS concurrent creation, failed retry, changed draft, separate request and job number collision')
+
+  const selected = profile('chosen', '444')
+  const register = () => call('customers/import', 'POST', { customers: [selected] })
+  assert.equal((await register()).data.imported, 1)
+  const selection = async () => (await call('customers/search', 'POST',
+    { term: 'chosen', forTicket: true, paged: true })).data.rows[0]
+  const original = await selection()
+  const linked = { ...draft, ...selected, requestId: randomUUID(), customerVersion: original.editVersion }
+  await remove(original.serial)
+  assert.equal((await create(linked)).status, 409)
+  assert.equal((await register()).data.imported, 1)
+  assert.equal((await create(linked)).status, 409)
+  assert.equal((await create({ ...linked, customerVersion: (await selection()).editVersion })).status, 201)
+  console.log('PASS replacing a customer under the same ID invalidates the original selection')
+
+  const catalog = (await call('products?view=master')).data
+  for (const [kind, row] of [['categories', catalog.categories[0]], ['types', catalog.products[0]]]) {
+    const resource = 'products/' + kind + '/' + row.id
+    const rename = name => call(resource, 'PUT', { name, categoryId: row.categoryId }, row.editVersion)
+    const edits = await Promise.all([rename('First editor'), rename('Second editor')])
+    assert.deepEqual(edits.map(edit => edit.status).sort(), [200, 409])
+    const latest = (await call('products?view=master')).data
+    const records = kind === 'categories' ? latest.categories : latest.products
+    assert.equal(records.find(item => item.id === row.id).name,
+      edits[0].status === 200 ? 'First editor' : 'Second editor')
+  }
+  console.log('PASS concurrent edits retain the winning product and category names')
 
   const settings = admin.connection.config
   const raw = mysql.createPool({

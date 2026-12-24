@@ -1,4 +1,5 @@
 import { Eye, EyeOff, Pencil, Trash2 } from 'lucide-react'
+import { customerGst } from './customers.js'
 import { RowMenu } from './RecordActions.jsx'
 
 const actions = [
@@ -15,6 +16,7 @@ export default function CustomerRow({
   disabled,
   grid,
 }) {
+  const gst = customerGst(customer)
   const name = customer.name || customer.contact || 'Unnamed customer'
 
   function choose(action) {
@@ -31,9 +33,9 @@ export default function CustomerRow({
         onClick={() => onOpen('view', customer)}
       >
         <strong>{name}</strong>
-        <span>{customer.mobile || customer.email || customer.gst}</span>
+        <span>{customer.mobile || customer.email || gst}</span>
         {grid && customer.mobile && customer.email && <span>{customer.email}</span>}
-        {grid && (customer.mobile || customer.email) && customer.gst && <span>{customer.gst}</span>}
+        {grid && (customer.mobile || customer.email) && gst && <span>{gst}</span>}
       </button>
       <RowMenu
         name={name}

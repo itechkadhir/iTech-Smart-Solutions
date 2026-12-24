@@ -2,6 +2,7 @@ import { allowsTicketApproval } from '../../shared/recordOptions.mjs'
 import { ticketProducts, insertTicketSignature } from '../products/tickets.js'
 import { generation, signatureCustomer, ticketVersion, transaction } from '../recordVersions.js'
 import { ticketTimestamp } from '../readModels.js'
+import { consumeLink } from './approvalLinks.js'
 import { check, fields, invalid, text } from './validation.js'
 
 const changed = 'Ticket changed or already approved. Reopen View Tickets.'
@@ -19,11 +20,12 @@ async function unsignedTicket(db, target, lock = false) {
   return ticket
 }
 
-export async function prepareSavedTicket(db, target) {
+export async function prepareSavedTicket(db, target, publicReview = false) {
   fields(target, ['id', 'version', 'generation'])
   text(target.id, 100, 'a ticket ID')
   const values = await unsignedTicket(db, target)
-  check(values, changed, 409)
+  if (publicReview) check(values, invalid, 410)
+  else check(values, changed, 409)
   const lines = await ticketProducts(db, values)
   if (values.promisedAt) values.promisedAt = ticketTimestamp(values.promisedAt)
   return { values, lines }
@@ -34,7 +36,7 @@ export async function checkSavedTicket(db, target) {
 }
 
 // Lock the same parent used by edits and deletes. An approval is an insert only.
-export async function approveSavedTicket(db, target, signature, stillActive) {
+export async function approveSavedTicket(db, target, signature, stillActive, linkId) {
   await transaction(db, async connection => {
     const ticket = await unsignedTicket(connection, target, true)
     check(ticket, changed, 409)
@@ -43,6 +45,7 @@ export async function approveSavedTicket(db, target, signature, stillActive) {
       customerHash: signatureCustomer(ticket),
       creationKey: null,
     })
+    if (linkId) await consumeLink(connection, linkId, target.id)
     check(stillActive(), invalid, 410)
   })
 }

@@ -3,8 +3,8 @@ import LayoutGrip, { useLayoutOrder } from './LayoutGrip.jsx'
 
 const links = {
   dashboard: { label: 'Dashboard', icon: LayoutDashboard },
-  'customer-register': { label: 'Add Customer', icon: BookUser },
-  tickets: { label: 'New Ticket', icon: Tickets },
+  'customer-register': { label: 'Customer', icon: BookUser },
+  tickets: { label: 'Ticket', icon: Tickets },
   quotations: { label: 'Quotation', icon: FileText },
   tasks: { label: 'Tasks', icon: ListChecks, team: true },
   calendar: { label: 'Calendar', icon: CalendarDays, team: true },

@@ -1,10 +1,12 @@
+import { useState } from 'react'
+import DirectorySearch from './DirectorySearch.jsx'
 import { TicketPlus } from 'lucide-react'
 import Pagination from './Pagination.jsx'
 import { useRecordPage } from './usePages.js'
 import RecordTools, { useView } from './RecordTools.jsx'
 import './CustomerMatches.css'
 
-function MatchList({ directory, onSelect }) {
+function MatchList({ directory, onSelect, selecting }) {
   return (
     <>
       {directory.records.map((customer) => {
@@ -20,12 +22,11 @@ function MatchList({ directory, onSelect }) {
             <button
               type="button"
               className="secondary"
-              aria-label={`New Ticket for ${name}`}
-              aria-haspopup="dialog"
+              aria-label={selecting ? "Select " + name : `New Ticket for ${name}`}
+              aria-haspopup={selecting ? undefined : 'dialog'}
               onClick={() => onSelect(customer)}
             >
-              <TicketPlus size={17} aria-hidden="true" />
-              New Ticket
+              {selecting ? 'Select' : <><TicketPlus size={17} aria-hidden="true" /> New Ticket</>}
             </button>
           </article>
         )
@@ -34,9 +35,35 @@ function MatchList({ directory, onSelect }) {
   )
 }
 
-export default function CustomerMatches({ search, onSelect, options, onChange }) {
+export function TicketCustomerSearch({ onSelect }) {
+  const [query, setQuery] = useState('')
+  const term = query.trim().toLowerCase()
+
+  return (
+    <div
+      className="full ticket-customer-search"
+      onKeyDown={event => {
+        if (event.key === 'Enter' && event.target.type === 'search') event.preventDefault()
+      }}
+    >
+      <DirectorySearch label="Search customers" value={query} onChange={setQuery} />
+      {term && (
+        <CustomerMatches
+          selecting
+          search={{ term }}
+          onSelect={customer => {
+            onSelect(customer)
+            setQuery('')
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
+export default function CustomerMatches({ search, onSelect, options = {}, onChange, selecting = false }) {
   const directory = useRecordPage('/customers/search', {
-    params: { ...search, ...options },
+    params: { ...search, ...options, forTicket: true },
     delay: 110,
   })
   const layout = useView('ticket-customers')
@@ -63,7 +90,7 @@ export default function CustomerMatches({ search, onSelect, options, onChange })
               ? `Matching customers (${total})`
               : 'No matching customers'}
         </h3>
-        {(total > 1 || (loading && options.sort !== undefined)) && (
+        {!selecting && (total > 1 || (loading && options.sort !== undefined)) && (
           <RecordTools
             module="customers"
             options={options}
@@ -73,8 +100,8 @@ export default function CustomerMatches({ search, onSelect, options, onChange })
         )}
       </div>
       <Pagination label="Matching customer pages" pagination={directory.pagination} />
-      <div className={layout.view === 'grid' && total > 1 ? 'customer-cards' : undefined}>
-        <MatchList key={options.sort} directory={directory} onSelect={onSelect} />
+      <div className={!selecting && layout.view === 'grid' && total > 1 ? 'customer-cards' : undefined}>
+        <MatchList key={options.sort} directory={directory} onSelect={onSelect} selecting={selecting} />
       </div>
     </section>
   )

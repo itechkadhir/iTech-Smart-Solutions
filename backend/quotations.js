@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import { recordPageSize } from '../shared/recordOptions.mjs'
-import { maxQuotationLines, quotationAmounts } from '../shared/reports/quotation.mjs'
+import { maxQuotationLines, quotationAmounts, quotationDay } from '../shared/reports/quotation.mjs'
+import { phoneDigits, phoneMatch } from './search.js'
 import { transaction } from './recordVersions.js'
 
 // Use the same snapshot for the history action and the locked write, without returning line items in search.
@@ -81,7 +82,11 @@ async function insertQuotation(db, quote, check) {
     const [result] = await connection.query('INSERT INTO quotations SET ?', {
       ...quote, products: JSON.stringify(quote.products),
     })
-    return findQuotation(connection, result.insertId)
+    const saved = await findQuotation(connection, result.insertId)
+    // Check the actual issue date before commit. Idempotent retries use the original record.
+    check(!saved.validUntil || saved.validUntil >= quotationDay(saved.created),
+      'Valid until cannot be earlier than the quotation date.')
+    return saved
   })
 }
 
@@ -103,15 +108,18 @@ export function registerQuotations(app, db, { check, read, checkVersion }) {
     const term = read(req.body, 'term').toLowerCase()
     const before = req.body?.before ?? 4294967296
     check(Number.isInteger(before) && before > 0 && before <= 4294967296, 'Invalid page.')
+    const values = term ? [before, term, term, term] : [before]
+    const digits = phoneDigits(term)
     const filter = term ? `AND (
       LOCATE(?, CONCAT('q-', LPAD(id, GREATEST(6, CHAR_LENGTH(id)), '0'))) > 0
       OR LOCATE(?, LOWER(name)) > 0
-      OR LOCATE(?, LOWER(JSON_EXTRACT(products, '$[*].name'))) > 0
+      OR LOCATE(?, productSearch) > 0
+      ${digits ? 'OR ' + phoneMatch('mobile', digits, values) : ''}
     )` : ''
     const [rows] = await db.execute(
       `SELECT ${summary} FROM quotations WHERE id < ? ${filter}
        ORDER BY id DESC LIMIT ${recordPageSize + 1}`,
-      term ? [before, term, term, term] : [before],
+      values,
     )
     const more = rows.length > recordPageSize
     if (more) rows.pop()

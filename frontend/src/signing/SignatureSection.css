@@ -51,3 +51,44 @@
 .device-review [data-initial-focus] {
   outline: none;
 }
+
+.report-signatures {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+
+.engineer-signature > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.engineer-signature canvas,
+.engineer-seal {
+  grid-area: 2 / 1;
+  width: 100%;
+  margin-top: 10px;
+}
+
+.engineer-signature canvas {
+  background: white;
+  border: 1px solid var(--outline);
+  border-radius: 8px;
+  touch-action: none;
+}
+
+.engineer-seal {
+  height: 0;
+  min-height: calc(100% - 10px);
+  object-fit: contain;
+  opacity: 0.68;
+  pointer-events: none;
+  z-index: 1;
+}
+
+@media (max-width: 600px) {
+  .report-signatures {
+    grid-template-columns: 1fr;
+  }
+}

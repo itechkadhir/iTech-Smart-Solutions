@@ -2,17 +2,26 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { grantProducts, migrateProducts } from './products/migration.js'
 
-const version = '20261222-quotations-v2'
+const version = '20261224-quotation-search-v4'
 const read = name => readFileSync(new URL(name, import.meta.url), 'utf8').replaceAll('\r\n', '\n')
 const schema = read('./schema.sql')
 const quotations = read('./quotations.sql')
-const inputs = [schema, quotations, ...['schema.sql', 'migration.js', 'catalog.json', 'hsn.sql', 'hsn.json']
+const links = read('./signing/approvalLinks.sql')
+const reportLinks = read('./signing/reportLinks.sql')
+const inputs = [schema, quotations, links, reportLinks, ...['schema.sql', 'migration.js', 'catalog.json', 'hsn.sql', 'hsn.json']
   .map(name => read('./products/' + name))]
 const checksum = createHash('sha256').update(JSON.stringify(inputs)).digest('hex')
 
 async function verify(db) {
+  await db.query('SELECT ticketId, tokenHash, reportVersion, ticketGeneration, reviewHash, deadline, viewed FROM report_email_links LIMIT 0')
+  await db.query('SELECT ticketId, tokenHash, ticketVersion, ticketGeneration, reviewHash, deadline, viewed FROM ticket_email_links LIMIT 0')
+  const [[search]] = await db.query(
+    "SHOW FULL COLUMNS FROM quotations WHERE Field = 'productSearch'")
+  if (search?.Extra !== 'STORED GENERATED' || search.Collation !== 'utf8mb4_bin') {
+    throw Error('Quotation search column mismatch')
+  }
   await db.query('SELECT id, requestId, name, mobile, email, address, subject, reference, validUntil, products, totalPaise, createdAt FROM quotations LIMIT 0')
-  await db.query(`SELECT t.editVersion, t.legacyDisputed, t.approximateServiceCharge,
+  await db.query(`SELECT t.createRequestId, t.createPayloadHash, t.editVersion, t.legacyDisputed, t.approximateServiceCharge,
       t.advanceAmount, s.creationKey, s.originalSummary, r.updatedAt, c.serial, p.categoryType, m.classificationCode
     FROM tickets t, ticket_signatures s, service_reports r, customers c,
       product_categories p, product_types m, ticket_products l, ticket_product_serials n LIMIT 0`)
@@ -20,17 +29,18 @@ async function verify(db) {
     SELECT INDEX_NAME AS name, NON_UNIQUE AS multiple,
       GROUP_CONCAT(CONCAT(COLUMN_NAME, ':', COLLATION) ORDER BY SEQ_IN_INDEX) AS columnsUsed
     FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND
-      ((TABLE_NAME = 'tickets' AND INDEX_NAME IN ('ix_ticket_date', 'ix_ticket_customer', 'ix_ticket_dashboard'))
+      ((TABLE_NAME = 'tickets' AND INDEX_NAME IN ('ix_ticket_date', 'ix_ticket_customer', 'ix_ticket_dashboard', 'uq_ticket_request'))
         OR (TABLE_NAME = 'ticket_signatures' AND INDEX_NAME = 'uq_ticket_creation'))
     GROUP BY INDEX_NAME, NON_UNIQUE`)
   const expected = {
     ix_ticket_dashboard: 'status:A,date:A',
     ix_ticket_date: 'date:D,createdAt:D,id:A',
     ix_ticket_customer: 'customer:A,date:D,createdAt:D,id:A',
+    uq_ticket_request: 'createRequestId:A',
     uq_ticket_creation: 'creationKey:A',
   }
   if (indexes.length !== Object.keys(expected).length || indexes.some(row => row.columnsUsed !== expected[row.name] ||
-    (row.name === 'uq_ticket_creation' && row.multiple))) {
+    (row.name.startsWith('uq_') && row.multiple))) {
     throw Error('Unexpected ticket index definition')
   }
 }
@@ -68,6 +78,12 @@ export async function migrateService(db) {
     const [[existing]] = await db.query(`SELECT TABLE_COMMENT AS marker FROM information_schema.TABLES
       WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='quotations'`)
     if (existing && existing.marker !== 'itech.quotations.v1') throw Error('Quotation table name collision')
+    const [[linkTable]] = await db.query(`SELECT TABLE_COMMENT AS marker FROM information_schema.TABLES
+      WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='ticket_email_links'`)
+    if (linkTable && linkTable.marker !== 'itech.ticket-email-links.v1') throw Error('Ticket link table name collision')
+    const [[reportTable]] = await db.query(`SELECT TABLE_COMMENT AS marker FROM information_schema.TABLES
+      WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='report_email_links'`)
+    if (reportTable && reportTable.marker !== 'itech.report-email-links.v1') throw Error('Report link table name collision')
     if (last?.version !== version) {
       await db.execute('INSERT INTO itech_schema_releases (version, checksum, phase) VALUES (?, ?, ?)',
         [version, checksum, 'started'])
@@ -81,6 +97,8 @@ export async function migrateService(db) {
     const unmatched = await migrateProducts(db)
     await checkpoint('products')
     for (const sql of quotations.split(';')) if (sql.trim()) await db.query(sql)
+    await db.query(links)
+    await db.query(reportLinks)
     await verify(db)
     await checkpoint('verified')
     return unmatched
@@ -93,6 +111,10 @@ export async function grantService(db, database, user) {
   for (const [table, grants] of [
     ['tickets', 'SELECT, INSERT, UPDATE, DELETE'],
     ['ticket_signatures', 'SELECT, INSERT'],
+    ['ticket_email_links', 'SELECT, INSERT, DELETE'],
+    ['ticket_email_links', 'UPDATE (viewed)'],
+    ['report_email_links', 'SELECT, INSERT, DELETE'],
+    ['report_email_links', 'UPDATE (viewed)'],
     ['quotations', 'SELECT, INSERT, DELETE'],
     ['quotations', 'UPDATE (name, mobile, email, address, subject, reference, validUntil, products, totalPaise)'],
     ['service_reports', 'SELECT, INSERT, UPDATE'],

@@ -114,6 +114,26 @@
   padding-left: 10px;
 }
 
+.row-meta [data-request-type="Service request"] {
+  color: light-dark(#1d55bb, #91bdff);
+}
+
+.row-meta [data-request-type="Product sales"] {
+  color: light-dark(#a34500, #ffb36a);
+}
+
+.row-meta [data-request-type="Project"] {
+  color: light-dark(#7136b6, #caa4ff);
+}
+
+.row-meta [data-request-type="AMC"] {
+  color: light-dark(#006d74, #56dedb);
+}
+
+.row-meta [data-request-type="Warranty"] {
+  color: light-dark(#ac196b, #ff96cd);
+}
+
 .row-meta [data-approved="true"],
 .history-info[data-approved="true"] [data-field="approval"] dd {
   color: light-dark(#09664b, #49c899);

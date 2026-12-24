@@ -43,6 +43,21 @@ try {
       'productId', id, 'name', name, 'quantity', 2, 'price', '500',
       'inclusive', JSON_EXTRACT('false', '$'), 'sgst', 9, 'cgst', 9)), 118000
     FROM product_types WHERE name = 'Laptop' LIMIT 1`)
+  // Cover both pending-link tables without creating a real signing URL or sending mail.
+  await admin.query(`INSERT INTO tickets
+    (id, customer, name, contact, mobile, email, address, department, priority, requestType,
+     product, brand, model, issue, date, editVersion)
+    VALUES ('pending', 'demo', 'Fixture', '', '', '', '', 'IT', 'Normal', 'Service request',
+            '', '', '', 'Test', NOW(), ?)`, ['a'.repeat(32)])
+  const deadline = Date.now() + 3600000
+  await admin.query(`INSERT INTO ticket_email_links
+    (ticketId, tokenHash, ticketVersion, ticketGeneration, reviewHash, deadline)
+    VALUES ('pending', ?, ?, ?, ?, ?)`,
+    [randomBytes(32), 'a'.repeat(32), 'b'.repeat(64), randomBytes(32), deadline])
+  await admin.query(`INSERT INTO report_email_links
+    (ticketId, tokenHash, reportVersion, ticketGeneration, reviewHash, deadline)
+    VALUES ('job', ?, ?, ?, ?, ?)`,
+    [randomBytes(32), 'c'.repeat(64), 'd'.repeat(64), randomBytes(32), deadline])
   const target = 'itech_restore_lab'
   await admin.query('CREATE DATABASE ?? CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci', [target])
   const key = join(dir, 'key')

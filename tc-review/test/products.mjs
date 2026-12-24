@@ -19,13 +19,22 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
     }),
   )
 
-  async function api(path, body, status = 200, method = body ? 'POST' : 'GET') {
+  async function api(path, body, status = 200, method = body ? 'POST' : 'GET', version) {
     if (path === 'tickets' && method === 'POST' &&
         (!body.requestType || body.requestType === 'Service request')) {
       const agreement = status === 400 ? 'invalid-product-fixture' : await approve(origin, body)
       body = { ...body, agreement }
     }
     const headers = { 'Content-Type': 'application/json' }
+    const record = /^products\/(categories|types)\/(\d+)$/.exec(path)
+    if (record && ['PUT', 'DELETE'].includes(method)) {
+      if (version === undefined) {
+        const catalog = await api('products?view=master')
+        const rows = record[1] === 'categories' ? catalog.categories : catalog.products
+        version = rows.find(row => row.id === Number(record[2]))?.editVersion
+      }
+      if (version) headers['X-Record-Version'] = version
+    }
     if (/^tickets\/[^/]+$/.test(path) && ['PUT', 'DELETE'].includes(method)) {
       headers['X-Record-Version'] = (await api(path)).editVersion
     }
@@ -321,6 +330,9 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
   const deviceId = (await api('products/types', deviceData, 201)).id
   const productPath = 'products/types/' + deviceId
   const groupPath = 'products/categories/' + group.id
+  const initial = await api('products?view=master')
+  const groupVersion = initial.categories.find(c => c.id === group.id).editVersion
+  const productVersion = initial.products.find(p => p.id === deviceId).editVersion
   const line = { productId: deviceId, categoryId: group.id, quantity: 1, serials: ['TEST'] }
   await api('tickets', { id: 'retained', products: [line] }, 201)
   const original = await api('tickets/retained')
@@ -351,6 +363,23 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
   assert.equal((await api('products/types', deviceData, 201)).id, deviceId)
   await api('products/types', deviceData, 409)
   assert.deepEqual((await api('tickets/retained')).products, original.products)
+  await api(productPath, {}, 409, 'DELETE', productVersion)
+  await api(groupPath, restore, 409, 'PUT', groupVersion)
+  for (const [path, field, id, body] of [
+    [groupPath, 'categories', group.id, restore],
+    [productPath, 'products', deviceId, deviceData],
+  ]) {
+    const read = async () => (await api('products?view=master'))[field].find(row => row.id === id)
+    const version = (await read()).editVersion
+    await api(path, body, 428, 'PUT', null)
+    await api(path, {}, 428, 'DELETE', null)
+    const name = body.name + ' first'
+    await api(path, { ...body, name }, 200, 'PUT', version)
+    await api(path, { ...body, name: body.name + ' second' }, 409, 'PUT', version)
+    await api(path, {}, 409, 'DELETE', version)
+    assert.equal((await read()).name, name)
+  }
+  console.log('PASS stale and missing catalog revisions, including restored IDs')
   console.log('PASS restored catalog IDs, active duplicates and retained ticket lines')
 
   for (const [name, executablePath, width] of [
@@ -393,30 +422,12 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
       const fields = () => dialog.locator('input, select, textarea').evaluateAll(
         controls => controls.map(control => control.name),
       )
-      await button(masterPage, 'Add Category').click()
-      assert.deepEqual(await fields(), ['categoryType', 'name'])
-      const typeField = dialog.getByRole('combobox', { name: 'Type', exact: true })
-      assert.equal(await typeField.inputValue(), '')
-      assert.ok(await field(dialog, 'Category Name').isDisabled())
-      await typeField.selectOption('Hardware')
-      await field(dialog, 'Category Name').fill('Custom ' + name)
-      await button(dialog, 'Save changes').click()
-      await dialog.waitFor({ state: 'detached' })
-      await field(masterPage, 'Search categories').fill('Custom ' + name)
-      await choose('Custom ' + name, 'Edit')
-      assert.deepEqual(await fields(), ['name'])
-      assert.equal(await dialog.getByText(/(?:Category|Product) ID \d+|(?:Created|Updated) \d{4}/).count(), 0)
-      await field(dialog, 'Category Name').fill('Custom ' + name + ' updated')
-      await button(dialog, 'Save changes').click()
-      await choose('Custom ' + name + ' updated', 'Edit')
-      await field(dialog, 'Category Name').fill('Custom ' + name)
-      await button(dialog, 'Save changes').click()
-      await trigger('Custom ' + name).waitFor()
-      await trigger('Custom ' + name).press('ArrowUp')
+      await masterPage.getByText('Laptop', { exact: true }).waitFor()
+      assert.equal(await button(masterPage, 'Add Category').count(), 0)
+      await trigger('Laptop').press('ArrowUp')
       assert.equal(await masterPage.locator('[role=menuitem]:focus').innerText(), 'Delete')
       await page.keyboard.press('Escape')
-      assert.ok(await trigger('Custom ' + name).evaluate(el => el === document.activeElement))
-      await button(page, 'Product Names').click()
+      assert.ok(await trigger('Laptop').evaluate(el => el === document.activeElement))
       const codeFilter = field(masterPage, 'Filter by code availability')
       const productSearch = field(masterPage, 'Search products')
       await productSearch.fill('84713010')
@@ -436,23 +447,7 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
       await masterPage.getByText('Laptop', { exact: true }).waitFor()
       await codeFilter.selectOption('All codes')
       await button(masterPage, 'Add Product').click()
-      const categoryField = dialog.getByRole('combobox', { name: 'Product Category', exact: true })
-      assert.equal(await typeField.inputValue(), '')
-      assert.ok(await categoryField.isDisabled())
-      await typeField.selectOption('Software')
-      assert.deepEqual(await categoryField.locator('option').allTextContents(), [
-        'Select category', 'Software & Licenses',
-      ])
-      await categoryField.selectOption({ label: 'Software & Licenses' })
-      await typeField.selectOption('Hardware')
-      assert.equal(await categoryField.inputValue(), '')
-      assert.ok(!(await categoryField.locator('option').allTextContents()).includes('Software & Licenses'))
-      await button(dialog, 'Cancel').click()
-      await field(masterPage, 'Filter by category').selectOption({ label: 'Custom ' + name })
-      await button(masterPage, 'Add Product').click()
-      assert.deepEqual(await fields(), ['categoryType', 'categoryId', 'name', 'hsnCode'])
-      assert.equal(await typeField.inputValue(), 'Hardware')
-      assert.equal(await categoryField.locator('option:checked').innerText(), 'Custom ' + name)
+      assert.deepEqual(await fields(), ['name', 'hsnCode'])
       await field(dialog, 'Product Name').fill(item)
       const hsn = field(dialog, 'HSN Code')
       await hsn.fill('12345')
@@ -463,7 +458,7 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
       await button(dialog, 'Save changes').click()
       await field(masterPage, 'Search products').fill('Widget')
       await choose(item, 'Edit')
-      assert.deepEqual(await fields(), ['categoryId', 'name', 'hsnCode'])
+      assert.deepEqual(await fields(), ['name', 'hsnCode'])
       assert.equal(await dialog.getByText(/(?:Category|Product) ID \d+|(?:Created|Updated) \d{4}/).count(), 0)
       assert.equal(await code.inputValue(), mobile ? '' : '00123456')
       await code.fill('001234')
@@ -487,8 +482,10 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
       await form.getByLabel('Job number').fill(job)
       await form.getByLabel('Email ID').fill('products@example.test')
       await form.getByLabel('Customer name').fill(name + ' fixture')
-      await form.getByLabel('Product sales', { exact: true }).check()
-      await form.getByLabel('Hardware', { exact: true }).check()
+      await form.getByLabel('Sales', { exact: true }).check()
+      assert.equal(await form.locator('[name=serviceCategory]').count(), 0)
+      assert.ok(await form.getByLabel('Problem or service needed').isHidden())
+      assert.ok(await form.getByLabel('Problem or service needed').isDisabled())
       const rows = form.locator('.product-line')
       const first = rows.nth(0)
       const second = rows.nth(1)
@@ -505,38 +502,32 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
       await form.getByText('Loading products…').waitFor({ state: 'hidden' })
       assert.equal(await rows.count(), 1)
       assert.equal(await field(first, 'Quantity').inputValue(), '1')
-      assert.equal(await valid(), false)
+      assert.equal(await valid(), true)
       await product(first).fill('tally')
-      assert.equal(await first.getByRole('option').count(), 0)
+      assert.equal(await valid(), false)
+      await first.getByRole('option', { name: 'Tally Software', exact: true }).waitFor()
       await select(product(first), 'widg', item)
-      assert.equal(await category(first).inputValue(), 'Custom ' + name)
-      await select(category(first), 'surv', 'CCTV & Surveillance')
-      assert.equal(await product(first).inputValue(), '')
-      await product(first).click()
-      assert.equal(await first.locator('[role=option]').count(), 12)
+      assert.equal(await product(first).inputValue(), item)
+      assert.equal(await category(first).count(), 0)
       await product(first).fill('ccTv')
       assert.equal(await first.locator('[role=option]').count(), 5)
       await product(first).press('Escape')
-      await category(first).fill('')
-      await category(first).press('Escape')
       await product(first).fill('priNter')
       assert.equal(await first.locator('[role=option]').count(), 5)
       await product(first).fill('')
       await product(first).pressSequentially('laptop bat')
       await product(first).press('Enter')
       assert.equal(await product(first).inputValue(), 'Laptop Battery')
-      await category(first).fill('')
       await select(product(first), 'lApT', 'Laptop')
-      assert.equal(await category(first).inputValue(), 'Computers & Laptops')
+      assert.equal(await category(first).count(), 0)
       await field(first, 'Brand').fill('Dell')
       await field(first, 'Model Number').fill('Latitude 5450')
-      await field(first, 'Product-specific Problem').fill('Screen flickers on startup')
+      await field(first, 'Product specification').fill('Screen flickers on startup')
       await field(first, 'Quantity').fill('1.5')
       assert.equal(await valid(), false)
       await field(first, 'Quantity').fill('1')
       await button(form, 'Add Product').click()
       assert.equal(await valid(), false)
-      await select(category(second), 'prInt', 'Printers, Copiers & Scanners')
       await select(product(second), 'Printer', 'Laser Printer')
       await field(second, 'Quantity').fill('2')
       const serialFields = form.getByLabel('Serial Number', { exact: true })
@@ -589,7 +580,7 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
       assert.equal(record.requestType, 'Product sales')
       await ticketMeta(job).waitFor()
       assert.doesNotMatch(await ticketMeta(job).innerText(), /approved/i)
-      assert.equal(record.serviceCategory, 'Hardware')
+      assert.equal(record.serviceCategory, null)
       assert.equal(record.products.length, 2)
       assert.deepEqual(record.products[1].serials, [])
       // Simulate a pre-existing sale with serials saved under the old form.
@@ -683,7 +674,7 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
       const added = additions.first()
       assert.ok(await button(report, 'Save Report').isDisabled())
       await field(added, 'Product Name').fill('wireless key')
-      const reportOption = added.getByRole('option', { name: /^Wireless Keyboard\s*Computer/ })
+      const reportOption = added.getByRole('option', { name: 'Wireless Keyboard', exact: true })
       if (mobile) await reportOption.tap()
       else await reportOption.click()
       assert.equal(await field(added, 'Product Name').inputValue(), 'Wireless Keyboard')
@@ -739,34 +730,20 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
       await button(history, 'Close history').click()
       await history.waitFor({ state: 'detached' })
       await page.goto(origin + '/#master-data')
-      await field(masterPage, 'Search categories').fill('Custom ' + name)
-      await choose('Custom ' + name, 'Delete')
-      await button(confirm, 'Delete category').click()
-      await confirm.getByRole('alert').filter({ hasText: 'Move or delete' }).waitFor()
-      await button(confirm, 'Cancel').click()
-      await button(page, 'Product Names').click()
       await field(masterPage, 'Search products').fill(item)
       await choose(item, 'Delete')
       await button(confirm, 'Cancel').click()
       await choose(item, 'Delete')
       await button(confirm, 'Delete product').click()
       await masterPage.getByText('No matches').waitFor()
-      await button(page, 'Product Categories').click()
-      await field(masterPage, 'Search categories').fill('Custom ' + name)
-      await choose('Custom ' + name, 'Delete')
-      await button(confirm, 'Delete category').click()
-      await masterPage.getByText('No matches').waitFor()
       await page.goto(origin + '/#new-ticket')
       const option = label => form.getByLabel(label, { exact: true })
-      const chooseType = async label => {
-        await option(label).check()
-        await form.getByText('Loading products…').waitFor({ state: 'hidden' })
-      }
       const manualName = row => row.getByRole('textbox', { name: 'Product Name', exact: true })
       for (const type of ['Project', 'AMC', 'Warranty']) {
         const warranty = type === 'Warranty'
         const id = type + '-' + name
         await option('Job number').fill(id)
+        if (type !== 'Project') await option('Service').check()
         await option(type).check()
         assert.equal(await form.locator('[name=serviceCategory]').count(), 0)
         assert.equal(await form.locator('.product-details [role=combobox]').count(), 0)
@@ -829,7 +806,8 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
       const serviceJob = 'Service-' + name
       await option('Job number').fill(serviceJob)
       await option('Customer name').fill(name + ' service')
-      await option('Service request').check()
+      await option('Service').check()
+      await option('On-Call Service').check()
       assert.equal(await form.locator('[name=serviceCategory]').count(), 0)
       assert.equal(await form.locator('.product-details [role=combobox]').count(), 0)
       assert.ok(await manualName(first).isVisible())
@@ -841,37 +819,24 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
       assert.equal(await serialFields.count(), 0)
       await option('Warranty').check()
       await field(first, 'Serial Number').fill('WARRANTY-ONLY')
-      await option('Service request').check()
+      await option('Service').check()
+      await option('On-Call Service').check()
       await button(form, 'Add Product').click()
       assert.equal(await valid(), false)
       await manualName(second).fill('Custom accessory')
       assert.equal(await serialFields.count(), 0)
       assert.ok(await form.locator('.ticket-fields').evaluate(el => el.scrollWidth <= el.clientWidth + 1))
-      await option('Product sales').check()
-      assert.equal(await form.locator('.product-details').isVisible(), false)
-      await chooseType('None')
-      assert.ok(await valid())
-      await category(first).click()
-      await first.getByRole('option', { name: 'Software & Licenses' }).waitFor()
-      await first.getByRole('option', { name: 'Computers & Laptops' }).waitFor()
-      await category(first).press('Escape')
-      await chooseType('Software')
-      await category(first).click()
-      assert.deepEqual(await first.getByRole('option').allTextContents(), ['Software & Licenses'])
-      await category(first).press('Escape')
+      await option('Sales').check()
+      await form.getByText('Loading products…').waitFor({ state: 'hidden' })
+      assert.equal(await category(first).count(), 0)
       await select(product(first), 'tall', 'Tally Software')
-      assert.equal(await category(first).inputValue(), 'Software & Licenses')
       await button(form, 'Add Product').click()
-      await product(second).fill('router')
-      assert.equal(await second.getByRole('option').count(), 0)
-      await select(product(second), 'anti', 'Antivirus Software')
-      await chooseType('Hardware')
-      assert.equal(await rows.count(), 1)
-      assert.equal(await product(first).inputValue(), '')
-      await select(product(first), 'router', 'Router')
-      await chooseType('Software')
-      assert.equal(await product(second).inputValue(), 'Antivirus Software')
-      await option('Service request').check()
+      await select(product(second), 'router', 'Router')
+      assert.equal(await product(first).inputValue(), 'Tally Software')
+      assert.equal(await product(second).inputValue(), 'Router')
+      assert.equal(await serialFields.count(), 0)
+      await option('Service').check()
+      await option('On-Call Service').check()
       assert.equal(await manualName(first).inputValue(), 'Custom build')
       assert.equal(await manualName(second).inputValue(), 'Custom accessory')
       assert.ok(await valid())
@@ -881,7 +846,8 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
       await option('Project').check()
       assert.equal(await form.locator('.ticket-agreement').count(), 0)
       assert.ok(await button(form, 'Create ticket').isEnabled())
-      await option('Service request').check()
+      await option('Service').check()
+      await option('On-Call Service').check()
       await approveForm(page, form)
       await button(form, 'Create ticket').click()
       await form.waitFor({ state: 'detached' })
@@ -915,7 +881,7 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
       console.log('PASS', name, 'manual service entry, independent drafts, multi-product save and edit')
       await chooseTicketAction(page, serviceJob, 'View Tickets')
       await history.getByText('Revised build', { exact: true }).waitFor()
-      const originalAgreement = history.getByText('Original ticket agreement', { exact: true })
+      const originalAgreement = history.getByText('Original ticket acknowledgement', { exact: true })
       await originalAgreement.click()
       const agreed = history.locator('details .saved-feedback')
       await agreed.getByText('0.00', { exact: true }).or(agreed.getByText('0', { exact: true })).waitFor()
@@ -971,11 +937,9 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
       await history.waitFor({ state: 'detached' })
       console.log('PASS', name, 'reused job only shows its own signature')
       await page.goto(origin + '/#new-ticket')
-      await option('Product sales').check()
-      await chooseType('Software')
-      await product(first).fill('router')
-      assert.equal(await first.getByRole('option').count(), 0)
-      await chooseType('None')
+      await option('Sales').check()
+      await form.getByText('Loading products…').waitFor({ state: 'hidden' })
+      assert.equal(await form.locator('[name=serviceCategory]').count(), 0)
       assert.ok(await valid())
       await select(product(first), 'tally', 'Tally Software')
       await button(form, 'Add Product').click()
@@ -985,7 +949,7 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
       console.log(
         'PASS',
         name,
-        'master, search, category, mixed ticket, serials, edit, history and layout',
+        'master, search, category-free mixed ticket, serials, edit, history and layout',
       )
     } finally {
       await browser.close()

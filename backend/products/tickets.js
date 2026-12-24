@@ -1,5 +1,12 @@
 import { randomBytes } from 'node:crypto'
-import { protectAmbiguousHistory } from '../customerLookup.js'
+import { customerVersion } from '../recordVersions.js'
+import {
+  lockCustomers,
+  protectAmbiguousHistory,
+  registerTicketCustomer,
+  releaseCustomers,
+  ticketProfile,
+} from '../customerLookup.js'
 import { isDeepStrictEqual } from 'node:util'
 
 const positive = (n) => Number.isInteger(n) && n > 0 && n <= 4294967295
@@ -58,7 +65,7 @@ async function legacyInput(db, data, saved, values, check) {
     'SELECT id AS productId, categoryId FROM product_types WHERE name = ? AND deletedAt IS NULL',
     [product],
   )
-  check(matches.length <= 1, 'Select the product category in the ticket form.')
+  check(matches.length <= 1, 'More than one product matches this name. Select the product again in the ticket form.')
   return [
     {
       ...matches[0],
@@ -71,7 +78,10 @@ async function legacyInput(db, data, saved, values, check) {
   ]
 }
 
-async function resolveLines(db, input, saved, { legacy, allowManual }, { check, read }) {
+async function resolveLines(db, input, saved, { legacy, allowManual, requestType }, { check, read }) {
+  const specificationError = requestType === 'Product sales'
+    ? 'Invalid product specification (maximum 4000 characters).'
+    : undefined
   const byId = new Map(saved.map((row) => [row.id, row]))
   const ids = new Set()
   const lines = input.map((line) => {
@@ -89,7 +99,7 @@ async function resolveLines(db, input, saved, { legacy, allowManual }, { check, 
       brand: read(line, 'brand'),
       model: read(line, 'model'),
       quantity: line.quantity,
-      problem: read(line, 'problem', 4000),
+      problem: read(line, 'problem', 4000, specificationError),
       serials: serials.map((value) => {
         check(
           typeof value === 'string' &&
@@ -161,7 +171,7 @@ async function resolveLines(db, input, saved, { legacy, allowManual }, { check, 
     const item = catalog.get(line.productId)
     check(
       item && item.categoryId === line.categoryId,
-      'Select an active product in the chosen category.',
+      'Select an active product from the list.',
     )
     line.product = item.name
     line.categoryName = item.categoryName
@@ -237,7 +247,9 @@ export async function resolveTicketProducts(connection, values, data, validation
   }
   // Only typed requests use the catalog. Older sales forms omitted Type.
   const allowManual = !legacy && !values.serviceCategory
-  const lines = await resolveLines(connection, input, saved, { legacy, allowManual }, validation)
+  const lines = await resolveLines(connection, input, saved, {
+    legacy, allowManual, requestType: values.requestType,
+  }, validation)
   if (values.requestType === 'Warranty') {
     check(lines.length && lines.every(line => line.product), 'Enter a Warranty product name.')
     check(
@@ -263,17 +275,31 @@ export async function insertTicketSignature(connection, ticketId, signature) {
 
 export async function saveTicket(db, values, data, previousId, validation) {
   const { check } = validation
+  const profile = !previousId && !values.customer && ticketProfile(values, validation.directoryCustomer)
   const connection = await db.getConnection()
   let signature
   let committing = false
   let outcome = 'unknown'
   try {
+    if (profile) await lockCustomers(connection)
     await connection.beginTransaction()
+    if (!previousId && values.customer) {
+      // Serialize a linked creation with deletion, including reuse of an old customer ID.
+      const [[customer]] = await connection.execute(
+        'SELECT * FROM customers WHERE customer = ? FOR UPDATE', [values.customer],
+      )
+      check(
+        customer?.customer === values.customer &&
+          (data.customerVersion === undefined || data.customerVersion === customerVersion(customer)),
+        'Customer changed or was deleted. Close the draft and select the customer again.',
+        409,
+      )
+    }
     let saved = []
     let previous
     if (previousId) {
       const [[row]] = await connection.execute(
-        `SELECT id, customer, editVersion, createdAt, requestType, serviceCategory, product, brand, model
+        `SELECT id, customer, editVersion, createdAt, date, promisedAt, requestType, serviceCategory, product, brand, model
            FROM tickets WHERE id = ? FOR UPDATE`,
         [previousId],
       )
@@ -304,6 +330,8 @@ export async function saveTicket(db, values, data, previousId, validation) {
       values.editVersion = randomBytes(16).toString('hex')
       await connection.query('UPDATE tickets SET ? WHERE id = ?', [values, previousId])
     } else {
+      // Bind the signature to the final customer ID in this same transaction.
+      if (profile) values.customer = await registerTicketCustomer(connection, profile, check)
       signature = validation.authorizeCreation(lines)
       values.editVersion = randomBytes(16).toString('hex')
       await connection.query('INSERT INTO tickets SET ?', [values])
@@ -319,13 +347,15 @@ export async function saveTicket(db, values, data, previousId, validation) {
     committing = true
     await connection.commit()
     outcome = 'committed'
+    return lines
   } catch (error) {
     await connection.rollback()
     // A rollback after an interrupted COMMIT cannot prove that the insert failed.
     if (!committing) outcome = 'rolled-back'
     throw error
   } finally {
-    connection.release()
+    if (profile) await releaseCustomers(connection)
+    else connection.release()
     signature?.finish(outcome)
   }
 }

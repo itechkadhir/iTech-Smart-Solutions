@@ -1,5 +1,16 @@
 export const recordPageSize = 10
 
+export function validCustomerMobile(value) {
+  const number = value.trim()
+  if (!number) return true
+  // Keep formatting and leading zeroes. An extension alone is not a phone number.
+  const main = number.replace(/(?:ext(?:ension)?\.?|x|#)\s*:?\s*\d+$/i, '').trim()
+  return /^\+?[\d\s()./-]+$/.test(main) && /\d/.test(main)
+}
+
+export const mobileError = 'Enter a contact number with digits or leave it blank.'
+export const promiseError = 'Requested date and time cannot be earlier than the request received date and time.'
+
 export const ticketAmountFields = [
   ['approximateServiceCharge', 'Approximate service charge (₹)'],
   ['advanceAmount', 'Advance amount (₹)'],
@@ -21,6 +32,14 @@ export const departmentOptions = [
 export function allowsTicketApproval(requestType) {
   return requestType === 'Service request' || requestType === 'Service request / Calls'
 }
+
+export const requestTypes = [
+  'Service request',
+  'Product sales',
+  'Project',
+  'AMC',
+  'Warranty',
+]
 
 export const serviceCallTypes = [
   'On-Call Service',
@@ -44,6 +63,12 @@ const history = {
 const ticketFilters = {
   statuses: ['New', 'Pending', 'Completed'],
   priorities: ['High', 'Normal'],
+}
+
+export const ticketSearchFilters = {
+  priorities: ticketFilters.priorities,
+  requestTypes,
+  approvals: ['Approved', 'Not approved'],
 }
 
 export const modules = {

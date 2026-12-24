@@ -24,13 +24,28 @@ import { createRequire } from 'node:module'
 
 const token = () => randomBytes(20).toString('hex')
 const bin = 'C:/xampp/mysql/bin'
-export async function freePort() {
-  const s = createServer()
-  s.listen(0, '127.0.0.1')
-  await once(s, 'listening')
-  const { port } = s.address()
-  await new Promise((resolve) => s.close(resolve))
+// Windows can assign low ephemeral ports, including browser-blocked 10080.
+// Exclude the app's listeners as well as restricted HTTP ports above 1023.
+const excludedPorts = new Set([
+  1080, 1719, 1720, 1723, 2049, 3001, 3012, 3013, 3306, 3659, 4045, 4190,
+  5060, 5061, 5173, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6697, 10080,
+])
+
+async function allocatePort() {
+  const server = createServer()
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const { port } = server.address()
+  await new Promise(resolve => server.close(resolve))
   return port
+}
+
+export async function freePort(allocate = allocatePort) {
+  for (let attempt = 0; attempt < 32; attempt++) {
+    const port = await allocate()
+    if (port > 1023 && !excludedPorts.has(port)) return port
+  }
+  throw Error('No browser-compatible test port available on 127.0.0.1')
 }
 
 export async function database(dir) {
@@ -242,11 +257,17 @@ export async function prepare(dir) {
 export async function serve(factory, dir) {
   const port = await freePort()
   const origin = 'http://127.0.0.1:' + port
-  const app = factory(origin)
-  const require = createRequire(resolve('../backend/package.json'))
-  app.use(require('express').static(join(dir, 'frontend', 'dist')))
-  const server = app.listen(port, '127.0.0.1')
-  await once(server, 'listening')
+  let server
+  try {
+    const app = factory(origin)
+    const require = createRequire(resolve('../backend/package.json'))
+    app.use(require('express').static(join(dir, 'frontend', 'dist')))
+    server = app.listen(port, '127.0.0.1')
+    await once(server, 'listening')
+  } catch (error) {
+    console.error('Could not start test server at', origin)
+    throw error
+  }
   return {
     origin,
     close: () => {
@@ -271,6 +292,7 @@ export async function stage(run, { connectionLimit = 10 } = {}) {
     const featurePool = mysql.createPool({ ...users.test_tc, connectionLimit })
     hold({ close: () => Promise.all([hostPool.end(), featurePool.end()]) })
     await run({
+      dir, testHost: users.test_host,
       host,
       admin,
       hostPool,

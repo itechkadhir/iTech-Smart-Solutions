@@ -51,7 +51,7 @@ try {
   assert.equal(db.database, 'synthetic')
   assert.notEqual(+db.port, 3306)
   const core = [
-    'customers', 'tickets', 'ticket_signatures', 'service_reports', 'product_categories',
+    'customers', 'tickets', 'ticket_signatures', 'ticket_email_links', 'report_email_links', 'service_reports', 'product_categories',
     'product_types', 'ticket_products', 'ticket_product_serials', 'itech_schema_releases', 'quotations',
   ]
   async function checkTables(allowed) {
@@ -63,6 +63,10 @@ try {
   await checkTables([...core, 'tc_schema', 'tc_revisions', 'tc_tasks', 'tc_lists', 'tc_stars'])
   console.log('PASS fresh core and Tasks/Calendar table inventories')
   await grantTeamTables(admin)
+  const candidates = [10080, 6000, 6667, 3012, 49153]
+  assert.equal(await freePort(() => candidates.shift()), 49153)
+  await assert.rejects(freePort(() => 10080), /No browser-compatible test port/)
+  console.log('PASS browser-blocked and operational ports skipped, retries bounded')
   const port = await freePort()
   const signing = await freePort()
   assert.notEqual(port, signing)

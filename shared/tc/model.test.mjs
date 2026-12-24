@@ -80,6 +80,21 @@ test('manual list reorder and parent-child move', () => {
   assert.equal(tasksIn(x, 'l2').length, 0)
   assert.equal(search(x, 'report').length, 0)
 })
+test('list removal protects open and completed tasks but permits deleted task trees', () => {
+  const remove = { type: 'remove-list', id: 'l1' }
+  assert.throws(() => r(s, remove), /empty lists/)
+  const done = r(s, { type: 'set-complete', id: 't', done: true })
+  assert.throws(() => r(done, remove), /empty lists/)
+  const withChild = r(s, { ...task, id: 'child', parentId: 't', schedule: null })
+  const hidden = r(withChild, { type: 'remove-task', id: 't' })
+  assert.throws(() => r(r(hidden, { ...task, id: 'live' }), remove), /empty lists/)
+  const result = r(hidden, remove)
+  assert.deepEqual(result.lists, [s.lists[1]])
+  assert.deepEqual(result.tasks, hidden.tasks)
+  assert.deepEqual(search(result, 'report'), [])
+  assert.deepEqual(weekSegments(result, '2026-01-01', 2), [])
+})
+
 test('drag retains duration; crossing midnight does not create a task; all-day and due are distinct', () => {
   let x = r(s, {
     type: 'schedule',

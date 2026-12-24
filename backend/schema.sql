@@ -33,6 +33,9 @@ ALTER TABLE tickets
 
 ALTER TABLE tickets
   ADD COLUMN IF NOT EXISTS editVersion CHAR(32) CHARACTER SET ascii NULL,
+  ADD COLUMN IF NOT EXISTS createRequestId CHAR(36) CHARACTER SET ascii NULL,
+  ADD COLUMN IF NOT EXISTS createPayloadHash BINARY(32) NULL,
+  ADD UNIQUE INDEX IF NOT EXISTS uq_ticket_request (createRequestId),
   ADD COLUMN IF NOT EXISTS legacyDisputed BOOLEAN NOT NULL DEFAULT FALSE,
   ADD INDEX IF NOT EXISTS ix_ticket_dashboard (status, date),
   ADD INDEX IF NOT EXISTS ix_ticket_date (date DESC, createdAt DESC, id ASC),

@@ -135,7 +135,7 @@ test('Readiness is private and record versions survive the staff proxy', async (
   assert.equal((await call('customers/1', 'PUT', headers)).status, 204)
 })
 
-test('Quotation proxy limits mutations to staff and relays record versions', async () => {
+test('Quotation and catalog proxy limits mutations to staff and relays record versions', async () => {
   const key = randomBytes(32).toString('hex')
   const sha256 = createHash('sha256').update(key).digest('hex')
   const source = readFileSync(new URL('../../frontend/worker.js', import.meta.url), 'utf8')
@@ -164,6 +164,14 @@ test('Quotation proxy limits mutations to staff and relays record versions', asy
     if (path === '/1') assert.equal(res.headers.get('X-Record-Version'), 'next')
     assert.equal(res.status, 200)
     assert.equal(res.headers.get('Cache-Control'), 'no-store')
+  }
+  for (const resource of ['categories', 'types']) {
+    for (const method of ['PUT', 'DELETE']) {
+      const url = origin + '/api/products/' + resource + '/1'
+      const headers = { origin, cookie, 'X-Record-Version': 'previous' }
+      const response = await worker.fetch(new Request(url, { method, headers }), env)
+      assert.equal(response.status, 200)
+    }
   }
   assert.equal((await call('/1', 'PATCH', { origin, cookie })).status, 404)
   assert.equal((await call('/search', 'DELETE', { origin, cookie })).status, 404)

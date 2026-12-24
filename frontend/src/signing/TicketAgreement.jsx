@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Mail, PenLine } from 'lucide-react'
-import { receiveStream, staff } from './transfer.js'
+import { receiveAgreement, staff } from './transfer.js'
 import DeviceReview from './DeviceReview.jsx'
 
 function validRecipient(email) {
@@ -17,7 +17,8 @@ function disconnect(session, cancel = false) {
     .finally(() => session.controller.abort())
 }
 
-export function useTicketAgreement(existing, onApproved) {
+export function useTicketAgreement(existing, onApproved, onCreated) {
+  const [created, setCreated] = useState(null)
   const current = useRef(null)
   const [state, setState] = useState({})
   const [alternate, setAlternate] = useState(null)
@@ -50,7 +51,7 @@ export function useTicketAgreement(existing, onApproved) {
   async function sendEmail(session) {
     if (session !== current.current || session.sending) return
     session.sending = true
-    setState({ waiting: true, sending: true, message: 'Sending agreement email…' })
+    setState({ waiting: true, sending: true, message: 'Sending acknowledgement email…' })
     let error
     try {
       await staff(
@@ -69,22 +70,26 @@ export function useTicketAgreement(existing, onApproved) {
       waiting: true,
       resend: () => sendEmail(session),
       canClose: !error,
-      message: 'Email accepted by the mail server. Waiting for customer agreement.',
+      message: 'Email accepted by the mail server. Waiting for customer acknowledgement.',
       error,
     } : previous)
   }
 
   async function request(form, draft, { email, device = false }) {
+    if (current.current && (created || current.current.creating)) return
+    if (form && !draft) return
     if (form && !form.reportValidity()) return
     if (!device && !validRecipient(email)) {
       setState({ error: 'Enter a valid customer or alternate email address.' })
       return
     }
     reset()
-    const session = { controller: new AbortController(), draft: JSON.stringify(draft) }
+    const saved = existing ?? created
+    const creating = !saved && !device
+    const session = { controller: new AbortController(), draft: JSON.stringify(draft), creating }
     current.current = session
     const { signal } = session.controller
-    if (form) {
+    if (form && !saved) {
       // The department, priority and mobile date pickers update hidden fields.
       const hidden = new Map(
         Array.from(form.querySelectorAll('input[type="hidden"][name]'), input => [input.name, input.value]),
@@ -98,15 +103,22 @@ export function useTicketAgreement(existing, onApproved) {
       })
       session.observer.observe(form, { subtree: true, attributes: true, attributeFilter: ['value'] })
     }
-    setState({ waiting: true, message: 'Preparing the agreement…' })
+    setState({ waiting: true, creating, message: 'Preparing the acknowledgement…' })
 
     try {
-      const target = existing ? { existing } : { draft }
+      const target = saved ? { existing: saved } : { draft }
+      if (creating || (created && !device)) target.saveOnEmail = true
       const body = device ? { ...target, device: true } : { ...target, recipient: email }
-      await receiveStream('agreement', body, signal, async (event) => {
+      await receiveAgreement(body, signal, async (event) => {
         if (session !== current.current) return true
         if (event.type === 'ready') {
           session.id = event.id
+          session.creating = false
+          if (creating && event.savedTicket) {
+            session.observer?.disconnect()
+            setCreated(event.savedTicket)
+            onCreated(event.savedTicket.id)
+          }
           if (device) {
             if (!event.review?.summary) throw new Error('Ticket review is unavailable.')
             setState({
@@ -125,24 +137,26 @@ export function useTicketAgreement(existing, onApproved) {
               message: 'Local preview only. Check the HTTPS signing address for email links.',
             })
           } else {
-            session.emailedTicket = Boolean(existing)
+            session.emailedTicket = Boolean(saved || event.savedTicket)
             session.token = event.token
             void sendEmail(session)
           }
         } else if (event.type === 'viewed') {
           setState({ waiting: true, canClose: session.emailedTicket, message: 'Customer is reviewing the ticket.' })
-        } else if (existing && event.type === 'saved') {
+        } else if (session.emailedTicket && event.type === 'saved') {
           current.current = null
+          if (!existing) setState({ approved: true, message: 'Customer agreed to this ticket.' })
           onApproved()
           return true
-        } else if (existing && event.type === 'correction') {
-          session.id = null
+        } else if (event.type === 'correction') {
+          if (session.emailedTicket) session.id = null
           reset('Correction requested. ' + event.input.reason)
           return true
         } else if (event.type === 'agreement' || event.type === 'correct') {
           await staff('ack', { id: session.id, nonce: event.nonce }, { signal })
-          if (existing && event.type === 'agreement' && session === current.current) {
+          if (saved && event.type === 'agreement' && session === current.current) {
             current.current = null
+            if (created) setState({ approved: true, message: 'Customer agreed to this ticket.' })
             onApproved()
             return true
           }
@@ -158,7 +172,7 @@ export function useTicketAgreement(existing, onApproved) {
           })
         } else {
           session.id = null
-          reset(event.type === 'used' ? '' : 'Agreement ended. You can request a new signature.')
+          reset(event.type === 'used' ? '' : 'Acknowledgement ended. You can request a new signature.')
           return true
         }
       })
@@ -168,9 +182,11 @@ export function useTicketAgreement(existing, onApproved) {
       current.current = null
       setAlternate(null)
       setState({
-        error: error instanceof TypeError
-          ? 'Could not connect to customer signing. Please try again.'
-          : error.message,
+        error: session.creating && (error instanceof TypeError || error.retryable)
+          ? 'Could not confirm creation. Check ticket history before trying again.'
+          : error instanceof TypeError
+            ? 'Could not connect to customer signing. Please try again.'
+            : error.message,
       })
     }
   }
@@ -179,7 +195,7 @@ export function useTicketAgreement(existing, onApproved) {
     return state.proof && current.current?.draft === JSON.stringify(draft)
   }
 
-  return { ...state, alternate, setAlternate, request, reset, matches }
+  return { ...state, created, alternate, setAlternate, request, reset, matches }
 }
 
 export function SavedTicketAgreement({ ticket, onApproved }) {
@@ -192,7 +208,7 @@ export function SavedTicketAgreement({ ticket, onApproved }) {
         <DeviceReview
           review={agreement.device.review}
           onSubmit={agreement.device.submit}
-          close={() => agreement.reset('Agreement cancelled.')}
+          close={() => agreement.reset('Acknowledgement cancelled.')}
         />
       )}
     </>
@@ -215,13 +231,13 @@ export default function TicketAgreement({ agreement, email, ticketData, correcti
       aria-label={existing ? 'Request customer approval' : undefined}
       aria-labelledby={existing ? undefined : 'agreement-title'}
     >
-      {!existing && <h3 className="full" id="agreement-title"><Mail size={18} /> Customer agreement</h3>}
+      {!existing && <h3 className="full" id="agreement-title"><Mail size={18} /> Customer acknowledgement</h3>}
       <label>
-        Agreement email
+        Acknowledgement email
         <input
           inputMode="email"
           autoComplete="off"
-          readOnly={existing && agreement.waiting}
+          readOnly={agreement.approved || (agreement.waiting && Boolean(existing || agreement.created || agreement.creating))}
           value={recipient}
           onChange={event => setAlternate(event.target.value)}
           onBlur={() => { if (!recipient.trim()) setAlternate(null) }}
@@ -242,11 +258,11 @@ export default function TicketAgreement({ agreement, email, ticketData, correcti
                 Resend email
               </button>
             )}
-            <button type="button" onClick={() => agreement.reset('Agreement cancelled.')}>
+            <button type="button" disabled={agreement.creating} onClick={() => agreement.reset('Acknowledgement cancelled.')}>
               Cancel request
             </button>
           </>
-        ) : !agreement.proof && (
+        ) : !agreement.proof && !agreement.approved && (
           <>
             <button
               type="button"
@@ -277,10 +293,13 @@ export default function TicketAgreement({ agreement, email, ticketData, correcti
         )
       ) : (
         <small className="full" role={agreement.error ? 'alert' : 'status'}>
-          <strong>{agreement.proof ? 'Approved' : 'Not approved'}</strong> ·{' '}
+          <strong>{agreement.proof || agreement.approved ? 'Approved' : 'Not approved'}</strong> ·{' '}
+          {agreement.created && 'Ticket saved (' + agreement.created.id + '). '}
           {agreement.error || agreement.message ||
-            'E-signature is optional. Use the customer email or enter another address for this request only.'}
-          {agreement.waiting && ' Keep this form open or cancel the request to create without a signature.'}
+            'E-signature is optional. Send email saves the ticket. You can use another address for this request only.'}
+          {agreement.waiting && !agreement.creating && !agreement.sending && (agreement.created
+            ? ' You can close New Ticket.'
+            : ' Keep this form open or cancel the request to create without a signature.')}
         </small>
       )}
     </section>

@@ -1,26 +1,30 @@
-const unsigned = (value) => Number.isInteger(value) && value >= 0 && value <= 4294967295
+import { catalogVersion, transaction } from '../recordVersions.js'
 
-// Serialize category deletion with product creation and moves into that category.
-async function withCategory(db, id, operation) {
-  const connection = await db.getConnection()
-  try {
-    await connection.beginTransaction()
-    const [[category]] = await connection.execute(
-      'SELECT id, categoryType FROM product_categories WHERE id = ? AND deletedAt IS NULL FOR UPDATE',
-      [id],
-    )
-    const result = await operation(connection, category)
-    await connection.commit()
-    return result
-  } catch (error) {
-    await connection.rollback()
-    throw error
-  } finally {
-    connection.release()
-  }
+// Create General inside the transaction so failed products leave no empty category.
+async function generalCategory(connection) {
+  const [result] = await connection.query(
+    `INSERT INTO product_categories (name, categoryType, description, displayOrder, active)
+     VALUES ('General', 'Hardware', '', 0, 1)
+     ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)`,
+  )
+  return result.insertId
 }
 
-export function registerCatalog(app, db, { check, read }) {
+const unsigned = (value) => Number.isInteger(value) && value >= 0 && value <= 4294967295
+
+async function lockRecord(connection, table, id) {
+  const [[row]] = await connection.query(
+    'SELECT * FROM ?? WHERE id = ? AND deletedAt IS NULL FOR UPDATE', [table, id],
+  )
+  return row
+}
+
+export function registerCatalog(app, db, { check, read, checkVersion }) {
+  function requireCurrent(req, row) {
+    check(row, 'Record not found.', 404)
+    checkVersion(req, catalogVersion(row), 'Record changed. Refresh the page and reopen it.')
+  }
+
   app.get('/api/products', async (req, res) => {
     const master = req.query.view === 'master'
     const type = master ? undefined : req.query.type
@@ -41,6 +45,10 @@ export function registerCatalog(app, db, { check, read }) {
         ${filter}
       ORDER BY c.displayOrder, c.name, p.displayOrder, p.name
     `, params)
+    if (master) {
+      for (const row of categories) row.editVersion = catalogVersion(row)
+      for (const row of products) row.editVersion = catalogVersion(row)
+    }
     res.json({ categories, products })
   })
 
@@ -55,6 +63,7 @@ export function registerCatalog(app, db, { check, read }) {
       const name = read(data, 'name')
       check(name, 'Enter a name.')
       const editing = Boolean(req.params.id)
+      const useGeneral = isProduct && !editing && data.useGeneral === true && data.categoryId === undefined
       const values = { name }
       if (!editing) {
         if (data.categoryType !== undefined) {
@@ -75,8 +84,10 @@ export function registerCatalog(app, db, { check, read }) {
         values.description = read(data, 'description', 4000)
       }
       if (isProduct) {
-        check(unsigned(data.categoryId) && data.categoryId > 0, 'Select a category.')
-        values.categoryId = data.categoryId
+        if (!useGeneral) {
+          check(unsigned(data.categoryId) && data.categoryId > 0, 'Check the product details and try again.')
+          values.categoryId = data.categoryId
+        }
         if (data.hsnCode !== undefined) {
           check(typeof data.hsnCode === 'string', 'Enter an HSN code of 4, 6 or 8 digits.')
           const hsnCode = read(data, 'hsnCode', 8)
@@ -91,16 +102,24 @@ export function registerCatalog(app, db, { check, read }) {
         }
       }
 
-      async function write(connection, category) {
+      async function write(connection) {
         if (isProduct) {
-          check(category, 'Select an existing category.')
+          // Serialize category deletion with creation and moves into that category.
+          const categoryId = useGeneral ? await generalCategory(connection) : data.categoryId
+          const category = await lockRecord(connection, 'product_categories', categoryId)
+          if (useGeneral) {
+            check(category?.active && category.categoryType === 'Hardware', 'New products cannot be added right now.', 409)
+            values.categoryId = category.id
+          }
+          check(category, 'Refresh Product Master and try again.')
           if (!editing && data.categoryType !== undefined) {
-            check(category.categoryType === data.categoryType, 'Select a category of the chosen type.')
+            check(category.categoryType === data.categoryType, 'The product does not match the selected type.')
           }
         }
         if (editing) {
           const id = Number(req.params.id)
           check(unsigned(id) && id > 0, 'Invalid record.')
+          requireCurrent(req, await lockRecord(connection, table, id))
           const [result] = await connection.query(
             'UPDATE ?? SET ? WHERE id = ? AND deletedAt IS NULL', [table, values, id],
           )
@@ -123,7 +142,7 @@ export function registerCatalog(app, db, { check, read }) {
           }
           const [result] = await connection.query(
             'UPDATE ?? SET id = LAST_INSERT_ID(id), ? WHERE deletedAt IS NOT NULL AND name = ?' + scope,
-            [table, restored, name, ...(isProduct ? [data.categoryId] : [])],
+            [table, restored, name, ...(isProduct ? [values.categoryId] : [])],
           )
           if (!result.affectedRows) throw error
           return result.insertId
@@ -131,14 +150,14 @@ export function registerCatalog(app, db, { check, read }) {
       }
 
       try {
-        const id = isProduct ? await withCategory(db, data.categoryId, write) : await write(db)
+        const id = isProduct || editing ? await transaction(db, write) : await write(db)
         res.status(editing ? 200 : 201).json({ id })
       } catch (error) {
         if (error.code !== 'ER_DUP_ENTRY') throw error
         res.status(409).json({
           error: isProduct
-            ? 'This product already exists in the category.'
-            : 'This category already exists.',
+            ? 'This product already exists.'
+            : 'This name already exists.',
         })
       }
     }
@@ -148,24 +167,21 @@ export function registerCatalog(app, db, { check, read }) {
       const id = Number(req.params.id)
       check(unsigned(id) && id > 0, 'Invalid record.')
 
-      async function remove(connection, category) {
+      await transaction(db, async connection => {
+        requireCurrent(req, await lockRecord(connection, table, id))
         if (!isProduct) {
-          check(category, 'Category not found.', 404)
           const [products] = await connection.execute(
             'SELECT id FROM product_types WHERE categoryId = ? AND deletedAt IS NULL LIMIT 1',
             [id],
           )
-          check(!products.length, 'Move or delete the products in this category first.', 409)
+          check(!products.length, 'This entry is still linked to products.', 409)
         }
         const [result] = await connection.query(
           'UPDATE ?? SET deletedAt = CURRENT_TIMESTAMP(6) WHERE id = ? AND deletedAt IS NULL',
           [table, id],
         )
         check(result.affectedRows, 'Record not found.', 404)
-      }
-
-      if (isProduct) await remove(db)
-      else await withCategory(db, id, remove)
+      })
       res.sendStatus(204)
     })
   }

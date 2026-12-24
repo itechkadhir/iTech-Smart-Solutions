@@ -249,25 +249,36 @@ test('PDF includes a service-only charge with inclusive pricing or an explicit z
 
 test('PDF keeps feedback stars below the signature and omits missing feedback', () => {
   const ink = { name: 'Test', signedAt: '12:00 UTC', strokes: [[[1, 2], [50, 18]]] }
-  function block(rating, signature) {
+  function block(rating, signature, stamp, engineer) {
     const report = { date: '2026-12-21', charges: '500', rating }
-    const pdf = reportDefinition({}, report, pricedAmounts(report), '', [], signature)
-    return pdf.content.find(node => node.columns?.[0]?.text === 'Signature & Seal')
+    const pdf = reportDefinition({}, report, pricedAmounts(report), '', [], signature, stamp, engineer)
+    return pdf.content.find(node => node.columns?.[0]?.stack?.[0]?.text === 'Customer Signature')
   }
+
+  const engineer = [[[2, 2], [3, 7]], [[8, 2], [3, 4]]]
+  const [left, right] = block(5, ink, 'seal', engineer).columns
+  assert.deepEqual(left, block(5, ink).columns[0])
+  assert.equal(right.stack[0].text, 'Service Engineer Signature & Seal')
+  assert.equal(right.stack[1].image, 'seal')
+  assert.equal(right.stack[1].height, 52)
+  assert.equal(right.stack[2].canvas.length, 2)
+  assert.equal(block(5, ink, null, engineer).columns[1].stack[1].canvas.length, 2)
+  assert.equal(block(5, ink, 'seal').columns[1].stack[1].image, 'seal')
+  assert.equal(block().columns[1].stack.length, 1)
 
   for (const rating of [1, 2, 3, 4, 5]) {
     const signed = block(rating, ink)
     assert.equal(signed.unbreakable, true)
-    const [signature, feedback] = signed.columns[2].stack
+    const [, signature, feedback] = signed.columns[0].stack
     assert.equal(signature.columns[0].canvas.length, 1)
     const stars = feedback.columns[0].canvas
     assert.equal(stars.length, 5)
     assert.equal(stars.filter(star => star.color === 'black').length, rating)
     assert.equal(feedback.columns[1].text, 'Customer feedback')
-    assert.deepEqual(block(rating).columns[2].stack[0].columns[0].canvas, stars)
+    assert.deepEqual(block(rating).columns[0].stack[1].columns[0].canvas, stars)
   }
   for (const rating of [undefined, null, 0, 6, 2.5]) {
     assert.equal(block(rating).columns.length, 2)
-    assert.equal(block(rating, ink).columns[2].canvas.length, 1)
+    assert.equal(block(rating, ink).columns[0].stack[1].columns[0].canvas.length, 1)
   }
 })

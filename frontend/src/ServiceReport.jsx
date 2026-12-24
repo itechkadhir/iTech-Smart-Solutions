@@ -6,9 +6,10 @@ import OptionPopup from './OptionPopup.jsx'
 import { contactFields, TicketFields } from './TicketFields.jsx'
 import ReportCharges from './ReportCharges.jsx'
 import { pricedAmounts, priceValue, reportPricing } from './reportPricing.js'
-import { serviceTerms } from './serviceTerms.js'
-import { loadServiceReport, saveServiceReport } from './useRecords.js'
+import { displayTerms } from './serviceTerms.js'
+import { loadReportStamp, loadServiceReport, saveServiceReport } from './useRecords.js'
 import { serviceCallTypes } from '../../shared/recordOptions.mjs'
+import { reportTicket } from './tickets.js'
 import './ServiceReport.css'
 
 const defaultEngineer = 'R. Kadhirvelan'
@@ -45,6 +46,8 @@ export default function ServiceReport({ ticket, onClose, onServiceTypeChange }) 
 
   useEffect(() => {
     if (failed) return
+    // Keep PDF actions available if a deployment replaces this build while the report is open.
+    preparePdf()
     const controller = new AbortController()
     loadServiceReport(ticket, controller.signal, value => {
       if (!controller.signal.aborted) version.current = value
@@ -104,13 +107,15 @@ export default function ServiceReport({ ticket, onClose, onServiceTypeChange }) 
 
 function ReportEditor({ ticket: currentTicket, saved, correction, version, onSaved, onReloadFailed, onClose }) {
   const ink = saved?.signed
-  const ticket = ink ? ink.snapshot.ticket : currentTicket
+  const ticket = reportTicket(currentTicket, ink)
   const [initial] = useState(() => saved ?? initialReport(ticket))
   const [draft, setReport] = useState(initial)
   const report = ink ? saved : draft
   const rating = report.rating
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
+  const engineerStrokes = useRef([])
+  const [stamp, setStamp] = useState(null)
   const signedUrls = useRef(new Set())
   const printButton = useRef(null)
   const pricing = ink?.pricing ?? reportPricing(report, ticket.products)
@@ -203,6 +208,23 @@ function ReportEditor({ ticket: currentTicket, saved, correction, version, onSav
     }
   }
 
+  async function toggleStamp() {
+    if (!ink || busy) return
+    setError('')
+    if (stamp) {
+      setStamp(null)
+      return
+    }
+    setBusy('stamp')
+    try {
+      setStamp(await loadReportStamp(currentTicket.id, version.current))
+    } catch (reason) {
+      setError(reason.message)
+    } finally {
+      setBusy('')
+    }
+  }
+
   async function runAction(action) {
     if (!amounts || busy) return
     const print = action === 'print'
@@ -236,10 +258,10 @@ function ReportEditor({ ticket: currentTicket, saved, correction, version, onSav
       const { createReportPdf } = await loadPdf()
       const render = performance.now()
       performance.measure('report.load', { start, end: render })
-      const pdf = await createReportPdf(ticket, report, amounts, ink)
+      const pdf = await createReportPdf(ticket, report, amounts, ink, stamp, engineerStrokes.current)
       const serial = (report.serial || ticket.id).replace(/[^\w.-]+/g, '-')
       const filename = `Service-Report-${serial}.pdf`
-      if (ink || preview) {
+      if (preview || (ink && print)) {
         // Release temporary PDF URLs when the report changes or closes.
         if (print) (await pdf.getStream()).setOpenActionAsPrint()
         const blob = await pdf.getBlob()
@@ -249,13 +271,7 @@ function ReportEditor({ ticket: currentTicket, saved, correction, version, onSav
         setTimeout(() => {
           if (urls.delete(url)) URL.revokeObjectURL(url)
         }, 60000)
-        if (viewer) viewer.location.replace(url)
-        else {
-          const anchor = document.createElement('a')
-          anchor.href = url
-          anchor.download = filename
-          anchor.click()
-        }
+        viewer.location.replace(url)
       } else if (viewer) await pdf.print(viewer)
       else await pdf.download(filename)
       performance.measure('report.' + action, { start: render })
@@ -364,7 +380,7 @@ function ReportEditor({ ticket: currentTicket, saved, correction, version, onSav
         <details>
           <summary>Service Terms and Conditions</summary>
           <ol>
-            {(ink?.snapshot.terms ?? serviceTerms).map(({ title, description }) => (
+            {displayTerms(ink?.snapshot.terms).map(({ title, description }) => (
               <li key={title}>
                 <strong>{title}:</strong> {description}
               </li>
@@ -378,6 +394,9 @@ function ReportEditor({ ticket: currentTicket, saved, correction, version, onSav
         )}
         <SignatureSection
           onSign={confirmSignature}
+          engineerStrokes={engineerStrokes}
+          stamp={stamp}
+          onStamp={toggleStamp}
           savedCorrection={dirty || ink ? undefined : correction}
           version={version}
           ticket={ticket}

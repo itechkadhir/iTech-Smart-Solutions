@@ -79,7 +79,8 @@ export async function customerActivity(db, serial, paged, cursor, options = {}) 
   if (cursor) tests.push(seekAfter(fields, cursor, bind))
   const keys = fields.map(([column], i) => `(${column}) AS k${i}`)
   const [data] = await db.execute(
-    `SELECT t.id AS reference, t.date AS occurred, t.issue AS description,
+    `SELECT t.id AS reference, t.date AS occurred,
+            CASE WHEN t.requestType = 'Product sales' THEN '' ELSE t.issue END AS description,
             t.status, ${keys.join(', ')}
        ${matchCustomer} ${tests.map(test => 'AND ' + test).join(' ')}
        ORDER BY ${paged ? orderBy(fields) : 't.date DESC, t.createdAt DESC'}

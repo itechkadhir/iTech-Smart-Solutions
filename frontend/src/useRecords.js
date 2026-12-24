@@ -27,10 +27,18 @@ function reportPath(ticketId) {
   return `/tickets/${encodeURIComponent(ticketId)}/report`
 }
 
-function writeHeaders(version) {
+export function writeHeaders(version) {
   const headers = { 'Content-Type': 'application/json' }
   if (version) headers['X-Record-Version'] = version
   return headers
+}
+
+export async function loadReportStamp(ticketId, version) {
+  const { stamp } = await request(reportPath(ticketId) + '?view=stamp', {
+    headers: writeHeaders(version),
+  })
+  if (!stamp?.startsWith('data:image/png;base64,')) throw new Error('The company stamp is unavailable.')
+  return stamp
 }
 
 export async function loadServiceReport(ticket, signal, onVersion, onCorrection) {
@@ -76,10 +84,10 @@ export function editCustomer(serial, details, version) {
   })
 }
 
-export function deleteCustomer(serial) {
+export function deleteCustomer(serial, version) {
   return request(`/customers/${serial}`, {
     method: 'DELETE',
-    headers: { 'Content-Type': 'application/json' },
+    headers: writeHeaders(version),
     body: JSON.stringify({ deleteHistory: true }),
   })
 }

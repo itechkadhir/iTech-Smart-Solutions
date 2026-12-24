@@ -1,7 +1,86 @@
+import { randomBytes } from 'node:crypto'
+
+const directoryLock = "CONCAT('itech.customers:', DATABASE())"
+
+export async function lockCustomers(connection) {
+  const [[lock]] = await connection.query('SELECT GET_LOCK(' + directoryLock + ', 5) AS held')
+  if (lock.held !== 1) throw Object.assign(new Error('Customer directory busy'), { code: 'DB_BUSY' })
+}
+
+// Named locks survive COMMIT and ROLLBACK. Never pool a connection still holding one.
+export async function releaseCustomers(connection) {
+  try {
+    await connection.query('SELECT RELEASE_LOCK(' + directoryLock + ')')
+    connection.release()
+  } catch {
+    connection.destroy()
+  }
+}
+
+// Tickets have no WhatsApp field and only show GST for companies.
+export function ticketProfile(values, directoryCustomer) {
+  const { name, type, contact, mobile, email, address, gst = '' } = values
+  if (![name, contact, mobile, email, address, gst].some(Boolean)) return null
+  return directoryCustomer({ name, type, contact, mobile, email, address, gst }, 0)
+}
+
+export async function registerTicketCustomer(connection, profile, check) {
+  // Imported and renamed customers may have IDs unrelated to their current details.
+  const exact = `name = ? AND BINARY name = ? AND type = ? AND BINARY contact = ?
+    AND BINARY mobile = ? AND BINARY email = ? AND BINARY address = ?
+    AND (type = 'Individual' OR BINARY gst = ?)`
+  const params = [
+    profile.name, profile.name, profile.type, profile.contact, profile.mobile,
+    profile.email, profile.address, profile.gst,
+  ]
+  const [matches] = await connection.execute(
+    `SELECT customer FROM customers WHERE ${exact} LIMIT 2`, params,
+  )
+  check(matches.length < 2, 'Multiple customers match. Select a saved customer in New Ticket.', 409)
+  if (matches.length) {
+    // Lock only the matching profile and recheck it in case of a concurrent edit or deletion.
+    const [[current]] = await connection.execute(
+      `SELECT customer FROM customers WHERE customer = ? AND ${exact} FOR UPDATE`,
+      [matches[0].customer, ...params],
+    )
+    check(current, 'Customer changed. Search for the customer and try again.', 409)
+    return current.customer
+  }
+
+  // The original ID may still belong to a renamed profile or a different type.
+  const [[reserved]] = await connection.execute(
+    'SELECT customer FROM customers WHERE customer = ?', [profile.customer],
+  )
+  if (reserved) profile.customer = 'CUST-' + randomBytes(10).toString('hex').toUpperCase()
+  const inserted = await insertCustomers(connection, [profile], new Set())
+  check(inserted === 1, 'Customer details changed. Search for the customer and try again.', 409)
+  return profile.customer
+}
+
+// A profile keeps its original ID after a rename. Serialize edits and imports
+// across connections so two different IDs cannot both claim the same details.
+export async function customerWrite(db, work) {
+  const connection = await db.getConnection()
+  try {
+    await lockCustomers(connection)
+    await connection.beginTransaction()
+    try {
+      const result = await work(connection)
+      await connection.commit()
+      return result
+    } catch (error) {
+      await connection.rollback()
+      throw error
+    }
+  } finally {
+    await releaseCustomers(connection)
+  }
+}
+
 // Leave room below the local 1 MiB packet limit, including protocol overhead.
 const lookupBudget = 512 * 1024
-const lookupSql = `SELECT customer, name, contact, mobile, email, address, whatsapp, gst
-  FROM customers
+const customerFields = 'customer, name, contact, mobile, email, address, whatsapp, gst'
+const lookupSql = `SELECT ${customerFields} FROM customers
   WHERE customer IN (?) OR (customer LIKE 'CUST-%' AND name IN (?))`
 
 export function* lookupQueries(connection, rows, budget = lookupBudget) {
@@ -46,6 +125,19 @@ export async function existingCustomerIds(connection, rows, generatedCustomerId)
     }
   }
   return seen
+}
+
+// Editing preserves the original ID. Compare current details, including hidden
+// and imported rows, without treating a former name as a current duplicate.
+export async function duplicateCustomer(connection, row, details, generatedCustomerId) {
+  const next = { ...row, ...details }
+  const identity = generatedCustomerId(next)
+  if (identity === generatedCustomerId(row)) return false
+  const [matches] = await connection.execute(
+    `SELECT ${customerFields} FROM customers WHERE name = ? AND serial <> ?`,
+    [next.name, row.serial],
+  )
+  return matches.some(other => generatedCustomerId(other) === identity)
 }
 
 const columns = [
@@ -131,19 +223,46 @@ export async function protectAmbiguousHistory(connection, { serial, ticketId }) 
   )
 }
 
-export async function deleteCustomerHistory(connection, serial) {
-  // Explicit links take precedence. Include hidden customers in the ambiguity check.
-  await connection.execute(
-    `DELETE t FROM tickets t JOIN customers c ON c.serial = ?
-     WHERE CASE
-       WHEN t.customer <> '' THEN t.customer = BINARY c.customer
-       WHEN BINARY LEFT(t.historyKey, 3) = 'id:' THEN t.historyKey = BINARY CONCAT('id:', c.customer)
-       ELSE t.legacyDisputed = FALSE AND ${legacyTicketMatch('c')}
-         AND NOT EXISTS (
-           SELECT 1 FROM customers other
-           WHERE other.serial <> c.serial AND ${legacyTicketMatch('other')}
-         )
-     END`,
+// Explicit links take precedence. Include hidden customers in the ambiguity check.
+const deletionMatch = `CASE
+  WHEN t.customer <> '' THEN t.customer = BINARY c.customer
+  WHEN BINARY LEFT(t.historyKey, 3) = 'id:' THEN t.historyKey = BINARY CONCAT('id:', c.customer)
+  ELSE t.legacyDisputed = FALSE AND ${legacyTicketMatch('c')}
+    AND NOT EXISTS (
+      SELECT 1 FROM customers other
+      WHERE other.serial <> c.serial AND ${legacyTicketMatch('other')}
+    )
+END`
+
+export async function deletionHistory(connection, serial, lock) {
+  // Ticket edits include product/serial changes. Reports and approvals can change independently.
+  const [rows] = await connection.execute(
+    `SELECT t.id, t.createdAt, t.editVersion, s.signedAt, r.updatedAt, SHA2(r.details, 256) AS reportHash,
+            HEX(a.tokenHash) AS approvalLink, a.viewed AS approvalViewed,
+            HEX(b.tokenHash) AS reportLink, b.viewed AS reportViewed
+       FROM tickets t JOIN customers c ON c.serial = ?
+       LEFT JOIN ticket_signatures s ON s.ticketId = t.id
+       LEFT JOIN service_reports r ON r.ticketId = t.id
+       LEFT JOIN ticket_email_links a ON a.ticketId = t.id
+       LEFT JOIN report_email_links b ON b.ticketId = t.id
+      WHERE ${deletionMatch}
+      ORDER BY t.id${lock ? ' FOR UPDATE' : ''}`,
     [serial],
   )
+  return rows
+}
+
+export async function deleteCustomerHistory(connection, serial, history) {
+  // Never expand the confirmed set. Bound the parameter size for long histories.
+  let deleted = 0
+  for (let i = 0; i < history.length; i += 500) {
+    const ids = history.slice(i, i + 500).map(row => row.id)
+    const [result] = await connection.query(
+      `DELETE t FROM tickets t JOIN customers c ON c.serial = ?
+       WHERE t.id IN (?) AND ${deletionMatch}`,
+      [serial, ids],
+    )
+    deleted += result.affectedRows
+  }
+  return deleted
 }

@@ -171,11 +171,13 @@ function serviceDetails(ticket, report, amounts) {
 
   const rows = [
     ['Company Name', ticket.name],
-    ['Address & Contact', [ticket.address, ticket.contact].filter(Boolean).join('\n')],
+    ['Address details & Contact', [ticket.address, ticket.contact].filter(Boolean).join('\n')],
     ['Email ID', ticket.email],
     ['Mobile & WhatsApp Number', ticket.mobile],
     ['Service Product Description', report.product],
-    ['Problem reported by the customer', ticket.issue],
+    ...(ticket.requestType === 'Product sales'
+      ? []
+      : [['Problem reported by the customer', ticket.issue]]),
     ['Type of service call', report.serviceType],
     ['Action Taken by the Service Engineer', report.action],
     ["Service Engineer's Recommendation", report.recommendation],
@@ -222,7 +224,7 @@ function detailsTable(rows, compactRows = 0) {
   }
 }
 
-function termsPage(serviceTerms) {
+export function termsPage(serviceTerms) {
   return {
     pageBreak: 'before',
     stack: [
@@ -242,27 +244,36 @@ function termsPage(serviceTerms) {
   }
 }
 
-function acknowledgement({ strokes, name, signedAt }) {
+export function signatureInk(strokes) {
   const points = strokes.flat()
   const xs = points.map(([x]) => x)
   const ys = points.map(([, y]) => y)
   const left = Math.min(...xs)
   const top = Math.min(...ys)
   const scale = Math.min(0.5, 125 / (Math.max(...xs) - left), 38 / (Math.max(...ys) - top))
-  return [
-    {
-      width: 136,
-      canvas: strokes.map(stroke => ({
-        type: 'polyline',
-        lineWidth: 1.2,
-        points: stroke.map(([x, y]) => ({ x: 1 + (x - left) * scale, y: 1 + (y - top) * scale })),
-      })),
-    },
-    {
-      fontSize: 8,
-      stack: ['Electronic acknowledgement', { text: reportText(name) }, signedAt],
-    },
-  ]
+  return {
+    width: 136,
+    canvas: strokes.map(stroke => ({
+      type: 'polyline',
+      lineWidth: 1.2,
+      points: stroke.map(([x, y]) => ({ x: 1 + (x - left) * scale, y: 1 + (y - top) * scale })),
+    })),
+  }
+}
+
+function engineerSignature(strokes, stamp) {
+  const height = 52
+  const stack = [{ text: 'Service Engineer Signature & Seal', marginBottom: 5 }]
+  if (stamp) {
+    stack.push({ image: stamp, height, alignment: 'center', opacity: 0.68, marginBottom: strokes?.length ? -height : 0 })
+  }
+  if (strokes?.length) {
+    const { canvas } = signatureInk(strokes)
+    const points = canvas.flatMap(line => line.points)
+    const inset = (height - Math.max(...points.map(point => point.y))) / 2
+    stack.push({ canvas, alignment: 'center', margin: [0, inset, 0, inset] })
+  }
+  return { stack, alignment: 'center', marginBottom: !stamp && !strokes?.length ? height : 0 }
 }
 
 function feedbackStars(rating) {
@@ -281,34 +292,40 @@ function feedbackStars(rating) {
   }))
 }
 
-function signatureBlock(signature, rating) {
-  const rated = Number.isInteger(rating) && rating >= 1 && rating <= 5
-  const content = signature ? acknowledgement(signature) : []
-  const columns = [{ text: 'Signature & Seal', width: 194 }, { text: ':', width: 13 }]
-  if (rated) {
-    columns.push({
-      stack: [
-        ...(signature ? [{ columns: content }] : []),
+function signatureBlock(signature, rating, stamp, engineerStrokes) {
+  const customer = [{ text: 'Customer Signature', marginBottom: signature ? 5 : 49 }]
+  if (signature) {
+    const { strokes, name, signedAt } = signature
+    customer.push({
+      columns: [
+        signatureInk(strokes),
         {
-          marginTop: signature ? 5 : 44,
-          columns: [
-            { canvas: feedbackStars(rating), width: 136 },
-            { text: 'Customer feedback', fontSize: 8 },
-          ],
+          fontSize: 8,
+          stack: ['Electronic acknowledgement', { text: reportText(name) }, signedAt],
         },
       ],
     })
-  } else {
-    columns.push(...content)
+  }
+  if (Number.isInteger(rating) && rating >= 1 && rating <= 5) {
+    customer.push({
+      marginTop: 5,
+      columns: [
+        { canvas: feedbackStars(rating), width: 136 },
+        { text: 'Customer feedback', fontSize: 8 },
+      ],
+    })
   }
   return {
     unbreakable: true,
-    columns,
-    margin: [0, 5, 0, signature || rated ? 4 : 42],
+    columns: [
+      { width: 270, stack: customer },
+      engineerSignature(engineerStrokes, stamp),
+    ],
+    margin: [0, 5, 0, 4],
   }
 }
 
-export function reportDefinition(ticket, report, amounts, logo, terms, signature) {
+export function reportDefinition(ticket, report, amounts, logo, terms, signature, stamp, engineerStrokes) {
   return {
     info: { title: 'Service Report ' + report.serial },
     pageSize: 'A4',
@@ -332,7 +349,7 @@ export function reportDefinition(ticket, report, amounts, logo, terms, signature
         marginBottom: 7,
       },
       ...serviceDetails(ticket, report, amounts),
-      signatureBlock(signature, report.rating),
+      signatureBlock(signature, report.rating, stamp, engineerStrokes),
       termsPage(terms),
     ],
   }
