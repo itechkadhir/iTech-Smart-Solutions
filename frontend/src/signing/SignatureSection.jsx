@@ -1,8 +1,10 @@
 import { useLayoutEffect, useRef, useState } from 'react'
+import { signServiceReport } from '../useRecords.js'
 import DeviceReview from './DeviceReview.jsx'
 import { consent } from './consent.js'
 import { reportView } from './reportView.js'
 import { receive, staff } from './transfer.js'
+import SignaturePad from './SignaturePad.jsx'
 import SignaturePreview from './SignaturePreview.jsx'
 import './SignatureSection.css'
 
@@ -12,79 +14,67 @@ export default function SignatureSection({
   amounts,
   dirty,
   busy,
-  signature,
   onPreview,
-  onRate,
+  onSign,
+  stamp,
+  engineerStrokes,
+  onStamp,
+  version,
+  savedCorrection,
 }) {
   const transfer = useRef(null)
-  const [local, setLocal] = useState(false)
+  const [local, setLocal] = useState(null)
   const [link, setLink] = useState(null)
   const [status, setStatus] = useState('')
   const [notice, setNotice] = useState('')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
-  const [ink, setInk] = useState(null)
+  const ink = report.signed
 
-  function disconnect() {
+  function disconnect(revoke = false) {
     const live = transfer.current
     transfer.current = null
     if (!live) return
-    if (live.id) staff('revoke', { id: live.id }, { keepalive: true }).catch(() => {})
+    if (revoke && live.id) staff('revoke', { id: live.id }, { keepalive: true }).catch(() => {})
     live.controller.abort()
   }
 
+  // Leaving the report only detaches the staff window. An edit still
+  // invalidates the outstanding request, as does explicit revocation.
+  useLayoutEffect(() => () => disconnect(), [])
+
   useLayoutEffect(() => {
-    function reset() {
-      disconnect()
-      signature.current = null
-      setInk(null)
+    function reset(revoke) {
+      disconnect(revoke)
       setLink(null)
-      setLocal(false)
-      setStatus('')
-      setNotice('')
+      setLocal(null)
+      setStatus(savedCorrection ? 'Correction Requested' : '')
+      setNotice(savedCorrection || '')
       setError('')
       setSending(false)
     }
-    reset()
-    window.addEventListener('pagehide', reset)
-    return () => {
-      window.removeEventListener('pagehide', reset)
-      disconnect()
-      signature.current = null
-    }
-  }, [report, signature])
+    const leave = () => reset(false)
+    reset(true)
+    window.addEventListener('pagehide', leave)
+    return () => window.removeEventListener('pagehide', leave)
+  }, [report, savedCorrection])
 
-  function finish(action, input) {
+  function correction(input) {
+    setSending(false)
     setLink(null)
-    setLocal(false)
+    setLocal(null)
     setError('')
-    if (action === 'correct') {
-      setStatus('Correction Requested')
-      setNotice(input.reason)
-      return
-    }
-    const signedAt = new Date().toISOString().slice(0, 19).replace('T', ' ') + ' UTC'
-    signature.current = {
-      name: input.name,
-      strokes: input.strokes,
-      remarks: input.remarks,
-      signedAt,
-    }
-    setInk(signature.current)
-    setStatus('Signed temporarily')
-    setNotice('Use Save PDF or Print before closing this report.')
+    setStatus('Correction Requested')
+    setNotice(input.reason)
   }
 
   async function signOnDevice(action, input) {
-    if (input.rating) await onRate(input.rating)
-    finish(action, input)
-    if (input.rating && dirty) {
-      setNotice('Save Report or Save PDF to keep the rating. Only PDF and Print include the signature.')
-    }
+    if (action === 'correct') return correction(input)
+    await onSign(() => signServiceReport(ticket.id, report, input, local.snapshot, version.current))
   }
 
   async function requestSignatureByEmail() {
-    disconnect()
+    disconnect(true)
     const live = { controller: new AbortController() }
     transfer.current = live
     setLink(null)
@@ -107,17 +97,29 @@ export default function SignatureSection({
           void email(event)
         } else if (event.type === 'viewed') {
           setStatus('Viewed')
+        } else if (event.type === 'correction') {
+          transfer.current = null
+          correction(event.input)
+          return true
         } else if (event.type === 'sign' || event.type === 'correct') {
-          if (event.input.rating) await onRate(event.input.rating)
-          if (transfer.current !== live) return true
-          await staff(
-            'ack',
-            { id: live.id, nonce: event.nonce },
-            { signal: live.controller.signal },
-          )
-          if (transfer.current === live) {
-            transfer.current = null
-            finish(event.type, event.input)
+          const body = { id: live.id, nonce: event.nonce }
+          const acknowledge = () => staff('ack', body, { signal: live.controller.signal })
+          if (event.type === 'sign') {
+            body.version = version.current
+            await onSign(async () => {
+              // Retry the same receipt if the server committed but the response was lost.
+              await acknowledge().catch(error => {
+                if (error instanceof TypeError && transfer.current === live) return acknowledge()
+                throw error
+              })
+              transfer.current = null
+            })
+          } else {
+            await acknowledge()
+            if (transfer.current === live) {
+              transfer.current = null
+              correction(event.input)
+            }
           }
           return true
         } else {
@@ -129,6 +131,7 @@ export default function SignatureSection({
     } catch (err) {
       if (transfer.current !== live) return
       disconnect()
+      setSending(false)
       setStatus('')
       setLink(null)
       setError(err.message)
@@ -136,21 +139,23 @@ export default function SignatureSection({
   }
 
   async function email(request) {
+    setNotice('')
     setSending(true)
     setError('')
     try {
-      await staff('email', { id: request.id, token: request.token })
+      await staff('email', { id: request.id, token: request.token }, { keepalive: true })
       if (transfer.current?.id === request.id)
         setNotice('Accepted by the mail server. Delivery is not confirmed.')
     } catch (err) {
       if (transfer.current?.id === request.id) setError(err.message)
     } finally {
-      setSending(false)
+      if (transfer.current?.id === request.id) setSending(false)
     }
   }
 
   function cancel() {
-    disconnect()
+    disconnect(true)
+    setSending(false)
     setLink(null)
     setStatus('Revoked')
     setNotice('')
@@ -161,17 +166,36 @@ export default function SignatureSection({
 
   return (
     <details className="signature-section">
-      <summary>Customer E-Signature {status && <span>{status}</span>}</summary>
+      <summary>Customer E-Signature {ink ? <span>Signed</span> : status && <span>{status}</span>}</summary>
       <p>
-        Temporary only. Editing, closing or reloading this report clears the signature. Save
-        Report never stores it.
+        {ink
+          ? 'The signature is saved with this report. Signed reports cannot be edited.'
+          : 'Signing automatically saves the report and locks it against edits.'}
       </p>
       {ink && (
-        <SignaturePreview strokes={ink.strokes}>
-          <strong>{ink.name}</strong>
-          <p>{ink.signedAt}</p>
-          {ink.remarks && <p>{ink.remarks}</p>}
-        </SignaturePreview>
+        <div className="report-signatures">
+          <div>
+            <strong>Customer signature</strong>
+            <SignaturePreview strokes={ink.strokes} label="Customer signature">
+              <strong>{ink.name}</strong>
+              <p>{ink.signedAt}</p>
+              {ink.remarks && <p>{ink.remarks}</p>}
+            </SignaturePreview>
+          </div>
+          <div className="engineer-signature">
+            <SignaturePad
+              label="Service Engineer Signature & Seal"
+              strokes={engineerStrokes}
+              preventFling
+              disabled={busy}
+              stamp={stamp}
+            />
+            <button type="button" className="secondary" disabled={busy} onClick={onStamp}>
+              {stamp ? 'Remove Stamp' : 'Apply Stamp'}
+            </button>
+            <p>Temporary signature for preview, PDF and print only.</p>
+          </div>
+        </div>
       )}
       <div className="actions">
         <button
@@ -199,14 +223,14 @@ export default function SignatureSection({
             disabled={busy || !amounts}
             onClick={() => {
               setError('')
-              setLocal(true)
+              setLocal({ snapshot: reportView(ticket, report, amounts), consent })
             }}
           >
             Sign on Device
           </button>
         )}
         {(link || connecting) && (
-          <button type="button" onClick={cancel}>
+          <button type="button" disabled={busy} onClick={cancel}>
             {link ? 'Revoke Signing Link' : 'Cancel'}
           </button>
         )}
@@ -214,14 +238,15 @@ export default function SignatureSection({
       {dirty && !ink && <p>Save Report before sending an email.</p>}
       {local && (
         <DeviceReview
-          review={{ snapshot: reportView(ticket, report, amounts), consent }}
+          review={local}
           onSubmit={signOnDevice}
-          close={() => setLocal(false)}
+          close={() => busy ? false : setLocal(null)}
         />
       )}
       {link && (
         <p>
-          Keep this report open until the signature arrives. Link expires{' '}
+          {!sending && !error && 'You can close this report and the customer can sign later. '}
+          Link expires{' '}
           {link.expiresAt.slice(0, 16)} UTC at the latest.
         </p>
       )}

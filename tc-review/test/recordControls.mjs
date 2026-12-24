@@ -206,12 +206,12 @@ export async function checkViews(browser, origin) {
   async function widths(name, target) {
     for (const width of [1440, 768, 390, 320]) {
       await page.setViewportSize({ width, height: 920 })
-      await target.locator('.record-tools').waitFor()
+      await target.locator('.record-tools, .record-pages').first().waitFor()
       const overflow = await target.evaluate((panel) => {
         const elements = [
           document.documentElement,
           panel,
-          (panel.shadowRoot ?? panel).querySelector('.record-tools'),
+          (panel.shadowRoot ?? panel).querySelector('.record-tools, .record-pages'),
         ]
         return elements.map((node) => node.scrollWidth - node.clientWidth)
       })
@@ -228,16 +228,17 @@ export async function checkViews(browser, origin) {
 
   await page.goto(origin + '/#tickets')
   await tickets.locator('article').first().waitFor()
+  await page.getByRole('button', { name: 'New Ticket', exact: true }).click()
   await page.getByRole('searchbox', { name: 'Search customers' }).fill('Sample')
-  await matches.getByLabel('Sort By').selectOption({ label: 'Oldest first' })
-  await matches.getByText('Sample 0', { exact: true }).waitFor()
-  await matches.getByLabel('New Ticket for Sample 0', { exact: true }).waitFor()
+  await matches.locator('.customer-match').first().waitFor()
+  assert.equal(await matches.locator('.customer-match').count(), 10)
+  const firstName = await matches.locator('.customer-match').first().innerText()
   await matches.getByText('Next', { exact: true }).click()
-  await matches.getByText('Sample 10', { exact: true }).waitFor()
-  await matches.getByLabel('Grid view').click()
-  assert.equal(await matches.locator('.customer-cards article').count(), 10)
+  await matches.getByText('Page 2', { exact: true }).waitFor()
+  assert.notEqual(await matches.locator('.customer-match').first().innerText(), firstName)
   await widths('matches', matches)
-  await matches.getByLabel('List view').click()
+  await page.locator('dialog.new-ticket').getByRole('button', { name: 'Cancel' }).click()
+  await page.getByRole('searchbox', { name: 'Search tickets' }).fill('Sample')
   await tickets.getByLabel('Sort By').selectOption('oldest')
   await tickets.getByText('ticket-0', { exact: true }).waitFor()
   await tickets.locator('.record-filter').press('Enter')
@@ -264,7 +265,7 @@ export async function checkViews(browser, origin) {
   assert.equal(await tickets.getByLabel('Sort By').inputValue(), 'oldest')
   assert.equal(await tickets.locator('.record-filter').innerText(), 'Filters (1)')
   assert.equal(
-    await page.getByRole('searchbox', { name: 'Search customers' }).inputValue(),
+    await page.getByRole('searchbox', { name: 'Search tickets' }).inputValue(),
     'Sample',
   )
   assert.equal(calls.length, reads)
@@ -293,7 +294,8 @@ export async function checkViews(browser, origin) {
   assert.equal(await row.locator('.priority-badge').innerText(), 'Normal priority')
   assert.equal(await row.locator('time').getAttribute('datetime'), '2026-03-31T18:30:00.000Z')
   assert.equal(await row.getByRole('button').count(), 1)
-  assert.doesNotMatch(await row.innerText(), /Project|Long description|New|Pending|Completed/)
+  assert.match(await row.innerText(), /Project/)
+  assert.doesNotMatch(await row.innerText(), /Long description|New|Pending|Completed/)
   await widths('tickets', tickets)
   await page.goto(origin + '/#customer-register')
   await directory.locator('[title="List view"][aria-pressed=true]').waitFor()

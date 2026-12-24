@@ -6,8 +6,7 @@ export const serviceFields = [
   ...ticketAmountFields,
 ]
 
-export const productFields = [
-  ['categoryName', 'Product Category'],
+const productFields = [
   ['product', 'Product Name'],
   ['quantity', 'Quantity'],
   ['serialNumbers', 'Serial Number'],
@@ -16,11 +15,19 @@ export const productFields = [
   ['model', 'Model number'],
 ]
 
+const salesFields = productFields.map(([key, label]) => [
+  key, key === 'problem' ? 'Product specification' : label,
+])
+
+export function ticketProductFields(requestType) {
+  return requestType === 'Product sales' ? salesFields : productFields
+}
+
 export const contactFields = [
   ['contact', 'Contact person'],
   ['mobile', 'Mobile number'],
   ['email', 'Email'],
-  ['address', 'Address'],
+  ['address', 'Address details'],
 ]
 
 export function TicketFields({ ticket, fields, title }) {

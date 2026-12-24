@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { mock } from 'node:test'
 import { monitorEventLoopDelay } from 'node:perf_hooks'
 import { setTimeout as pause } from 'node:timers/promises'
 import { migrate } from '../../backend/tc/migration.mjs'
@@ -197,6 +198,52 @@ async function compareSnapshots(pool, users) {
   }
 }
 
+async function checkBoardGrowth(admin, pool) {
+  const owner = user(randomUUID(), 'churn')
+  await seed(admin, owner, 1, 'Session churn')
+  let revision = 1
+  const read = identity => board(pool, identity, null, async () => {})
+  // Simulate replacing session identities. The star table has no age column.
+  for (let batch = 1; batch <= 3; batch++) {
+    for (let i = 0; i < 10; i++) {
+      const actor = user(owner.workspace, owner.board)
+      assert.deepEqual((await read(actor)).stars, [])
+      const state = await board(pool, actor, {
+        expectedRevision: revision, action: { type: 'set-star', id: 'task-0', star: true },
+      }, async () => {})
+      assert.deepEqual(state.stars, ['task-0'])
+      revision = state.revision
+    }
+    const [[{ retained }]] = await admin.execute(
+      'SELECT COUNT(*) AS retained FROM tc_stars WHERE workspace=? AND member_ref=?',
+      [owner.workspace, owner.board],
+    )
+    console.log('Session replacement', { actors: batch * 10, retained })
+    assert.equal(retained, batch * 10)
+  }
+
+  const capacity = user(randomUUID(), 'capacity')
+  await seed(admin, capacity, 1999, 'Capacity')
+  const add = (expectedRevision, id) => board(pool, capacity, {
+    expectedRevision,
+    action: { type: 'add-task', id, title: id, listId: 'list', notes: '', scope: 'work',
+      priority: 'normal', repeat: 'none', due: null, schedule: null },
+  }, async () => {})
+  const warning = mock.method(console, 'warn')
+  try {
+    assert.equal((await add(1, 'last')).tasks.length, 2000)
+    await assert.rejects(add(2, 'excess'), { tcStatus: 422 })
+    const unchanged = await read(capacity)
+    assert.equal(unchanged.tasks.length, 2000)
+    assert.equal(unchanged.revision, 2)
+    assert.ok(warning.mock.calls.some(({ arguments: [message] }) =>
+      message === JSON.stringify({ event: 'board-near-capacity', tasks: 2000, lists: 1 })))
+  } finally {
+    warning.mock.restore()
+  }
+  console.log('PASS session isolation, capacity warning and rollback at the task limit')
+}
+
 async function run({ admin, host, hostPool, featurePool, serve }) {
   const [[db]] = await admin.query('SELECT DATABASE() AS name')
   assert.equal(db.name, 'synthetic')
@@ -265,7 +312,8 @@ async function run({ admin, host, hostPool, featurePool, serve }) {
     assert.deepEqual(response.data.stars, ['task-' + index])
     return response
   }
-  await exercise('One reader', pool, clients.slice(0, 1), 5, read)
+  const repeated = await exercise('One reader', pool, clients.slice(0, 1), 5, read)
+  assert.equal(repeated.loads, 1)
   await exercise('Concurrent readers', pool, clients, 4, read)
   await exercise('Concurrent searches', pool, clients, 4, async (call) => {
     const result = await call('search?q=team%201999')
@@ -299,6 +347,7 @@ async function run({ admin, host, hostPool, featurePool, serve }) {
   await clients[0]('state', null, [503])
   sessionStoreOnline = true
   assert.equal((await clients[0]('state')).data.revision, 4)
+  await checkBoardGrowth(admin, featurePool)
   await imports(origin, admin, directory)
   console.log(
     'PASS scoped reads, private stars, revision conflicts, revocation and import replay',

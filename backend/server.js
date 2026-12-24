@@ -1,14 +1,26 @@
+import { boundedPool, handleFailure, lifecycle, streamRows } from './runtime.js'
 import { createHash, randomBytes } from 'node:crypto'
-import { isDeepStrictEqual } from 'node:util'
 import express from 'express'
 import mysql from 'mysql2/promise'
-import { deleteCustomerHistory, existingCustomerIds, insertCustomers } from './customerLookup.js'
-import { searchCustomers, searchTickets, ticketHistory, ticketPage } from './search.js'
-import { customerKey } from '../shared/customerKey.mjs'
 import {
+  customerWrite,
+  deleteCustomerHistory,
+  deletionHistory,
+  duplicateCustomer,
+  existingCustomerIds,
+  insertCustomers,
+  protectAmbiguousHistory,
+} from './customerLookup.js'
+import { searchCustomers, searchTickets, ticketHistory, ticketPage } from './search.js'
+import {
+  allowsTicketApproval,
+  mobileError,
+  promiseError,
+  validCustomerMobile,
   recordPageSize,
   ticketAmountFields,
   ticketAmountPattern,
+  ticketSearchFilters,
   validOptions,
 } from '../shared/recordOptions.mjs'
 import {
@@ -21,12 +33,34 @@ import {
 } from './readModels.js'
 import { registerCatalog } from './products/master.js'
 import { resolveTicketProducts, saveTicket, ticketProducts } from './products/tickets.js'
-import { sameReportProducts, validateReport } from './serviceReports.js'
+import { registerQuotations } from './quotations.js'
+import { registerReports } from './reportRoutes.js'
+import {
+  creationKey,
+  customerHistoryPage,
+  customerVersion,
+  signatureCustomer,
+  generation,
+  ticketVersion,
+  transaction,
+} from './recordVersions.js'
 import { tasksCalendar } from './tc/routes.mjs'
 import { teamAccess } from './tc/team.mjs'
 
 const { DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME, PORT } = process.env
-const db = mysql.createPool({
+if (process.env.ITECH_ISOLATED_TEST === '1' &&
+    (DB_HOST !== '127.0.0.1' || DB_NAME !== 'synthetic' || DB_USER !== 'test_host' ||
+      !Number(DB_PORT) || Number(DB_PORT) === 3306 || [3001, 5173].includes(Number(PORT)))) {
+  throw Error('An isolated test must use the disposable database and private listeners.')
+}
+function createPool(config) {
+  return boundedPool(mysql.createPool({
+    ...config,
+    queueLimit: 25,
+    connectTimeout: 3000,
+  }))
+}
+const db = createPool({
   host: DB_HOST, port: Number(DB_PORT), user: DB_USER, password: DB_PASSWORD,
   database: DB_NAME, dateStrings: true, charset: 'utf8mb4', connectionLimit: 5,
 })
@@ -41,6 +75,8 @@ if (process.env.SIGNING_ENABLED === 'true') {
 }
 const app = express()
 app.disable('x-powered-by')
+const runtime = lifecycle()
+app.use(runtime.track)
 app.use((req, res, next) => {
   res.set('Cache-Control', 'no-store')
   if (!['localhost', '127.0.0.1', '[::1]'].includes(req.hostname)
@@ -51,7 +87,7 @@ app.use((req, res, next) => {
   next()
 })
 const teamPool = process.env.TC_DB_USER
-  ? mysql.createPool({
+  ? createPool({
       host: DB_HOST,
       port: Number(DB_PORT),
       database: DB_NAME,
@@ -77,9 +113,37 @@ app.get('/api/health', async (req, res) => {
   }
 })
 
+// The Worker exposes only /health publicly. Readiness stays on the staff side.
+app.get('/api/ready', async (req, res) => {
+  try {
+    if (await signatures?.ready?.()) {
+      await db.query({
+        sql: `SELECT t.createdAt, t.editVersion, t.legacyDisputed, t.createRequestId, t.createPayloadHash,
+                   s.creationKey, s.originalSummary, r.updatedAt FROM tickets t
+              LEFT JOIN ticket_signatures s ON s.ticketId = t.id
+              LEFT JOIN service_reports r ON r.ticketId = t.id LIMIT 0`,
+        timeout: 3000,
+      })
+      return res.json({ status: 'ready' })
+    }
+  } catch {
+    // Do not expose file paths, network configuration or database errors.
+  }
+  res.status(503).json({ status: 'unavailable' })
+})
+
 if (signatures) {
-  app.locals.prepareAgreement = async (data) => {
+  app.locals.prepareAgreement = async (data, saveOnEmail = false) => {
     const values = ticket(data)
+    check(allowsTicketApproval(values.requestType), 'Ticket approval is only available for On-Call Service.', 409)
+    if (saveOnEmail) {
+      // Save the ordinary unsigned ticket and its products before offering a link.
+      const lines = await saveTicket(db, values, data, null, {
+        check, read, directoryCustomer, authorizeCreation: () => null,
+      })
+      const savedTicket = { id: values.id, version: ticketVersion(values), generation: generation(values) }
+      return { values, lines, savedTicket }
+    }
     const lines = await resolveTicketProducts(db, values, data, { check, read })
     return { values, lines }
   }
@@ -87,15 +151,25 @@ if (signatures) {
 }
 
 app.post('/api/customers/import', express.json({ limit: '5mb' }), importCustomers)
+// A device submission includes the reviewed copy and bounded signature strokes.
+app.patch('/api/tickets/:id/report', express.json({ limit: '512kb', inflate: false }))
 app.use(express.json({ limit: '128kb' }))
 
 function check(ok, message, status = 400) {
   if (!ok) throw Object.assign(new Error(message), { status, publicMessage: message })
 }
 
-function read(data, key, max = 255) {
+function fieldLabel(key) {
+  return key === 'address' ? 'address details' : key
+}
+
+function read(data, key, max = 255, message) {
   const value = data?.[key] ?? ''
-  check(typeof value === 'string' && value.trim().length <= max, 'Invalid ' + key + ' (maximum ' + max + ' characters).')
+  const label = fieldLabel(key)
+  check(
+    typeof value === 'string' && value.trim().length <= max,
+    message ?? 'Invalid ' + label + ' (maximum ' + max + ' characters).',
+  )
   return value.trim()
 }
 
@@ -106,8 +180,8 @@ function jobNumber(data, previous) {
   return number || 'JOB-' + randomBytes(6).toString('hex').toUpperCase()
 }
 
-function choice(value, options) {
-  check(options.includes(value), 'Choose one of ' + options.join(', ') + '.')
+function choice(value, options, message) {
+  check(options.includes(value), message ?? 'Choose one of ' + options.join(', ') + '.')
   return value
 }
 
@@ -164,8 +238,9 @@ function directoryCustomer(data, index) {
     }
     for (const [field, value] of Object.entries(data)) {
       check(Object.hasOwn(row, field), 'Unexpected customer field.')
-      check(typeof value === 'string' && value.isWellFormed(), 'Invalid text in ' + field + '.')
+      check(typeof value === 'string' && value.isWellFormed(), 'Invalid text in ' + fieldLabel(field) + '.')
     }
+    check(validCustomerMobile(row.mobile), mobileError)
     const hasDetails = Object.keys(row).some(field => field !== 'type' && row[field])
     check(hasDetails, 'Enter a customer ID, name or contact details.')
     row.customer ||= generatedCustomerId(row)
@@ -187,6 +262,15 @@ function ticketTime(value) {
   return timestamp(value.slice(0, 16))
 }
 
+// Times are validated UTC minutes. Older edits can omit the stored promise.
+function checkPromise(values, previous) {
+  const oldCall = previous?.date.slice(0, 16)
+  const oldPromise = previous?.promisedAt?.slice(0, 16)
+  const promise = values.promisedAt === undefined ? oldPromise : values.promisedAt
+  if (!promise || (values.date === oldCall && promise === oldPromise)) return
+  check(promise >= values.date, promiseError)
+}
+
 function ticketAmounts(data) {
   const amounts = {}
   for (const [key, label] of ticketAmountFields) {
@@ -199,6 +283,17 @@ function ticketAmounts(data) {
   return amounts
 }
 
+// Bind the request to the original draft, before assigning the job number or default dates.
+function creationFields(data) {
+  if (data.requestId === undefined) return {}
+  const requestId = read(data, 'requestId', 36)
+  check(/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(requestId), 'Invalid request ID.')
+  return {
+    createRequestId: requestId,
+    createPayloadHash: createHash('sha256').update(JSON.stringify(data)).digest(),
+  }
+}
+
 function ticket(data, previousId) {
   const id = jobNumber(data, previousId)
   const requestType = choice(currentRequestType(read(data, 'requestType')) || 'Service request', [
@@ -206,8 +301,12 @@ function ticket(data, previousId) {
     'Product sales',
     'Project',
     'AMC',
+    'Warranty',
   ])
-  const category = read(data, 'serviceCategory')
+  const salesError = requestType === 'Product sales'
+    ? 'Invalid Sales details. Please review the ticket and try again.'
+    : undefined
+  const category = read(data, 'serviceCategory', 255, salesError)
   const date = read(data, 'date', 30)
     || new Date().toISOString().slice(0, 16) + ':00.000Z'
   const details = ticketCustomer(data)
@@ -217,8 +316,9 @@ function ticket(data, previousId) {
   }
   if (previousId && data.type === undefined) delete details.type
 
-  return {
+  const values = {
     id, ...details,
+    ...(!previousId && creationFields(data)),
     ...ticketAmounts(data),
     date: ticketTime(date),
     ...(data.promisedAt !== undefined && {
@@ -228,26 +328,34 @@ function ticket(data, previousId) {
     priority: choice(read(data, 'priority') || 'Normal', ['Normal', 'High']),
     requestType,
     serviceCategory: ['Service request', 'Product sales'].includes(requestType) && category
-      ? choice(category, ['Software', 'Hardware', 'None'])
+      ? choice(category, ['Software', 'Hardware', 'None'], salesError)
       : null,
     product: read(data, 'product'),
     brand: read(data, 'brand'),
     model: read(data, 'model'),
-    issue: read(data, 'issue', 12000),
+    issue: read(data, 'issue', 12000, salesError),
     historyKey: read(data, 'historyKey', 4096) || null,
   }
+  if (!previousId) checkPromise(values)
+  return values
 }
 
 function formatTicket(row) {
+  const result = { ...row }
+  delete result.createRequestId
+  delete result.createPayloadHash
+  delete result.legacyDisputed
+  if (Object.hasOwn(row, 'editVersion')) result.editVersion = ticketVersion(row)
   return {
-    ...row,
+    ...result,
     requestType: currentRequestType(row.requestType),
     date: ticketTimestamp(row.date),
     ...(row.promisedAt && { promisedAt: ticketTimestamp(row.promisedAt) }),
   }
 }
 
-registerCatalog(app, db, { check, read })
+registerCatalog(app, db, { check, read, checkVersion })
+registerQuotations(app, db, { check, read, checkVersion })
 
 app.get('/api/tickets', async (req, res) => {
   if (req.query.view === 'dashboard') {
@@ -263,7 +371,7 @@ app.get('/api/tickets', async (req, res) => {
       requestType: currentRequestType(row.requestType),
     })))
   }
-  res.json(await ticketRows(db, req.query.view, formatTicket))
+  await ticketRows(db, req.query.view, formatTicket, res)
 })
 
 function searchFields(body) {
@@ -309,13 +417,22 @@ app.post('/api/customers/search', async (req, res) => {
   }
   if (search.paged && history === true && !search.sort && !search.customerType &&
       !search.term && !search.name && !search.mobile) {
-    return res.json(await customerPage(db, before ?? 4294967296, recordPageSize))
+    return res.json(customerHistoryPage(await customerPage(db, before ?? 4294967296, recordPageSize)))
   }
-  res.json(await searchCustomers(db, search, before, history === true))
+  const page = await searchCustomers(db, search, before, history === true)
+  res.json(history === true || req.body?.forTicket === true ? customerHistoryPage(page) : page)
 })
 
 app.post('/api/tickets/search', async (req, res) => {
   const search = { ...searchFields(req.body), ...displayOptions('tickets', req.body) }
+  for (const key of ['requestTypes', 'approvals']) {
+    const selected = req.body[key]
+    if (selected === undefined) continue
+    const choices = ticketSearchFilters[key]
+    check(search.paged && Array.isArray(selected) && selected.length <= choices.length &&
+      selected.every(value => choices.includes(value)), 'Invalid ticket filter.')
+    search[key] = [...new Set(selected)]
+  }
   search.expanded = req.body?.expanded === true
   for (const key of ['department', 'status', 'requestType', 'groupStatus']) {
     search[key] = read(req.body, key)
@@ -323,7 +440,8 @@ app.post('/api/tickets/search', async (req, res) => {
   for (const key of ['from', 'until']) {
     if (req.body?.[key]) search[key] = timestamp(req.body[key])
   }
-  res.json(await searchTickets(db, search, formatTicket))
+  const result = await searchTickets(db, search, formatTicket, res)
+  if (result !== undefined) res.json(result)
 })
 
 app.post('/api/tickets/page', async (req, res) => {
@@ -343,120 +461,118 @@ app.post('/api/tickets/history', async (req, res) => {
   res.json(options.paged ? { ...result, rows } : rows)
 })
 
-// A ticket can be reassigned. Never show its original signature under another customer.
-function signatureCustomer(ticket) {
-  return createHash('sha256').update(JSON.stringify([customerKey(ticket), ticket.name])).digest()
-}
-
 app.get('/api/tickets/:id', async (req, res) => {
   const query = req.query.view === 'history'
-    ? `SELECT t.*, s.customerHash, s.strokes FROM tickets t
+    ? `SELECT t.*, s.customerHash, s.strokes, s.creationKey, s.originalSummary, s.summaryHash FROM tickets t
          LEFT JOIN ticket_signatures s ON s.ticketId = t.id WHERE t.id = ?`
     : 'SELECT * FROM tickets WHERE id = ?'
   const [[record]] = await db.execute(query, [req.params.id])
   check(record, 'Ticket no longer exists. Refresh the page.', 404)
-  const { customerHash, strokes, ...row } = record
+  const { customerHash, strokes, originalSummary, summaryHash, creationKey: key, ...row } = record
+  if (key !== undefined) row.generation = generation(record)
   if (customerHash?.equals(signatureCustomer(row))) {
+    if (originalSummary) {
+      const summary = typeof originalSummary === 'string' ? JSON.parse(originalSummary) : originalSummary
+      if (summaryHash.equals(createHash('sha256').update(JSON.stringify(summary)).digest())) {
+        row.originalSummary = summary
+      }
+    }
     row.creationSignature = typeof strokes === 'string' ? JSON.parse(strokes) : strokes
+  } else if (customerHash) {
+    // A prior customer's signature must never be disclosed or overwritten.
+    row.approvalUnavailable = true
+  } else if (req.query.view === 'history') {
+    const reason = signatures?.savedCorrection?.(row)
+    if (reason) row.approvalCorrection = reason
   }
   const products = await ticketProducts(db, row)
   if (products.length) row.products = products
   res.json(formatTicket(row))
 })
 
+app.post('/api/tickets/outcome', async (req, res) => {
+  const agreement = req.body?.agreement
+  check(typeof agreement === 'string' && /^[\w-]{43}$/.test(agreement), 'Invalid acknowledgement.')
+  const [[row]] = await db.execute(
+    'SELECT ticketId FROM ticket_signatures WHERE creationKey = ?',
+    [creationKey(agreement)],
+  )
+  res.json({ ticketId: row?.ticketId ?? null })
+})
+
 app.post('/api/tickets', async (req, res) => {
-  check(signatures, 'Customer signing is unavailable. Contact the administrator.', 503)
-  const { agreement, ...draft } = req.body ?? {}
+  check(req.body && typeof req.body === 'object' && !Array.isArray(req.body), 'Expected a ticket.')
+  const { agreement, ...draft } = req.body
   const values = ticket(draft)
-  const required = 'Customer agreement is required for this ticket. Request a new signature.'
-  check(typeof agreement === 'string', required, 403)
-  await saveTicket(db, values, draft, null, {
+  const invalid = 'Customer approval is invalid or expired. Request a new signature.'
+  if (agreement !== undefined) {
+    check(signatures, 'Customer signing is unavailable. Contact the administrator.', 503)
+    check(allowsTicketApproval(values.requestType) && typeof agreement === 'string', invalid, 403)
+  }
+  const validation = {
     check,
     read,
+    directoryCustomer,
     authorizeCreation(lines) {
-      const signature = signatures.consumeAgreement(agreement, draft, lines)
-      check(signature, required, 403)
-      return { ...signature, customerHash: signatureCustomer(values) }
+      if (agreement === undefined) return null
+      const signature = signatures.reserveAgreement(agreement, draft, lines)
+      check(signature, invalid, 403)
+      return {
+        ...signature,
+        customerHash: signatureCustomer(values),
+        creationKey: creationKey(agreement),
+      }
     },
-  })
+  }
+  try {
+    await saveTicket(db, values, draft, null, validation)
+  } catch (error) {
+    // The unique index arbitrates concurrent retries. Read only after rollback.
+    if (error.code !== 'ER_DUP_ENTRY' || !values.createRequestId || agreement !== undefined) throw error
+    const [[saved]] = await db.execute(
+      'SELECT * FROM tickets WHERE createRequestId = ?', [values.createRequestId],
+    )
+    if (!saved) throw error
+    check(
+      saved.createPayloadHash && values.createPayloadHash.equals(saved.createPayloadHash),
+      'This draft has already been saved. Check ticket history before creating another ticket.',
+      409,
+    )
+    return res.json(formatTicket(saved))
+  }
   res.status(201).json(formatTicket({ ...values, status: 'New' }))
 })
 
 app.put('/api/tickets/:id', async (req, res) => {
   const values = ticket(req.body, req.params.id)
-  await saveTicket(db, values, req.body, req.params.id, { check, read })
+  await saveTicket(db, values, req.body, req.params.id, {
+    check, read,
+    checkTicket(row) {
+      checkTicket(req, row)
+      checkPromise(values, row)
+    },
+  })
   res.json(formatTicket(values))
 })
 
-app.get('/api/tickets/:id/report', async (req, res) => {
-  const [rows] = await db.execute(
-    `SELECT r.details FROM tickets t
-     LEFT JOIN service_reports r ON r.ticketId = t.id
-     WHERE t.id = ?`,
-    [req.params.id],
-  )
-  check(rows.length, 'Ticket no longer exists. Refresh the page.', 404)
-  const { details } = rows[0]
-  res.json(typeof details === 'string' ? JSON.parse(details) : details)
-})
+const missingTicket = 'Ticket no longer exists. Refresh the page.'
 
-// Save only the rating, and only against the report the customer reviewed.
-app.patch('/api/tickets/:id/report', async (req, res) => {
-  const { report, rating } = req.body ?? {}
-  check([1, 2, 3, 4, 5].includes(rating), 'Choose 1 to 5 stars.')
-  const [[row]] = await db.execute(
-    'SELECT CAST(details AS CHAR) AS details FROM service_reports WHERE ticketId = ?',
-    [req.params.id],
-  )
-  const changed = 'The report changed. Reopen it before collecting feedback.'
-  check(row && isDeepStrictEqual(JSON.parse(row.details), report), changed, 409)
-  const [result] = await db.execute(
-    `UPDATE service_reports SET details = JSON_SET(details, '$.rating', CAST(? AS UNSIGNED))
-     WHERE ticketId = ? AND BINARY CAST(details AS CHAR) = BINARY ?`,
-    [rating, req.params.id, row.details],
-  )
-  check(result.affectedRows, changed, 409)
-  res.status(204).end()
-})
+function checkVersion(req, version, message) {
+  const expected = req.get('X-Record-Version')
+  check(expected, 'Refresh the page and reopen the record before saving.', 428)
+  check(expected === version, message, 409)
+}
 
-app.put('/api/tickets/:id/report', async (req, res) => {
-  const error = validateReport(req.body)
-  check(!error, error)
-  const prices = req.body.pricing?.products
-  if (prices) {
-    const [[ticket]] = await db.execute(
-      `SELECT t.id, t.product, t.brand, t.model, r.details FROM tickets t
-       LEFT JOIN service_reports r ON r.ticketId = t.id WHERE t.id = ?`,
-      [req.params.id],
-    )
-    check(ticket, 'Ticket no longer exists. Refresh the page.', 404)
-    const saved = typeof ticket.details === 'string' ? JSON.parse(ticket.details) : ticket.details
-    const previous = saved?.pricing?.products
-    // Keep historical prices attached to their original product descriptions and quantities.
-    if (!previous || !sameReportProducts(prices, previous)) {
-      const products = await ticketProducts(db, ticket)
-      check(sameReportProducts(prices, products), 'Ticket products changed. Reopen the ticket.', 409)
-    }
-  }
-  const [result] = await db.execute(
-    `INSERT INTO service_reports (ticketId, details)
-     SELECT id, ? FROM tickets WHERE id = ?
-     ON DUPLICATE KEY UPDATE details = VALUES(details)`,
-    [JSON.stringify(req.body), req.params.id],
-  )
-  check(result.affectedRows, 'Ticket no longer exists. Refresh the page.', 404)
-  res.status(204).end()
-})
+registerReports(app, db, { check, checkVersion, missingTicket, signatures })
 
 app.get('/api/customers', async (req, res) => {
   if (req.query.view === 'page') {
     const { before } = req.query
     check(before === undefined || (typeof before === 'string' &&
       /^[1-9]\d{0,9}$/.test(before) && Number(before) <= 4294967295), 'Invalid cursor.')
-    return res.json(await customerPage(db, Number(before ?? 4294967296)))
+    return res.json(customerHistoryPage(await customerPage(db, Number(before ?? 4294967296))))
   }
-  const [rows] = await db.query('SELECT * FROM customers ORDER BY serial DESC')
-  res.json(rows)
+  await streamRows(db, res, 'SELECT * FROM customers ORDER BY serial DESC', [], row => row)
 })
 
 app.param('serial', (req, res, next, serial) => {
@@ -464,8 +580,8 @@ app.param('serial', (req, res, next, serial) => {
   next()
 })
 
-async function updateCustomer(serial, changes) {
-  const [result] = await db.query(
+async function updateCustomer(serial, changes, connection = db) {
+  const [result] = await connection.query(
     'UPDATE customers SET ? WHERE serial = ?',
     [changes, serial],
   )
@@ -492,33 +608,62 @@ app.put('/api/customers/:serial', async (req, res) => {
   if (data.type !== 'Individual') details.gst = read(data, 'gst', 50)
   check(Object.values(details).some(Boolean), 'Enter at least one customer detail.')
   if (data.type !== undefined) details.type = choice(data.type, customerTypes)
-  await updateCustomer(req.params.serial, details)
+  await customerWrite(db, async connection => {
+    const [[row]] = await connection.execute(
+      'SELECT * FROM customers WHERE serial = ? FOR UPDATE',
+      [req.params.serial],
+    )
+    check(row, 'Customer no longer exists. Refresh the page.', 404)
+    checkVersion(req, customerVersion(row), 'Customer changed. Refresh the page and reopen the customer.')
+    if (details.mobile !== row.mobile) check(validCustomerMobile(details.mobile), mobileError)
+    const duplicate = await duplicateCustomer(connection, row, details, generatedCustomerId)
+    check(
+      !duplicate,
+      'This customer already exists. New Ticket search also finds customers hidden from history.',
+      409,
+    )
+    await protectAmbiguousHistory(connection, { serial: req.params.serial })
+    await updateCustomer(req.params.serial, details, connection)
+  })
   res.json(details)
+})
+
+const deletionChanged = 'Customer or history changed. Close this dialog and review the latest details before deleting.'
+
+async function customerDeletion(connection, serial, lock = false) {
+  const [[row]] = await connection.execute(
+    'SELECT * FROM customers WHERE serial = ?' + (lock ? ' FOR UPDATE' : ''),
+    [serial],
+  )
+  check(row, 'Customer no longer exists. Refresh the page.', 404)
+  const editVersion = customerVersion(row)
+  const history = await deletionHistory(connection, serial, lock)
+  const deleteVersion = createHash('sha256')
+    .update(JSON.stringify([editVersion, row.hiddenFromHistory, row.whatsapp, history]))
+    .digest('hex')
+  return { editVersion, deleteVersion, history }
+}
+
+app.get('/api/customers/:serial/deletion', async (req, res) => {
+  const { editVersion, deleteVersion } = await transaction(db, connection =>
+    customerDeletion(connection, req.params.serial))
+  res.set('Cache-Control', 'no-store').json({ editVersion, deleteVersion })
 })
 
 app.delete('/api/customers/:serial', async (req, res) => {
   const { serial } = req.params
-  const connection = await db.getConnection()
-  try {
-    await connection.beginTransaction()
-    // Older clients explicitly promise to keep tickets. Only the new confirmation opts in.
+  await transaction(db, async connection => {
+    await protectAmbiguousHistory(connection, { serial })
+    // Older clients explicitly promise to keep tickets. Only a versioned confirmation opts in.
     if (req.body?.deleteHistory === true) {
-      const [[customer]] = await connection.execute(
-        'SELECT customer FROM customers WHERE serial = ? FOR UPDATE',
-        [serial],
-      )
-      check(customer, 'Customer no longer exists. Refresh the page.', 404)
-      await deleteCustomerHistory(connection, serial)
+      const { deleteVersion, history } = await customerDeletion(connection, serial, true)
+      checkVersion(req, deleteVersion, deletionChanged)
+      const deleted = await deleteCustomerHistory(connection, serial, history)
+      check(deleted === history.length, deletionChanged, 409)
     }
     const [result] = await connection.execute('DELETE FROM customers WHERE serial = ?', [serial])
     check(result.affectedRows, 'Customer no longer exists. Refresh the page.', 404)
-    await connection.commit()
-  } catch (error) {
-    await connection.rollback()
-    throw error
-  } finally {
-    connection.release()
-  }
+  })
   res.status(204).end()
 })
 
@@ -554,21 +699,28 @@ async function importCustomers(req, res) {
     'Send between 1 and 5,000 customers per import.',
   )
   const rows = customers.map(directoryCustomer)
-  let imported = 0
-  const connection = await db.getConnection()
-  try {
-    await connection.beginTransaction()
+  const imported = await customerWrite(db, async connection => {
     // Preserve workbook order and avoid spending serial numbers on known IDs.
     const seen = await existingCustomerIds(connection, rows, generatedCustomerId)
-    imported = await insertCustomers(connection, rows, seen)
-    await connection.commit()
-  } catch (error) {
-    await connection.rollback()
-    throw error
-  } finally {
-    connection.release()
-  }
+    return insertCustomers(connection, rows, seen)
+  })
   res.json({ imported, skipped: rows.length - imported })
+}
+
+function checkTicket(req, row) {
+  checkVersion(req, ticketVersion(row), 'Ticket changed. Reopen it and review the latest details.')
+}
+
+function changeTicket(req, write) {
+  return transaction(db, async connection => {
+    const [[row]] = await connection.execute(
+      'SELECT id, createdAt, editVersion FROM tickets WHERE id = ? FOR UPDATE',
+      [req.params.id],
+    )
+    check(row, missingTicket, 404)
+    checkTicket(req, row)
+    await write(connection, row.id)
+  })
 }
 
 app.patch('/api/tickets/:id', async (req, res) => {
@@ -577,25 +729,35 @@ app.patch('/api/tickets/:id', async (req, res) => {
   if (status === 'Completed' && req.body.feedback !== undefined) {
     changes.feedback = read(req.body, 'feedback', 12000)
   }
-  const [result] = await db.query('UPDATE tickets SET ? WHERE id = ?', [changes, req.params.id])
-  check(result.affectedRows, 'Ticket no longer exists.', 404)
+  changes.editVersion = randomBytes(16).toString('hex')
+  await changeTicket(req, (connection, id) =>
+    connection.query('UPDATE tickets SET ? WHERE id = ?', [changes, id]))
   res.json(changes)
 })
 
 app.delete('/api/tickets/:id', async (req, res) => {
-  const [result] = await db.execute('DELETE FROM tickets WHERE id = ?', [req.params.id])
-  check(result.affectedRows, 'Ticket no longer exists.', 404)
+  await changeTicket(req, (connection, id) =>
+    connection.execute('DELETE FROM tickets WHERE id = ?', [id]))
   res.status(204).end()
 })
 
-app.use((error, req, res, next) => {
-  if (error.code === 'ER_DUP_ENTRY') return res.status(409).json({ error: 'This number is already in use.' })
-  if (error.publicMessage) return res.status(error.status).json({ error: error.publicMessage })
-  if (error.status === 413) return res.status(413).json({ error: 'Request too large. Send less data at once.' })
-  if (error.status === 400) return res.status(400).json({ error: 'Invalid request body.' })
-  console.error('Request failed:', error.code ?? error.name)
-  res.status(503).json({ error: 'Database unavailable. Check XAMPP and try again.' })
-})
+app.use(handleFailure)
 
 await db.query('SELECT 1')
-app.listen(Number(PORT), '127.0.0.1', () => console.log('Local API listening on port ' + PORT))
+const server = app.listen(Number(PORT), '127.0.0.1', () => console.log('Local API listening on port ' + PORT))
+function shutdown() {
+  runtime.stop(server, signatures, [db, teamPool]).catch(() => {
+    console.error('Shutdown failed.')
+    process.exitCode = 1
+  })
+}
+process.on('SIGINT', shutdown)
+process.on('SIGTERM', shutdown)
+if (process.send) {
+  process.on('message', message => {
+    if (message === 'shutdown') {
+      process.disconnect()
+      shutdown()
+    }
+  })
+}

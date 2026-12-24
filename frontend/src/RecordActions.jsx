@@ -118,7 +118,7 @@ export function RowMenu({ name, menuLabel, actions, disabled, onChoose }) {
   )
 }
 
-export function DeleteDialog({ kind, onClose, onDelete, onDeleted, children }) {
+export function DeleteDialog({ kind, onClose, onDelete, onDeleted, blockedReason, children }) {
   const descriptionId = useId()
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
@@ -146,7 +146,7 @@ export function DeleteDialog({ kind, onClose, onDelete, onDeleted, children }) {
     >
       <div className="delete-customer-body">
         <p id={descriptionId}>{children}</p>
-        {error && <p role="alert">{error}</p>}
+        {(blockedReason || error) && <p role="alert">{blockedReason || error}</p>}
         <div className="customer-form-actions">
           <button
             type="button"
@@ -159,7 +159,7 @@ export function DeleteDialog({ kind, onClose, onDelete, onDeleted, children }) {
           <button
             type="button"
             className="confirm-delete"
-            disabled={deleting}
+            disabled={deleting || Boolean(blockedReason)}
             onClick={confirmDelete}
           >
             {deleting ? 'Deleting…' : 'Delete ' + kind}

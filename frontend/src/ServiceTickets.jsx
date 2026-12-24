@@ -7,14 +7,14 @@ import {
   SlidersHorizontal,
   X,
 } from 'lucide-react'
-import { customerKey, ticketGroupFilter } from './tickets.js'
-import { departmentOptions, serviceCallTypes } from '../../shared/recordOptions.mjs'
+import { customerKey, requestTypeLabel, serviceSubtypes, ticketGroupFilter } from './tickets.js'
+import { departmentOptions, requestTypes, serviceCallTypes, ticketSearchFilters } from '../../shared/recordOptions.mjs'
 import { phoneDigits } from './customers.js'
 import { useRead } from './useRecords.js'
 import { useRecordPage } from './usePages.js'
 import DirectorySearch from './DirectorySearch.jsx'
-import { useView } from './RecordTools.jsx'
-import CustomerMatches from './CustomerMatches.jsx'
+import { Filters, useView } from './RecordTools.jsx'
+import './CustomerMatches.css'
 import './tickets.css'
 import { DeleteTicket } from './TicketActions.jsx'
 import NewTicket from './NewTicket.jsx'
@@ -22,6 +22,30 @@ import TicketList from './TicketList.jsx'
 import TicketHistory from './TicketHistory.jsx'
 import TicketDetail from './TicketDetail.jsx'
 import ServiceReport from './ServiceReport.jsx'
+
+const historyFilters = {
+  ...ticketSearchFilters,
+  requestTypes: ['Service', 'Product sales', 'Project'],
+}
+
+const serviceFilters = {
+  priorities: historyFilters.priorities,
+  requestTypes: historyFilters.requestTypes,
+  serviceTypes: serviceSubtypes.map(item => item.label),
+  approvals: historyFilters.approvals,
+}
+
+// The API still filters by the individual stored request types.
+function historyParams({ serviceTypes, ...options }) {
+  if (!options.requestTypes?.includes('Service')) return options
+  const services = serviceSubtypes
+    .filter(item => !serviceTypes?.length || serviceTypes.includes(item.label))
+    .map(item => item.value)
+  return {
+    ...options,
+    requestTypes: options.requestTypes.flatMap(type => type === 'Service' ? services : [type]),
+  }
+}
 
 const searchFilters = [
   { key: 'department', label: 'Department', all: 'All departments' },
@@ -31,9 +55,12 @@ const searchFilters = [
 function buildFilters(tickets) {
   return searchFilters.map(({ key, label, all }) => {
     const values = tickets.map(ticket => ticket[key]).filter(Boolean)
-    const defaults = key === 'department' ? departmentOptions : serviceCallTypes
+    const defaults = key === 'department' ? departmentOptions : [...requestTypes, ...serviceCallTypes]
     const choices = new Set([...defaults, ...values.sort((a, b) => a.localeCompare(b))])
-    const options = [...choices].map(value => ({ value, label: value }))
+    const options = [...choices].map(value => ({
+      value,
+      label: key === 'requestType' ? requestTypeLabel(value) : value,
+    }))
     return { key, label, options: [{ value: '', label: all }, ...options] }
   })
 }
@@ -60,30 +87,30 @@ export default function ServiceTickets({
 }) {
   const [action, setAction] = useState(null)
   const editing = action?.mode === 'edit' ? action.ticket : null
-  const selectedCustomer = action?.mode === 'create' ? action.customer : null
   const [historyCustomer, setHistoryCustomer] = useState(null)
   const [showName, setShowName] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const [filter, setFilter] = useState(initialGroup)
   const [options, setOptions] = useState({})
-  const [matchOptions, setMatchOptions] = useState({})
   const layout = useView('tickets')
   const [search, setSearch] = useState('')
   const [query, setQuery] = useState(null)
   const form = useRef(null)
   const term = search.trim().toLowerCase()
   const mobile = query?.mobile ?? ''
-  const name = query?.name ?? ''
-  const showMatches = active && Boolean(term || mobile || name)
   const choices = useRead('/tickets?view=filters', { enabled: active && expanded, revision })
   const filters = useMemo(() => buildFilters(choices.data ?? []), [choices.data])
-  const params = { term, ...query, ...ticketGroupFilter(filter), ...options }
+  const params = { term, ...query, ...ticketGroupFilter(filter), ...historyParams(options) }
   const list = useRecordPage('/tickets/search', {
     enabled: active,
     revision,
     params,
     delay: term || mobile ? 110 : 0,
   })
+
+  function changeFilters(next) {
+    setOptions(next.requestTypes?.includes('Service') ? next : { ...next, serviceTypes: undefined })
+  }
 
   function toggleName() {
     if (showName && query?.name) {
@@ -105,33 +132,32 @@ export default function ServiceTickets({
     setFilter('')
   }
 
-  function closeTicket() {
+  function closeTicket(navigating = false) {
     setAction(null)
-    if (creating) window.location.hash = 'tickets'
+    if (creating && !navigating) window.location.hash = 'tickets'
   }
 
-  function updateTicket(id, changes) {
-    return save('PATCH', id, changes)
+  function updateTicket(id, changes, version) {
+    return save('PATCH', id, changes, undefined, version)
   }
 
   async function deleteTicket() {
-    if (!await save('DELETE', action.ticket.id)) return
+    if (!await save('DELETE', action.ticket.id, {}, undefined, action.ticket.editVersion)) return
     setAction(null)
     setHistoryCustomer(null)
   }
 
-  async function saveTicket(data, duplicate) {
-    if (editing) {
-      const sameCustomer = editing.name === data.name
-        && editing.customer?.trim() === data.customer.trim()
-      const saved = await save('PUT', editing.id, {
+  async function saveTicket(data, duplicate, original) {
+    if (original) {
+      const sameCustomer = original.name === data.name
+        && original.customer?.trim() === data.customer.trim()
+      const saved = await save('PUT', original.id, {
         ...data,
-        historyKey: sameCustomer ? customerKey(editing) : undefined,
-      }, duplicate)
+        historyKey: sameCustomer ? customerKey(original) : undefined,
+      }, duplicate, original.editVersion)
       if (!saved) return
       setHistoryCustomer(null)
-      closeTicket()
-      return
+      return true
     }
 
     const ticket = {
@@ -140,7 +166,11 @@ export default function ServiceTickets({
     }
 
     if (!await save('POST', null, ticket, duplicate)) return
-    closeTicket()
+    afterCreate()
+    return true
+  }
+
+  function afterCreate() {
     clearSearch()
     setExpanded(false)
   }
@@ -159,7 +189,7 @@ export default function ServiceTickets({
   return (
     <div className="tickets">
       <div className="line">
-        <h1>New Ticket</h1>
+        <h1>Ticket</h1>
         {filter && (
           <button
             type="button"
@@ -178,10 +208,17 @@ export default function ServiceTickets({
       <section className="panel search-panel">
         <div className="line ticket-search-bar">
           <DirectorySearch
-            label="Search customers"
+            label="Search tickets"
             value={search}
             onChange={setSearch}
           />
+          <div className="record-tools">
+            <Filters
+              groups={options.requestTypes?.includes('Service') ? serviceFilters : historyFilters}
+              options={options}
+              onChange={changeFilters}
+            />
+          </div>
           <button
             type="button"
             className="primary search-toggle"
@@ -236,7 +273,7 @@ export default function ServiceTickets({
                 inputMode="tel"
                 autoComplete="off"
                 autoFocus={expanded}
-                placeholder="Search customers"
+                placeholder="Search tickets"
                 onChange={(event) => {
                   const mobile = phoneDigits(event.target.value)
                   setQuery(previous => ({ name: '', ...previous, mobile }))
@@ -255,21 +292,12 @@ export default function ServiceTickets({
             <TicketFilters filters={filters} query={query} onFilter={applySearch} />
             <div className="actions">
               <button className="primary" type="submit">
-                Search Customer
+                Search Tickets
               </button>
               <button type="button" onClick={clearSearch}>Clear</button>
             </div>
           </form>
         </div>
-        {showMatches && (
-          <CustomerMatches
-            key={JSON.stringify([term, mobile, name])}
-            options={matchOptions}
-            onChange={setMatchOptions}
-            search={{ term, mobile, name }}
-            onSelect={customer => setAction({ mode: 'create', customer })}
-          />
-        )}
       </section>
       <TicketList
         tools={{ module: 'tickets', options, onChange: setOptions, layout }}
@@ -281,6 +309,7 @@ export default function ServiceTickets({
         <TicketHistory
           customer={historyCustomer}
           onStatusChange={updateTicket}
+          onApproved={list.retry}
           onReport={ticket => setAction({ mode: 'report', ticket })}
           onClose={() => setHistoryCustomer(null)}
         />
@@ -300,14 +329,18 @@ export default function ServiceTickets({
           onConfirm={deleteTicket}
         />
       )}
-      {active && (creating || selectedCustomer || editing) && (
+      {active && (creating || editing) && (
         <TicketDetail key={editing?.id} ticket={editing} onCancel={closeTicket}>
           {(detail) => (
             <NewTicket
               editing={detail}
-              initialCustomer={selectedCustomer}
               onClose={closeTicket}
-              onSave={saveTicket}
+              onApproved={list.retry}
+              onCreated={() => {
+                afterCreate()
+                list.retry()
+              }}
+              onSave={(data, duplicate) => saveTicket(data, duplicate, detail)}
             />
           )}
         </TicketDetail>

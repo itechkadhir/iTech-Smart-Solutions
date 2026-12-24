@@ -1,3 +1,4 @@
+import { requestTypeLabel } from './tickets.js'
 import { History } from 'lucide-react'
 import { TicketActions } from './TicketActions.jsx'
 import { PriorityBadge } from './TicketHistory.jsx'
@@ -32,6 +33,14 @@ function TicketRow({ ticket, onViewTickets, onAction }) {
             <time dateTime={ticket.date.toISOString()}>
               {dateFormat.format(ticket.date)}
             </time>
+            {ticket.requestType && (
+              <span data-request-type={ticket.requestType}>{requestTypeLabel(ticket.requestType)}</span>
+            )}
+            {typeof ticket.approved === 'boolean' && (
+              <span data-approved={ticket.approved}>
+                {ticket.approved ? 'Approved' : 'Not approved'}
+              </span>
+            )}
           </div>
         </div>
         <PriorityBadge ticket={ticket} />

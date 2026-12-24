@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Check, Pencil, UserPlus } from 'lucide-react'
+import { mobileError, validCustomerMobile } from '../../shared/recordOptions.mjs'
 import CustomerDialog from './CustomerDialog.jsx'
 import { customerFields } from './customerWorkbook.js'
 import { editCustomer, saveCustomers } from './useRecords.js'
@@ -20,19 +21,26 @@ export default function CustomerForm({ customer, onSaved, onClose }) {
       return
     }
 
+    if (details.mobile.trim() !== customer?.mobile && !validCustomerMobile(details.mobile)) {
+      setError(mobileError)
+      return
+    }
+
     details.type = customerType
     setSaving(true)
     setError('')
     try {
       if (editing) {
-        await editCustomer(customer.serial, details)
+        await editCustomer(customer.serial, details, customer.editVersion)
         onSaved('Customer updated.')
         return
       }
 
       const result = await saveCustomers([details])
       if (!result.imported) {
-        setError('This customer is already in customer history.')
+        setError(
+          'This customer already exists. New Ticket search also finds customers hidden from history.',
+        )
         return
       }
       onSaved('Customer saved.')

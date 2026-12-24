@@ -72,7 +72,7 @@ export default function CustomerDirectory({ onDeleted }) {
   return (
     <div className="tickets customer-page">
       <div className="line">
-        <h1>Add Customer</h1>
+        <h1>Customer</h1>
         <div className="customer-actions">
           <button
             className="secondary"
@@ -187,6 +187,7 @@ export default function CustomerDirectory({ onDeleted }) {
         <DeleteCustomer
           customer={dialog.customer}
           onClose={closeDialog}
+          onStale={directory.retry}
           onDeleted={() => {
             refresh('Customer deleted.')
             onDeleted()

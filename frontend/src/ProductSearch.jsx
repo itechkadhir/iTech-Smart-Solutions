@@ -111,7 +111,6 @@ export default function ProductSearch({
               onClick={() => choose(item)}
             >
               {item.name}
-              {item.group && <small>{item.group}</small>}
             </button>
           ))}
         </div>

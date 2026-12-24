@@ -75,7 +75,7 @@ export async function approve(origin, draft, customerOrigin, verify = false) {
     assert.equal(email.status, 409)
     assert.match((await email.json()).error, /SMTP|HTTPS/)
     assert.equal((await send('sign', signature)).status, 400)
-    assert.equal((await post(origin, '/api/tickets', draft)).status, 403)
+    assert.equal((await post(origin, '/api/tickets', { ...draft, agreement: '' })).status, 403)
     assert.equal((await post(origin, '/api/tickets', { ...draft, agreement: link.token })).status, 403)
   }
   const review = await send('review')
@@ -131,10 +131,41 @@ async function checkTicketAmounts(form, review) {
   }
 }
 
+async function checkUnsigned(form, create) {
+  await form.getByText('Not approved', { exact: true }).waitFor()
+  assert.ok(await create.isEnabled())
+}
+
+// Never log the preview URL, customer text, request contents or signing token.
+async function reviewTicket(signer) {
+  try {
+    await signer.getByRole('button', { name: 'Review ticket', exact: true }).click()
+  } catch (error) {
+    const diagnostics = await signer.evaluate(() => {
+      const navigation = performance.getEntriesByType('navigation')[0]
+      return {
+        ready: document.readyState,
+        signingPath: location.pathname === '/sign/',
+        buttons: document.querySelectorAll('button').length,
+        alert: Boolean(document.querySelector('[role="alert"]')),
+        status: navigation?.responseStatus,
+        navigationMs: Math.round(navigation?.duration ?? 0),
+        resources: performance.getEntriesByType('resource').slice(-15).map(resource => ({
+          type: resource.initiatorType,
+          status: resource.responseStatus,
+          ms: Math.round(resource.duration),
+        })),
+      }
+    }).catch(() => ({ closed: signer.isClosed() }))
+    console.error('Signing preview unavailable', JSON.stringify(diagnostics))
+    throw error
+  }
+}
+
 export async function approveForm(page, form, correction = false) {
   const create = form.getByRole('button', { name: 'Create ticket' })
-  assert.ok(await create.isDisabled())
-  const recipient = form.getByLabel('Agreement email')
+  await checkUnsigned(form, create)
+  const recipient = form.getByLabel('Acknowledgement email')
   const email = form.getByLabel('Email ID', { exact: true })
   const original = await email.inputValue()
   assert.equal(await recipient.inputValue(), original)
@@ -148,7 +179,7 @@ export async function approveForm(page, form, correction = false) {
   const signer = await opened
   signer.setDefaultTimeout(6000)
   try {
-    await signer.getByText('Review ticket', { exact: true }).click()
+    await reviewTicket(signer)
     await signer.getByText(/Hello .*please review/).waitFor()
     await signer.getByText(/signature will be saved with it/).waitFor()
     await signer.getByRole('checkbox', { name: /save my signature/ }).waitFor()
@@ -159,7 +190,7 @@ export async function approveForm(page, form, correction = false) {
       await signer.getByLabel('Correction reason').fill('Change requested')
       await signer.getByText('Submit request').click()
       await form.getByText(/Correction requested.*Change requested/).waitFor()
-      assert.ok(await create.isDisabled())
+      await checkUnsigned(form, create)
       return
     }
     await signer.getByLabel('Customer full name').fill('Test Customer')
@@ -175,7 +206,7 @@ export async function approveForm(page, form, correction = false) {
     assert.ok(await create.isDisabled())
     await signer.getByText('Confirm signature').click()
     await signer.getByText(/You approved the request/).waitFor()
-    await form.getByText(/Customer agreed/).waitFor()
+    await form.getByText('Approved', { exact: true }).waitFor()
     assert.ok(await create.isEnabled())
     assert.ok(await form.evaluate(el => el.scrollWidth <= el.clientWidth))
   } finally {
@@ -187,20 +218,20 @@ export async function approveOnDevice(page, form) {
   const open = form.getByRole('button', { name: 'Sign on Device' })
   const create = form.getByRole('button', { name: 'Create ticket' })
   const dialog = page.locator('dialog.device-review')
-  assert.ok(await create.isDisabled())
+  await checkUnsigned(form, create)
   await open.click()
-  await dialog.getByText('Ticket agreement', { exact: true }).waitFor()
+  await dialog.getByText('Ticket acknowledgement', { exact: true }).waitFor()
   await checkTicketTerms(dialog)
   await checkTicketAmounts(form, dialog)
   await dialog.getByRole('button', { name: 'Close' }).click()
   await dialog.waitFor({ state: 'detached' })
-  assert.ok(await create.isDisabled())
+  await checkUnsigned(form, create)
   await open.click()
   await dialog.getByText('Request Correction').click()
   await dialog.getByLabel('Correction reason').fill('Please revise')
   await dialog.getByText('Submit request').click()
   await form.getByText(/Correction requested.*Please revise/).waitFor()
-  assert.ok(await create.isDisabled())
+  await checkUnsigned(form, create)
   await open.click()
   await dialog.getByLabel('Customer full name').fill('Device Customer')
   await dialog.getByRole('checkbox', { name: /save my signature/ }).check()
@@ -217,7 +248,7 @@ export async function approveOnDevice(page, form) {
   assert.ok(await create.isDisabled())
   await dialog.getByText('Confirm signature').click()
   await dialog.waitFor({ state: 'detached' })
-  await form.getByText(/Customer agreed/).waitFor()
+  await form.getByText('Approved', { exact: true }).waitFor()
   assert.ok(await create.isEnabled())
   console.log('PASS on-device ticket review, cancellation, correction, empty signature and approval')
 }

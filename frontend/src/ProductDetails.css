@@ -57,6 +57,11 @@
     grid-column: span 4;
   }
 
+  .product-line .without-serial > label:not(.full) {
+    grid-column: span 6;
+  }
+
+  .product-line .product-fields > .product-search:only-of-type,
   .product-line .product-fields > label.manual-product-name {
     grid-column: span 10;
   }

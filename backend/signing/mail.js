@@ -31,20 +31,24 @@ export function agreementRecipient(value) {
   return email
 }
 
-function agreementMessage({ recipient, name, contact }, expiresAt, url, from) {
+function agreementMessage({ recipient, name, contact, existing }, expiresAt, url, from) {
   const greeting = 'Hello ' + (contact || name || 'there').replace(/[\r\n]+/g, ' ') + ','
-  const intro = 'Thank you for contacting iTech. Please review your request and sign so we can create your service ticket.'
+  const intro = existing
+    ? 'Please review your saved service ticket and sign to confirm your approval.'
+    : 'Thank you for contacting iTech. Please review your request and sign so we can create your service ticket.'
   const correction = 'Need a change? Choose “Request Correction” on the review page before signing.'
   const local = /^https?:\/\/(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(url)
   const network = local ? 'Connect to the same Wi-Fi as your technician before opening this link.' : ''
-  const expiry = 'This link expires when your technician closes the request or at ' +
-    expiresAt.slice(0, 16) + ' UTC, whichever comes first.'
+  const deadline = expiresAt.slice(0, 16) + ' UTC'
+  const expiry = existing
+    ? 'Please sign by ' + deadline + '. If the ticket changes or the link expires, ask iTech for a new link.'
+    : 'This link expires when your technician closes the request or at ' + deadline + ', whichever comes first.'
   const privacy = 'This link is personal. Please do not forward it.'
   const link = html(url)
   return {
     from,
     to: agreementRecipient(recipient),
-    subject: 'iTech Smart Solutions | Review your service request',
+    subject: 'iTech Smart Solutions | Review your service',
     text: [
       greeting, intro, network, 'Review and sign', url, correction, expiry, privacy,
       'Thank you,\niTech Smart Solutions',
@@ -54,7 +58,7 @@ function agreementMessage({ recipient, name, contact }, expiresAt, url, from) {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Review your service request</title>
+  <title>Review your service</title>
 </head>
 <body style="margin:0;background:#f4f8f6;color:#172f29;font:16px/1.55 Arial,sans-serif">
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f4f8f6">
@@ -66,7 +70,7 @@ function agreementMessage({ recipient, name, contact }, expiresAt, url, from) {
           <span style="font-size:16px;color:#cef4df">&nbsp;Smart Solutions</span>
         </td></tr>
         <tr><td style="padding:26px 24px 22px">
-          <h1 style="margin:0 0 20px;font-size:24px;line-height:1.25;color:#083e32">Review your service request</h1>
+          <h1 style="margin:0 0 20px;font-size:24px;line-height:1.25;color:#083e32">Review your service</h1>
           <p style="margin:0 0 8px;overflow-wrap:anywhere"><strong>${html(greeting)}</strong></p>
           <p style="margin:0 0 18px">${intro}</p>
           ${network ? `<p style="margin:0 0 18px;padding:12px 14px;background:#e2f5ed;color:#083e32;border-radius:8px;font-size:15px">${network}</p>` : ''}
@@ -102,7 +106,7 @@ export function message({ ticket, report, expiresAt, agreement }, url, from) {
     'Ticket ID: ' + title,
     report.date && 'Service date: ' + report.date,
     'Please review the details and charges before signing. You can also rate the service from 1 to 5 stars.',
-    'Please sign while the technician has this report open. This private link expires by ' +
+    'This private link expires by ' +
       expiresAt.slice(0, 16) +
       ' UTC. Please do not forward it.',
   ].filter(Boolean)
@@ -144,9 +148,12 @@ export async function sendEmail(env, target, url) {
   })
   try {
     const result = await transport.sendMail(data)
-    check(result.accepted?.length, 'SMTP did not accept the message.', 502)
-  } catch {
-    check(false, 'Could not send email. Check SMTP settings and try again.', 502)
+    if (!result.accepted?.length) throw Object.assign(Error(), { rejected: true })
+  } catch (error) {
+    // A connection loss after sending DATA cannot prove whether SMTP accepted it.
+    const rejected = error.rejected === true || error.responseCode >= 400 ||
+      ['EAUTH', 'EENVELOPE', 'EDNS', 'ECONNECTION', 'ETLS'].includes(error.code)
+    throw Object.assign(Error('SMTP attempt failed'), { rejected })
   } finally {
     transport.close()
   }

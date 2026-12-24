@@ -1,3 +1,5 @@
+import { validCustomerMobile } from '../../shared/recordOptions.mjs'
+
 export const customerFields = [
   {
     key: 'name',
@@ -54,10 +56,11 @@ export const customerFields = [
   },
   {
     key: 'address',
-    label: 'Contact details',
+    label: 'Address details',
     input: 'textarea',
     max: 12000,
     aliases: [
+      'contact details',
       'address',
       'customer address',
       'full address',
@@ -200,6 +203,9 @@ export function prepareCustomers(rows, header, mapping) {
       }
     }
     if (!columns.some(({ key }) => row[key])) continue
+    if (row.mobile.length <= 50 && !validCustomerMobile(row.mobile)) {
+      errors.push(`Row ${index + 1} has an invalid contact number.`)
+    }
     if (row.email && !/^[^\s@]+@[^\s@]+$/.test(row.email)) {
       errors.push(`Row ${index + 1} has an invalid email address.`)
     }

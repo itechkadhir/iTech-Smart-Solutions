@@ -55,9 +55,15 @@ async function hostWorkflow(origin, setup = false) {
     if (path === 'tickets' && method === 'POST') {
       body = { ...body, agreement: await approve(origin, body) }
     }
+    const headers = { 'content-type': 'application/json' }
+    if (method === 'PATCH') headers['X-Record-Version'] = (await api(path)).editVersion
+    if (path.endsWith('/report') && method === 'PUT') {
+      const current = await fetch(origin + '/api/' + path)
+      headers['X-Record-Version'] = current.headers.get('X-Record-Version')
+    }
     const r = await fetch(origin + '/api/' + path, {
       method,
-      headers: { 'content-type': 'application/json' },
+      headers,
       body: JSON.stringify(body),
     })
     assert.ok(r.ok, path + ' ' + r.status)
@@ -318,15 +324,33 @@ await stage(async ({ host, admin, hostPool, featurePool, serve }) => {
     host.team(hostPool, { pool: featurePool, port: new URL(base).port }),
   )
   await checkTeam(team.origin)
+  const [[retained]] = await admin.query(
+    `SELECT COUNT(*) AS total FROM tc_tasks t
+     JOIN tc_stars s ON s.workspace=t.workspace AND s.member_ref=t.member_ref AND s.task_id=t.id
+     WHERE t.list_id='team' AND t.id='shared' AND JSON_VALUE(t.details,'$.deletedAt') IS NOT NULL`,
+  )
+  assert.equal(retained.total, 1)
   await isolation(a, b, c)
   await recurrence(a)
   const db = await hostPool.getConnection()
   try {
     await db.beginTransaction()
+    // Keep the fixture's outer rollback while production code opens a nested unit of work.
+    db.getConnection = async () => ({
+      connection: db.connection,
+      destroy: db.destroy.bind(db),
+      execute: db.execute.bind(db),
+      query: db.query.bind(db),
+      beginTransaction: () => db.query('SAVEPOINT edit'),
+      commit: () => db.query('RELEASE SAVEPOINT edit'),
+      rollback: () => db.query('ROLLBACK TO SAVEPOINT edit'),
+      release() {},
+    })
     const test = await serve((o) => host.after(db, settings(o)))
+    const ticket = await (await fetch(test.origin + '/api/tickets/T1')).json()
     const result = await fetch(test.origin + '/api/tickets/T1', {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Record-Version': ticket.editVersion },
       body: JSON.stringify({ status: 'Pending' }),
     })
     assert.equal((await result.json()).status, 'Pending')

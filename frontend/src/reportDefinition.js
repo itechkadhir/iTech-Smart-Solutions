@@ -1,5 +1,17 @@
 import { currency } from './reportAmounts.js'
-import { reportPricing, unitAmounts } from './reportPricing.js'
+import { reportItems, unitAmounts } from './reportPricing.js'
+
+// Keep each script run together for shaping. Existing Latin and monetary spans stay intact.
+function reportText(value) {
+  if (typeof value !== 'string' || !/[\u0900-\u097f\u0b80-\u0bff]/u.test(value)) return value
+  return value.split(/([\u0b80-\u0bff\u200c\u200d]+|[\u0900-\u097f\u200c\u200d]+)/u)
+    .filter(Boolean)
+    .map(text => {
+      if (/[\u0b80-\u0bff]/u.test(text)) return { text, font: 'Tamil' }
+      if (/[\u0900-\u097f]/u.test(text)) return { text, font: 'Devanagari' }
+      return text
+    })
+}
 
 function pageFrame(page, { width, height }) {
   function border(inset, lineWidth) {
@@ -25,6 +37,15 @@ function pageFrame(page, { width, height }) {
   ]
 }
 
+export const company = {
+  name: 'iTech Smart Solutions India (P) Ltd.',
+  address: ['#3, 1st Street, Yashoda Nagar,', 'Keelkattalai, Chennai 600117,'],
+  phone: '8072806219 / 9841330858',
+  email: 'support@itechsmartsolutions.com',
+  website: 'www.itechsmartsolutions.com',
+  gstin: '33AADCI7846L1Z7',
+}
+
 function letterhead() {
   return {
     columns: [
@@ -32,13 +53,12 @@ function letterhead() {
       {
         fontSize: 9.5,
         stack: [
-          { text: 'iTech Smart Solutions India (P) Ltd.,', fontSize: 12 },
-          '#3, 1st Street, Yashoda Nagar,',
-          'Keelkattalai, Chennai 600117,',
-          'Contact No: 8072806219 / 9841330858',
-          'Email: support@itechsmartsolutions.com',
-          'www.itechsmartsolutions.com',
-          'G.S.T. No: 33AADCI7846L1Z7',
+          { text: company.name + ',', fontSize: 12 },
+          ...company.address,
+          'Contact No: ' + company.phone,
+          'Email: ' + company.email,
+          company.website,
+          'G.S.T. No: ' + company.gstin,
         ],
       },
     ],
@@ -60,6 +80,7 @@ function heading(text) {
 // The rupee glyph is supplied by the extended Latin font subset.
 function money(amount) {
   if (!amount) return []
+  if (amount === '—') return [amount]
   const [sign, digits] = amount.split('₹')
   return [sign, { text: '₹', font: 'Currency' }, digits]
 }
@@ -80,9 +101,9 @@ function productRow(product) {
   }
 
   // Allow long model codes to wrap within the product column.
-  const label = name.replace(/(\S{16})(?=\S)/gu, '$1\u200b')
+  const label = name.replace(/([!-~]{16})(?=[!-~])/gu, '$1\u200b')
   const row = [
-    { text: product.tax118 && unit ? label + '\nTax (1.18%)' : label },
+    { text: reportText(product.tax118 && unit ? label + '\nTax (1.18%)' : label) },
     { text: String(quantity), alignment: 'center' },
   ]
   if (!unit) return [...row, missing(), missing(), missing(), missing()]
@@ -127,9 +148,7 @@ function serviceDetails(ticket, report, amounts) {
   const engineer = report.engineer === 'other'
     ? report.otherEngineer
     : report.engineer
-  const { service, products, extraProducts = [] } = reportPricing(report, ticket.products)
-  const items = [...products, ...extraProducts]
-  if (service.price) items.push({ ...service, name: 'Service charge', quantity: 1 })
+  const items = reportItems(report, ticket.products)
   // Older snapshots can contain formatted lines without the original pricing fields.
   const chargeLines = items.length ? [] : amounts.lines ?? []
   const charges = chargeLines.map(line => [
@@ -152,11 +171,13 @@ function serviceDetails(ticket, report, amounts) {
 
   const rows = [
     ['Company Name', ticket.name],
-    ['Address & Contact', [ticket.address, ticket.contact].filter(Boolean).join('\n')],
+    ['Address details & Contact', [ticket.address, ticket.contact].filter(Boolean).join('\n')],
     ['Email ID', ticket.email],
     ['Mobile & WhatsApp Number', ticket.mobile],
     ['Service Product Description', report.product],
-    ['Problem reported by the customer', ticket.issue],
+    ...(ticket.requestType === 'Product sales'
+      ? []
+      : [['Problem reported by the customer', ticket.issue]]),
     ['Type of service call', report.serviceType],
     ['Action Taken by the Service Engineer', report.action],
     ["Service Engineer's Recommendation", report.recommendation],
@@ -188,7 +209,7 @@ function detailsTable(rows, compactRows = 0) {
       body: rows.map(([label, value]) => [
         { text: label, fontSize: 9.4 },
         ':',
-        { text: value ?? '' },
+        { text: reportText(value ?? '') },
       ]),
     },
     layout: {
@@ -203,7 +224,7 @@ function detailsTable(rows, compactRows = 0) {
   }
 }
 
-function termsPage(serviceTerms) {
+export function termsPage(serviceTerms) {
   return {
     pageBreak: 'before',
     stack: [
@@ -223,27 +244,36 @@ function termsPage(serviceTerms) {
   }
 }
 
-function acknowledgement({ strokes, name, signedAt }) {
+export function signatureInk(strokes) {
   const points = strokes.flat()
   const xs = points.map(([x]) => x)
   const ys = points.map(([, y]) => y)
   const left = Math.min(...xs)
   const top = Math.min(...ys)
   const scale = Math.min(0.5, 125 / (Math.max(...xs) - left), 38 / (Math.max(...ys) - top))
-  return [
-    {
-      width: 136,
-      canvas: strokes.map(stroke => ({
-        type: 'polyline',
-        lineWidth: 1.2,
-        points: stroke.map(([x, y]) => ({ x: 1 + (x - left) * scale, y: 1 + (y - top) * scale })),
-      })),
-    },
-    {
-      fontSize: 8,
-      stack: ['Electronic acknowledgement', name, signedAt],
-    },
-  ]
+  return {
+    width: 136,
+    canvas: strokes.map(stroke => ({
+      type: 'polyline',
+      lineWidth: 1.2,
+      points: stroke.map(([x, y]) => ({ x: 1 + (x - left) * scale, y: 1 + (y - top) * scale })),
+    })),
+  }
+}
+
+function engineerSignature(strokes, stamp) {
+  const height = 52
+  const stack = [{ text: 'Service Engineer Signature & Seal', marginBottom: 5 }]
+  if (stamp) {
+    stack.push({ image: stamp, height, alignment: 'center', opacity: 0.68, marginBottom: strokes?.length ? -height : 0 })
+  }
+  if (strokes?.length) {
+    const { canvas } = signatureInk(strokes)
+    const points = canvas.flatMap(line => line.points)
+    const inset = (height - Math.max(...points.map(point => point.y))) / 2
+    stack.push({ canvas, alignment: 'center', margin: [0, inset, 0, inset] })
+  }
+  return { stack, alignment: 'center', marginBottom: !stamp && !strokes?.length ? height : 0 }
 }
 
 function feedbackStars(rating) {
@@ -262,34 +292,40 @@ function feedbackStars(rating) {
   }))
 }
 
-function signatureBlock(signature, rating) {
-  const rated = Number.isInteger(rating) && rating >= 1 && rating <= 5
-  const content = signature ? acknowledgement(signature) : []
-  const columns = [{ text: 'Signature & Seal', width: 194 }, { text: ':', width: 13 }]
-  if (rated) {
-    columns.push({
-      stack: [
-        ...(signature ? [{ columns: content }] : []),
+function signatureBlock(signature, rating, stamp, engineerStrokes) {
+  const customer = [{ text: 'Customer Signature', marginBottom: signature ? 5 : 49 }]
+  if (signature) {
+    const { strokes, name, signedAt } = signature
+    customer.push({
+      columns: [
+        signatureInk(strokes),
         {
-          marginTop: signature ? 5 : 44,
-          columns: [
-            { canvas: feedbackStars(rating), width: 136 },
-            { text: 'Customer feedback', fontSize: 8 },
-          ],
+          fontSize: 8,
+          stack: ['Electronic acknowledgement', { text: reportText(name) }, signedAt],
         },
       ],
     })
-  } else {
-    columns.push(...content)
+  }
+  if (Number.isInteger(rating) && rating >= 1 && rating <= 5) {
+    customer.push({
+      marginTop: 5,
+      columns: [
+        { canvas: feedbackStars(rating), width: 136 },
+        { text: 'Customer feedback', fontSize: 8 },
+      ],
+    })
   }
   return {
     unbreakable: true,
-    columns,
-    margin: [0, 5, 0, signature || rated ? 4 : 42],
+    columns: [
+      { width: 270, stack: customer },
+      engineerSignature(engineerStrokes, stamp),
+    ],
+    margin: [0, 5, 0, 4],
   }
 }
 
-export function reportDefinition(ticket, report, amounts, logo, terms, signature) {
+export function reportDefinition(ticket, report, amounts, logo, terms, signature, stamp, engineerStrokes) {
   return {
     info: { title: 'Service Report ' + report.serial },
     pageSize: 'A4',
@@ -307,14 +343,16 @@ export function reportDefinition(ticket, report, amounts, logo, terms, signature
       letterhead(),
       heading('Service Report'),
       {
-        text: 'Date: ' + report.date.split('-').reverse().join('/') +
-          '      S.No: ' + report.serial,
+        text: reportText('Date: ' + report.date.split('-').reverse().join('/') +
+          '      S.No: ' + report.serial),
         alignment: 'right',
         marginBottom: 7,
       },
       ...serviceDetails(ticket, report, amounts),
-      signatureBlock(signature, report.rating),
+      signatureBlock(signature, report.rating, stamp, engineerStrokes),
       termsPage(terms),
     ],
   }
 }
+
+export { heading, letterhead, money, pageFrame, reportText }

@@ -31,6 +31,16 @@ ALTER TABLE tickets
   ADD COLUMN IF NOT EXISTS approximateServiceCharge DECIMAL(12,2) UNSIGNED NULL,
   ADD COLUMN IF NOT EXISTS advanceAmount DECIMAL(12,2) UNSIGNED NULL;
 
+ALTER TABLE tickets
+  ADD COLUMN IF NOT EXISTS editVersion CHAR(32) CHARACTER SET ascii NULL,
+  ADD COLUMN IF NOT EXISTS createRequestId CHAR(36) CHARACTER SET ascii NULL,
+  ADD COLUMN IF NOT EXISTS createPayloadHash BINARY(32) NULL,
+  ADD UNIQUE INDEX IF NOT EXISTS uq_ticket_request (createRequestId),
+  ADD COLUMN IF NOT EXISTS legacyDisputed BOOLEAN NOT NULL DEFAULT FALSE,
+  ADD INDEX IF NOT EXISTS ix_ticket_dashboard (status, date),
+  ADD INDEX IF NOT EXISTS ix_ticket_date (date DESC, createdAt DESC, id ASC),
+  ADD INDEX IF NOT EXISTS ix_ticket_customer (customer, date DESC, createdAt DESC, id ASC);
+
 CREATE TABLE IF NOT EXISTS ticket_signatures (
   ticketId VARCHAR(100) PRIMARY KEY,
   strokes JSON NOT NULL,
@@ -40,6 +50,11 @@ CREATE TABLE IF NOT EXISTS ticket_signatures (
   summaryHash BINARY(32) NOT NULL,
   FOREIGN KEY (ticketId) REFERENCES tickets(id) ON UPDATE CASCADE ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+ALTER TABLE ticket_signatures
+  ADD COLUMN IF NOT EXISTS originalSummary JSON NULL,
+  ADD COLUMN IF NOT EXISTS creationKey BINARY(32) NULL,
+  ADD UNIQUE INDEX IF NOT EXISTS uq_ticket_creation (creationKey);
 
 CREATE TABLE IF NOT EXISTS service_reports (
   ticketId VARCHAR(100) PRIMARY KEY,

@@ -1,5 +1,5 @@
-import { parsePrice } from '../frontend/src/reportAmounts.js'
-import { pricedAmounts, priceValue, productIdentity, validReportProduct } from '../frontend/src/reportPricing.js'
+import { parsePrice } from '../shared/reports/reportAmounts.mjs'
+import { pricedAmounts, priceValue, productIdentity, validReportProduct } from '../shared/reports/reportPricing.mjs'
 
 const textLimits = {
   date: 10,
@@ -86,4 +86,13 @@ export function validateReport(report) {
     return 'Choose a service engineer.'
   }
   return null
+}
+
+// Call only after locking the parent ticket and checking the report version.
+export async function storeReport(connection, id, details) {
+  await connection.execute(
+    `INSERT INTO service_reports (ticketId, details) VALUES (?, ?)
+     ON DUPLICATE KEY UPDATE details = VALUES(details)`,
+    [id, JSON.stringify(details)],
+  )
 }

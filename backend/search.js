@@ -1,4 +1,6 @@
-import { recordPageSize, serviceCallTypes } from '../shared/recordOptions.mjs'
+import { streamRows } from './runtime.js'
+import { signatureCustomer } from './recordVersions.js'
+import { allowsTicketApproval, recordPageSize, serviceCallTypes } from '../shared/recordOptions.mjs'
 import { customerKey } from '../shared/customerKey.mjs'
 import { orderBy, seekAfter, ticketFilters, ticketOrder } from './recordOrder.js'
 
@@ -8,6 +10,21 @@ const ticketFields =
   'id, customer, name, mobile, email, historyKey, department, priority, requestType, issue, date, status'
 const directorySize = 64
 const ticketSize = 60
+
+export function phoneDigits(term) {
+  return /^[+()\d\s.-]+$/.test(term) ? term.replace(/\D/g, '') : ''
+}
+
+// Callers supply a fixed column name. Keep phone inputs in the parameter list.
+export function phoneMatch(column, digits, values) {
+  const clean = `REGEXP_REPLACE(${column}, '[^0-9]', '')`
+  const partial = `LOCATE(?, ${clean}) > 0`
+  values.push(digits)
+  if (!/^(?:0|91|0091)?\d{10}$/.test(digits)) return partial
+  values.push(digits.slice(-10))
+  return `(${partial} OR (${clean} REGEXP '^(0|91|0091)?[0-9]{10}$'
+          AND RIGHT(${clean}, 10) = ?))`
+}
 
 // All identifiers here are constants. Search text is bound as data, including
 // literal %, _ and backslashes. Binary comparison keeps accents significant.
@@ -20,16 +37,9 @@ function predicates({ term, mobile, name }) {
   function contains(column, text) {
     return `LOCATE(BINARY ${bind(text)}, BINARY LOWER(${column})) > 0`
   }
-  function phone(column, digits) {
-    const clean = `REGEXP_REPLACE(${column}, '[^0-9]', '')`
-    const partial = `LOCATE(${bind(digits)}, ${clean}) > 0`
-    if (!/^(?:0|91|0091)?\d{10}$/.test(digits)) return partial
-    return `(${partial} OR (${clean} REGEXP '^(0|91|0091)?[0-9]{10}$'
-            AND RIGHT(${clean}, 10) = ${bind(digits.slice(-10))}))`
-  }
   function advanced(alias) {
     const tests = []
-    if (mobile) tests.push(phone(alias + '.mobile', mobile))
+    if (mobile) tests.push(phoneMatch(alias + '.mobile', mobile, values))
     if (name) tests.push(contains(alias + '.name', name))
     return tests
   }
@@ -37,10 +47,10 @@ function predicates({ term, mobile, name }) {
     const columns = ['customer', 'name', 'email', 'mobile']
     if (alias === 'c') columns.push('contact', 'whatsapp', 'address', 'gst')
     const any = columns.map((key) => contains(alias + '.' + key, term))
-    const digits = /^[+()\d\s.-]+$/.test(term) && term.replace(/\D/g, '')
+    const digits = phoneDigits(term)
     if (digits) {
-      any.push(phone(alias + '.mobile', digits))
-      if (alias === 'c') any.push(phone('c.whatsapp', digits))
+      any.push(phoneMatch(alias + '.mobile', digits, values))
+      if (alias === 'c') any.push(phoneMatch('c.whatsapp', digits, values))
     }
     return '(' + any.join(' OR ') + ')'
   }
@@ -105,7 +115,7 @@ export async function ticketPage(db, ids, format) {
   return ids.map((id) => byId.get(id)).filter(Boolean)
 }
 
-export async function searchTickets(db, search, format) {
+export async function searchTickets(db, search, format, res) {
   const { values, advanced, quick, bind } = predicates(search)
   const tests = advanced('t')
   if (search.term) {
@@ -117,14 +127,28 @@ export async function searchTickets(db, search, format) {
       (SELECT c.customer FROM customers c WHERE ${customer.join(' AND ')}))`)
   }
   tests.push(...ticketFilters(search, bind))
+  if (search.requestTypes?.length) {
+    const types = [...search.requestTypes]
+    if (types.includes('Project')) types.push('New project / Installation')
+    if (types.includes('Service request')) types.push('Service request / Calls')
+    tests.push(`BINARY t.requestType IN (${types.map(bind).join(',')})`)
+  }
+  if (search.approvals?.length) {
+    tests.push("t.requestType IN ('Service request', 'Service request / Calls')")
+    if (search.approvals.length === 1 && search.approvals[0] === 'Approved') {
+      tests.push('EXISTS (SELECT 1 FROM ticket_signatures s WHERE s.ticketId = t.id)')
+    }
+  }
   for (const key of ['status', 'department']) {
     if (search[key]) tests.push(`BINARY t.${key} = ${bind(search[key])}`)
   }
   if (serviceCallTypes.includes(search.requestType)) {
-    tests.push(`EXISTS (
+    // Warranty can be the ticket request itself or the service call on a report.
+    const warranty = search.requestType === 'Warranty' ? "BINARY t.requestType = 'Warranty' OR " : ''
+    tests.push(`(${warranty}EXISTS (
       SELECT 1 FROM service_reports r WHERE r.ticketId = t.id
         AND JSON_UNQUOTE(JSON_EXTRACT(r.details, '$.serviceType')) = ${bind(search.requestType)}
-    )`)
+    ))`)
   } else if (search.requestType) {
     const types = [search.requestType]
     if (search.requestType === 'Project') types.push('New project / Installation')
@@ -136,16 +160,24 @@ export async function searchTickets(db, search, format) {
   if (search.until) tests.push('t.date < ' + bind(search.until))
   const where = tests.length ? 'WHERE ' + tests.join(' AND ') : ''
   if (search.paged) {
-    const page = await readTicketPage(db, search, tests, values, ticketFields)
-    return { ...page, rows: page.rows.map(format) }
+    // Match the current customer just as View Tickets does, without fetching drawings.
+    const columns = `${ticketFields}, editVersion, createdAt,
+      (SELECT s.customerHash FROM ticket_signatures s WHERE s.ticketId = t.id) AS approvalHash`
+    const page = await readTicketPage(db, search, tests, values, columns)
+    const rows = page.rows.map(({ approvalHash, ...ticket }) => {
+      if (allowsTicketApproval(ticket.requestType)) {
+        ticket.approved = Boolean(approvalHash?.equals(signatureCustomer(ticket)))
+      }
+      return format(ticket)
+    })
+    return { ...page, rows }
   }
   // Collapsed lists transfer a bounded first page. Only Show more requests
   // the ordered keys for direct jumps to distant pages without OFFSET drift.
   const order = orderBy(ticketOrder(search.sort))
   const ordered = `FROM tickets t ${where} ORDER BY ${order}`
   if (search.expanded) {
-    const [keys] = await db.execute('SELECT t.id ' + ordered, values)
-    return keys.map((row) => row.id)
+    return streamRows(db, res, 'SELECT t.id ' + ordered, values, row => row.id)
   }
   const [rows] = await db.execute(
     `SELECT ${ticketFields}, p.matches FROM (
@@ -205,7 +237,11 @@ async function readTicketPage(db, options, tests, values, columns, legacyKey) {
   const order = orderBy(fields)
   const keys = fields.map(([column], i) => `(${column}) AS k${i}`)
   const where = tests.length ? 'WHERE ' + tests.join(' AND ') : ''
-  const batchSize = legacyKey ? 256 : recordPageSize + 1
+  // A stored signature can belong to a previous customer. Check the same
+  // identity as View Tickets before counting matches and choosing the cursor.
+  const approval = options.approvals?.length === 1 ? options.approvals[0] : null
+  const scan = legacyKey || approval
+  const batchSize = scan ? 256 : recordPageSize + 1
   const rows = []
   let cursor = options.cursor
   let matches = 0
@@ -229,9 +265,13 @@ async function readTicketPage(db, options, tests, values, columns, legacyKey) {
     for (const row of batch) {
       cursor = fields.map((_, i) => row['k' + i])
       if (legacyKey && customerKey(row) !== legacyKey) continue
+      if (approval) {
+        const approved = Boolean(row.approvalHash?.equals(signatureCustomer(row)))
+        if (approved !== (approval === 'Approved')) continue
+      }
       matches++
       if (matches > recordPageSize) {
-        if (!legacyKey || options.cursor) break
+        if (!scan || options.cursor) break
         continue
       }
       last = cursor
@@ -240,14 +280,14 @@ async function readTicketPage(db, options, tests, values, columns, legacyKey) {
       const { id, date, priority, status } = record
       rows.push(legacyKey ? { id, date, priority, status } : record)
     }
-    if (!legacyKey || batch.length < batchSize) break
+    if (!scan || batch.length < batchSize) break
   } while (!options.cursor || matches <= recordPageSize)
 
   const next = matches > recordPageSize
     ? Buffer.from(JSON.stringify(last)).toString('base64url')
     : null
   let total = options.cursor ? undefined : matches
-  if (!legacyKey && total > recordPageSize) {
+  if (!scan && total > recordPageSize) {
     const [[count]] = await db.execute(
       `SELECT COUNT(*) AS total FROM tickets t ${where}`,
       values,
