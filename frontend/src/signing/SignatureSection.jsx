@@ -4,6 +4,7 @@ import DeviceReview from './DeviceReview.jsx'
 import { consent } from './consent.js'
 import { reportView } from './reportView.js'
 import { receive, staff } from './transfer.js'
+import SignaturePad from './SignaturePad.jsx'
 import SignaturePreview from './SignaturePreview.jsx'
 import './SignatureSection.css'
 
@@ -15,6 +16,9 @@ export default function SignatureSection({
   busy,
   onPreview,
   onSign,
+  stamp,
+  engineerStrokes,
+  onStamp,
   version,
   savedCorrection,
 }) {
@@ -169,11 +173,29 @@ export default function SignatureSection({
           : 'Signing automatically saves the report and locks it against edits.'}
       </p>
       {ink && (
-        <SignaturePreview strokes={ink.strokes} label="Customer signature">
-          <strong>{ink.name}</strong>
-          <p>{ink.signedAt}</p>
-          {ink.remarks && <p>{ink.remarks}</p>}
-        </SignaturePreview>
+        <div className="report-signatures">
+          <div>
+            <strong>Customer signature</strong>
+            <SignaturePreview strokes={ink.strokes} label="Customer signature">
+              <strong>{ink.name}</strong>
+              <p>{ink.signedAt}</p>
+              {ink.remarks && <p>{ink.remarks}</p>}
+            </SignaturePreview>
+          </div>
+          <div className="engineer-signature">
+            <SignaturePad
+              label="Service Engineer Signature & Seal"
+              strokes={engineerStrokes}
+              preventFling
+              disabled={busy}
+              stamp={stamp}
+            />
+            <button type="button" className="secondary" disabled={busy} onClick={onStamp}>
+              {stamp ? 'Remove Stamp' : 'Apply Stamp'}
+            </button>
+            <p>Temporary signature for preview, PDF and print only.</p>
+          </div>
+        </div>
       )}
       <div className="actions">
         <button

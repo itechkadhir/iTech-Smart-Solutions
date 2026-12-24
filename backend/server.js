@@ -2,13 +2,25 @@ import { boundedPool, handleFailure, lifecycle, streamRows } from './runtime.js'
 import { createHash, randomBytes } from 'node:crypto'
 import express from 'express'
 import mysql from 'mysql2/promise'
-import { deleteCustomerHistory, existingCustomerIds, insertCustomers, protectAmbiguousHistory } from './customerLookup.js'
+import {
+  customerWrite,
+  deleteCustomerHistory,
+  deletionHistory,
+  duplicateCustomer,
+  existingCustomerIds,
+  insertCustomers,
+  protectAmbiguousHistory,
+} from './customerLookup.js'
 import { searchCustomers, searchTickets, ticketHistory, ticketPage } from './search.js'
 import {
   allowsTicketApproval,
+  mobileError,
+  promiseError,
+  validCustomerMobile,
   recordPageSize,
   ticketAmountFields,
   ticketAmountPattern,
+  ticketSearchFilters,
   validOptions,
 } from '../shared/recordOptions.mjs'
 import {
@@ -106,7 +118,8 @@ app.get('/api/ready', async (req, res) => {
   try {
     if (await signatures?.ready?.()) {
       await db.query({
-        sql: `SELECT t.createdAt, t.editVersion, t.legacyDisputed, s.creationKey, s.originalSummary, r.updatedAt FROM tickets t
+        sql: `SELECT t.createdAt, t.editVersion, t.legacyDisputed, t.createRequestId, t.createPayloadHash,
+                   s.creationKey, s.originalSummary, r.updatedAt FROM tickets t
               LEFT JOIN ticket_signatures s ON s.ticketId = t.id
               LEFT JOIN service_reports r ON r.ticketId = t.id LIMIT 0`,
         timeout: 3000,
@@ -120,9 +133,17 @@ app.get('/api/ready', async (req, res) => {
 })
 
 if (signatures) {
-  app.locals.prepareAgreement = async (data) => {
+  app.locals.prepareAgreement = async (data, saveOnEmail = false) => {
     const values = ticket(data)
-    check(allowsTicketApproval(values.requestType), 'Only service requests support ticket approval.', 409)
+    check(allowsTicketApproval(values.requestType), 'Ticket approval is only available for On-Call Service.', 409)
+    if (saveOnEmail) {
+      // Save the ordinary unsigned ticket and its products before offering a link.
+      const lines = await saveTicket(db, values, data, null, {
+        check, read, directoryCustomer, authorizeCreation: () => null,
+      })
+      const savedTicket = { id: values.id, version: ticketVersion(values), generation: generation(values) }
+      return { values, lines, savedTicket }
+    }
     const lines = await resolveTicketProducts(db, values, data, { check, read })
     return { values, lines }
   }
@@ -138,9 +159,17 @@ function check(ok, message, status = 400) {
   if (!ok) throw Object.assign(new Error(message), { status, publicMessage: message })
 }
 
-function read(data, key, max = 255) {
+function fieldLabel(key) {
+  return key === 'address' ? 'address details' : key
+}
+
+function read(data, key, max = 255, message) {
   const value = data?.[key] ?? ''
-  check(typeof value === 'string' && value.trim().length <= max, 'Invalid ' + key + ' (maximum ' + max + ' characters).')
+  const label = fieldLabel(key)
+  check(
+    typeof value === 'string' && value.trim().length <= max,
+    message ?? 'Invalid ' + label + ' (maximum ' + max + ' characters).',
+  )
   return value.trim()
 }
 
@@ -151,8 +180,8 @@ function jobNumber(data, previous) {
   return number || 'JOB-' + randomBytes(6).toString('hex').toUpperCase()
 }
 
-function choice(value, options) {
-  check(options.includes(value), 'Choose one of ' + options.join(', ') + '.')
+function choice(value, options, message) {
+  check(options.includes(value), message ?? 'Choose one of ' + options.join(', ') + '.')
   return value
 }
 
@@ -209,8 +238,9 @@ function directoryCustomer(data, index) {
     }
     for (const [field, value] of Object.entries(data)) {
       check(Object.hasOwn(row, field), 'Unexpected customer field.')
-      check(typeof value === 'string' && value.isWellFormed(), 'Invalid text in ' + field + '.')
+      check(typeof value === 'string' && value.isWellFormed(), 'Invalid text in ' + fieldLabel(field) + '.')
     }
+    check(validCustomerMobile(row.mobile), mobileError)
     const hasDetails = Object.keys(row).some(field => field !== 'type' && row[field])
     check(hasDetails, 'Enter a customer ID, name or contact details.')
     row.customer ||= generatedCustomerId(row)
@@ -232,6 +262,15 @@ function ticketTime(value) {
   return timestamp(value.slice(0, 16))
 }
 
+// Times are validated UTC minutes. Older edits can omit the stored promise.
+function checkPromise(values, previous) {
+  const oldCall = previous?.date.slice(0, 16)
+  const oldPromise = previous?.promisedAt?.slice(0, 16)
+  const promise = values.promisedAt === undefined ? oldPromise : values.promisedAt
+  if (!promise || (values.date === oldCall && promise === oldPromise)) return
+  check(promise >= values.date, promiseError)
+}
+
 function ticketAmounts(data) {
   const amounts = {}
   for (const [key, label] of ticketAmountFields) {
@@ -244,6 +283,17 @@ function ticketAmounts(data) {
   return amounts
 }
 
+// Bind the request to the original draft, before assigning the job number or default dates.
+function creationFields(data) {
+  if (data.requestId === undefined) return {}
+  const requestId = read(data, 'requestId', 36)
+  check(/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(requestId), 'Invalid request ID.')
+  return {
+    createRequestId: requestId,
+    createPayloadHash: createHash('sha256').update(JSON.stringify(data)).digest(),
+  }
+}
+
 function ticket(data, previousId) {
   const id = jobNumber(data, previousId)
   const requestType = choice(currentRequestType(read(data, 'requestType')) || 'Service request', [
@@ -253,7 +303,10 @@ function ticket(data, previousId) {
     'AMC',
     'Warranty',
   ])
-  const category = read(data, 'serviceCategory')
+  const salesError = requestType === 'Product sales'
+    ? 'Invalid Sales details. Please review the ticket and try again.'
+    : undefined
+  const category = read(data, 'serviceCategory', 255, salesError)
   const date = read(data, 'date', 30)
     || new Date().toISOString().slice(0, 16) + ':00.000Z'
   const details = ticketCustomer(data)
@@ -263,8 +316,9 @@ function ticket(data, previousId) {
   }
   if (previousId && data.type === undefined) delete details.type
 
-  return {
+  const values = {
     id, ...details,
+    ...(!previousId && creationFields(data)),
     ...ticketAmounts(data),
     date: ticketTime(date),
     ...(data.promisedAt !== undefined && {
@@ -274,18 +328,22 @@ function ticket(data, previousId) {
     priority: choice(read(data, 'priority') || 'Normal', ['Normal', 'High']),
     requestType,
     serviceCategory: ['Service request', 'Product sales'].includes(requestType) && category
-      ? choice(category, ['Software', 'Hardware', 'None'])
+      ? choice(category, ['Software', 'Hardware', 'None'], salesError)
       : null,
     product: read(data, 'product'),
     brand: read(data, 'brand'),
     model: read(data, 'model'),
-    issue: read(data, 'issue', 12000),
+    issue: read(data, 'issue', 12000, salesError),
     historyKey: read(data, 'historyKey', 4096) || null,
   }
+  if (!previousId) checkPromise(values)
+  return values
 }
 
 function formatTicket(row) {
   const result = { ...row }
+  delete result.createRequestId
+  delete result.createPayloadHash
   delete result.legacyDisputed
   if (Object.hasOwn(row, 'editVersion')) result.editVersion = ticketVersion(row)
   return {
@@ -296,7 +354,7 @@ function formatTicket(row) {
   }
 }
 
-registerCatalog(app, db, { check, read })
+registerCatalog(app, db, { check, read, checkVersion })
 registerQuotations(app, db, { check, read, checkVersion })
 
 app.get('/api/tickets', async (req, res) => {
@@ -362,11 +420,19 @@ app.post('/api/customers/search', async (req, res) => {
     return res.json(customerHistoryPage(await customerPage(db, before ?? 4294967296, recordPageSize)))
   }
   const page = await searchCustomers(db, search, before, history === true)
-  res.json(history === true ? customerHistoryPage(page) : page)
+  res.json(history === true || req.body?.forTicket === true ? customerHistoryPage(page) : page)
 })
 
 app.post('/api/tickets/search', async (req, res) => {
   const search = { ...searchFields(req.body), ...displayOptions('tickets', req.body) }
+  for (const key of ['requestTypes', 'approvals']) {
+    const selected = req.body[key]
+    if (selected === undefined) continue
+    const choices = ticketSearchFilters[key]
+    check(search.paged && Array.isArray(selected) && selected.length <= choices.length &&
+      selected.every(value => choices.includes(value)), 'Invalid ticket filter.')
+    search[key] = [...new Set(selected)]
+  }
   search.expanded = req.body?.expanded === true
   for (const key of ['department', 'status', 'requestType', 'groupStatus']) {
     search[key] = read(req.body, key)
@@ -426,7 +492,7 @@ app.get('/api/tickets/:id', async (req, res) => {
 
 app.post('/api/tickets/outcome', async (req, res) => {
   const agreement = req.body?.agreement
-  check(typeof agreement === 'string' && /^[\w-]{43}$/.test(agreement), 'Invalid agreement.')
+  check(typeof agreement === 'string' && /^[\w-]{43}$/.test(agreement), 'Invalid acknowledgement.')
   const [[row]] = await db.execute(
     'SELECT ticketId FROM ticket_signatures WHERE creationKey = ?',
     [creationKey(agreement)],
@@ -443,9 +509,10 @@ app.post('/api/tickets', async (req, res) => {
     check(signatures, 'Customer signing is unavailable. Contact the administrator.', 503)
     check(allowsTicketApproval(values.requestType) && typeof agreement === 'string', invalid, 403)
   }
-  await saveTicket(db, values, draft, null, {
+  const validation = {
     check,
     read,
+    directoryCustomer,
     authorizeCreation(lines) {
       if (agreement === undefined) return null
       const signature = signatures.reserveAgreement(agreement, draft, lines)
@@ -456,14 +523,34 @@ app.post('/api/tickets', async (req, res) => {
         creationKey: creationKey(agreement),
       }
     },
-  })
+  }
+  try {
+    await saveTicket(db, values, draft, null, validation)
+  } catch (error) {
+    // The unique index arbitrates concurrent retries. Read only after rollback.
+    if (error.code !== 'ER_DUP_ENTRY' || !values.createRequestId || agreement !== undefined) throw error
+    const [[saved]] = await db.execute(
+      'SELECT * FROM tickets WHERE createRequestId = ?', [values.createRequestId],
+    )
+    if (!saved) throw error
+    check(
+      saved.createPayloadHash && values.createPayloadHash.equals(saved.createPayloadHash),
+      'This draft has already been saved. Check ticket history before creating another ticket.',
+      409,
+    )
+    return res.json(formatTicket(saved))
+  }
   res.status(201).json(formatTicket({ ...values, status: 'New' }))
 })
 
 app.put('/api/tickets/:id', async (req, res) => {
   const values = ticket(req.body, req.params.id)
   await saveTicket(db, values, req.body, req.params.id, {
-    check, read, checkTicket: row => checkTicket(req, row),
+    check, read,
+    checkTicket(row) {
+      checkTicket(req, row)
+      checkPromise(values, row)
+    },
   })
   res.json(formatTicket(values))
 })
@@ -521,43 +608,62 @@ app.put('/api/customers/:serial', async (req, res) => {
   if (data.type !== 'Individual') details.gst = read(data, 'gst', 50)
   check(Object.values(details).some(Boolean), 'Enter at least one customer detail.')
   if (data.type !== undefined) details.type = choice(data.type, customerTypes)
-  await transaction(db, async connection => {
+  await customerWrite(db, async connection => {
     const [[row]] = await connection.execute(
       'SELECT * FROM customers WHERE serial = ? FOR UPDATE',
       [req.params.serial],
     )
     check(row, 'Customer no longer exists. Refresh the page.', 404)
     checkVersion(req, customerVersion(row), 'Customer changed. Refresh the page and reopen the customer.')
+    if (details.mobile !== row.mobile) check(validCustomerMobile(details.mobile), mobileError)
+    const duplicate = await duplicateCustomer(connection, row, details, generatedCustomerId)
+    check(
+      !duplicate,
+      'This customer already exists. New Ticket search also finds customers hidden from history.',
+      409,
+    )
     await protectAmbiguousHistory(connection, { serial: req.params.serial })
     await updateCustomer(req.params.serial, details, connection)
   })
   res.json(details)
 })
 
+const deletionChanged = 'Customer or history changed. Close this dialog and review the latest details before deleting.'
+
+async function customerDeletion(connection, serial, lock = false) {
+  const [[row]] = await connection.execute(
+    'SELECT * FROM customers WHERE serial = ?' + (lock ? ' FOR UPDATE' : ''),
+    [serial],
+  )
+  check(row, 'Customer no longer exists. Refresh the page.', 404)
+  const editVersion = customerVersion(row)
+  const history = await deletionHistory(connection, serial, lock)
+  const deleteVersion = createHash('sha256')
+    .update(JSON.stringify([editVersion, row.hiddenFromHistory, row.whatsapp, history]))
+    .digest('hex')
+  return { editVersion, deleteVersion, history }
+}
+
+app.get('/api/customers/:serial/deletion', async (req, res) => {
+  const { editVersion, deleteVersion } = await transaction(db, connection =>
+    customerDeletion(connection, req.params.serial))
+  res.set('Cache-Control', 'no-store').json({ editVersion, deleteVersion })
+})
+
 app.delete('/api/customers/:serial', async (req, res) => {
   const { serial } = req.params
-  const connection = await db.getConnection()
-  try {
-    await connection.beginTransaction()
+  await transaction(db, async connection => {
     await protectAmbiguousHistory(connection, { serial })
-    // Older clients explicitly promise to keep tickets. Only the new confirmation opts in.
+    // Older clients explicitly promise to keep tickets. Only a versioned confirmation opts in.
     if (req.body?.deleteHistory === true) {
-      const [[customer]] = await connection.execute(
-        'SELECT customer FROM customers WHERE serial = ? FOR UPDATE',
-        [serial],
-      )
-      check(customer, 'Customer no longer exists. Refresh the page.', 404)
-      await deleteCustomerHistory(connection, serial)
+      const { deleteVersion, history } = await customerDeletion(connection, serial, true)
+      checkVersion(req, deleteVersion, deletionChanged)
+      const deleted = await deleteCustomerHistory(connection, serial, history)
+      check(deleted === history.length, deletionChanged, 409)
     }
     const [result] = await connection.execute('DELETE FROM customers WHERE serial = ?', [serial])
     check(result.affectedRows, 'Customer no longer exists. Refresh the page.', 404)
-    await connection.commit()
-  } catch (error) {
-    await connection.rollback()
-    throw error
-  } finally {
-    connection.release()
-  }
+  })
   res.status(204).end()
 })
 
@@ -593,20 +699,11 @@ async function importCustomers(req, res) {
     'Send between 1 and 5,000 customers per import.',
   )
   const rows = customers.map(directoryCustomer)
-  let imported = 0
-  const connection = await db.getConnection()
-  try {
-    await connection.beginTransaction()
+  const imported = await customerWrite(db, async connection => {
     // Preserve workbook order and avoid spending serial numbers on known IDs.
     const seen = await existingCustomerIds(connection, rows, generatedCustomerId)
-    imported = await insertCustomers(connection, rows, seen)
-    await connection.commit()
-  } catch (error) {
-    await connection.rollback()
-    throw error
-  } finally {
-    connection.release()
-  }
+    return insertCustomers(connection, rows, seen)
+  })
   res.json({ imported, skipped: rows.length - imported })
 }
 

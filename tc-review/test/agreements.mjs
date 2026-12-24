@@ -136,10 +136,36 @@ async function checkUnsigned(form, create) {
   assert.ok(await create.isEnabled())
 }
 
+// Never log the preview URL, customer text, request contents or signing token.
+async function reviewTicket(signer) {
+  try {
+    await signer.getByRole('button', { name: 'Review ticket', exact: true }).click()
+  } catch (error) {
+    const diagnostics = await signer.evaluate(() => {
+      const navigation = performance.getEntriesByType('navigation')[0]
+      return {
+        ready: document.readyState,
+        signingPath: location.pathname === '/sign/',
+        buttons: document.querySelectorAll('button').length,
+        alert: Boolean(document.querySelector('[role="alert"]')),
+        status: navigation?.responseStatus,
+        navigationMs: Math.round(navigation?.duration ?? 0),
+        resources: performance.getEntriesByType('resource').slice(-15).map(resource => ({
+          type: resource.initiatorType,
+          status: resource.responseStatus,
+          ms: Math.round(resource.duration),
+        })),
+      }
+    }).catch(() => ({ closed: signer.isClosed() }))
+    console.error('Signing preview unavailable', JSON.stringify(diagnostics))
+    throw error
+  }
+}
+
 export async function approveForm(page, form, correction = false) {
   const create = form.getByRole('button', { name: 'Create ticket' })
   await checkUnsigned(form, create)
-  const recipient = form.getByLabel('Agreement email')
+  const recipient = form.getByLabel('Acknowledgement email')
   const email = form.getByLabel('Email ID', { exact: true })
   const original = await email.inputValue()
   assert.equal(await recipient.inputValue(), original)
@@ -153,7 +179,7 @@ export async function approveForm(page, form, correction = false) {
   const signer = await opened
   signer.setDefaultTimeout(6000)
   try {
-    await signer.getByText('Review ticket', { exact: true }).click()
+    await reviewTicket(signer)
     await signer.getByText(/Hello .*please review/).waitFor()
     await signer.getByText(/signature will be saved with it/).waitFor()
     await signer.getByRole('checkbox', { name: /save my signature/ }).waitFor()
@@ -194,7 +220,7 @@ export async function approveOnDevice(page, form) {
   const dialog = page.locator('dialog.device-review')
   await checkUnsigned(form, create)
   await open.click()
-  await dialog.getByText('Ticket agreement', { exact: true }).waitFor()
+  await dialog.getByText('Ticket acknowledgement', { exact: true }).waitFor()
   await checkTicketTerms(dialog)
   await checkTicketAmounts(form, dialog)
   await dialog.getByRole('button', { name: 'Close' }).click()

@@ -1,3 +1,7 @@
+export function customerGst(customer) {
+  return customer.type === 'Individual' ? '' : customer.gst
+}
+
 export function phoneDigits(value) {
   return (value ?? '').replace(/\D/g, '')
 }

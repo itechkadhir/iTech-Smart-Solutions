@@ -7,6 +7,10 @@ export const money = paise => currency.format(paise / 100)
 const dateFormat = new Intl.DateTimeFormat('en-IN', {
   day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata',
 })
+// ISO calendar day in the same business timezone as the printed quotation.
+const calendar = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata' })
+export const quotationDay = (timestamp = Date.now()) => calendar.format(timestamp)
+
 export const quotationDate = timestamp => dateFormat.format(timestamp)
 
 // Price and inclusive total are both per unit. Round once per unit, then multiply.

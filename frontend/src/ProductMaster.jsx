@@ -1,11 +1,11 @@
 import { useState } from 'react'
-import { Check, ChevronDown, ListFilter, Package, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Check, ChevronDown, Package, Pencil, Plus, Trash2 } from 'lucide-react'
 import { recordPageSize } from '../../shared/recordOptions.mjs'
 import CustomerDialog from './CustomerDialog.jsx'
 import DirectorySearch from './DirectorySearch.jsx'
 import Pagination from './Pagination.jsx'
 import { DeleteDialog, RowMenu } from './RecordActions.jsx'
-import { request, useRead } from './useRecords.js'
+import { request, useRead, writeHeaders } from './useRecords.js'
 import './ProductMaster.css'
 
 const actions = [
@@ -13,9 +13,7 @@ const actions = [
   { key: 'delete', label: 'Delete', icon: Trash2 },
 ]
 
-function masterPath(product) {
-  return product ? '/products/types' : '/products/categories'
-}
+const productPath = '/products/types'
 
 function codeLabel(item) {
   if (!item.classificationCode) return 'Not configured'
@@ -24,34 +22,27 @@ function codeLabel(item) {
     : item.classificationCode + ' (confirm type)'
 }
 
-function MasterForm({ record, categories, product, onClose, onSaved }) {
+function MasterForm({ record, onClose, onSaved }) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const [categoryType, setCategoryType] = useState(() =>
-    categories.find(category => category.id === Number(record.categoryId))?.categoryType ?? '',
-  )
-  const [categoryId, setCategoryId] = useState(record.categoryId ?? '')
-  const choices = record.id
-    ? categories
-    : categories.filter(category => category.categoryType === categoryType)
-  const kind = product ? 'Product' : 'Category'
-  const title = (record.id ? 'Edit ' : 'Add ') + kind
+  const title = record.id ? 'Edit Product' : 'Add Product'
+
 
   async function save(event) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
     const hsnCode = form.get('hsnCode')
-    const path = masterPath(product)
     setSaving(true)
     setError('')
     try {
-      await request(record.id ? path + '/' + record.id : path, {
+      await request(record.id ? productPath + '/' + record.id : productPath, {
         method: record.id ? 'PUT' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: writeHeaders(record.editVersion),
         body: JSON.stringify({
           name: form.get('name'),
-          ...(!record.id && { categoryType, description: '', displayOrder: 0, active: true }),
-          ...(product && { categoryId: Number(form.get('categoryId')) }),
+          ...(record.id
+            ? { categoryId: record.categoryId }
+            : { useGeneral: true, description: '', displayOrder: 0, active: true }),
           ...(hsnCode !== null && hsnCode !== (record.classificationCode ?? '') && { hsnCode }),
         }),
       })
@@ -73,62 +64,22 @@ function MasterForm({ record, categories, product, onClose, onSaved }) {
     >
       <form className="customer-form" onSubmit={save}>
         <fieldset disabled={saving}>
-          {!record.id && (
-            <label>
-              Type
-              <select
-                name="categoryType"
-                required
-                data-initial-focus
-                value={categoryType}
-                onChange={event => {
-                  setCategoryType(event.target.value)
-                  setCategoryId('')
-                }}
-              >
-                <option value="">Select type</option>
-                <option>Software</option>
-                <option>Hardware</option>
-              </select>
-            </label>
-          )}
-          {product && (
-            <label>
-              Product Category
-              <select
-                name="categoryId"
-                required
-                disabled={!record.id && !categoryType}
-                value={categoryId}
-                onChange={event => setCategoryId(event.target.value)}
-              >
-                <option value="">Select category</option>
-                {choices.map((category) => (
-                  <option key={category.id} value={category.id}>
-                    {category.name}
-                    {category.active ? '' : ' (Inactive)'}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
           <label>
-            {kind} Name
+            Product Name
             <input
               name="name"
               required
-              disabled={!record.id && !categoryType}
               maxLength={255}
               defaultValue={record.name}
             />
           </label>
-          {product && record.classificationType === 'SAC' && (
+          {record.classificationType === 'SAC' && (
             <label>
               HSN / SAC Code
               <input readOnly value={codeLabel(record)} />
             </label>
           )}
-          {product && record.classificationType !== 'SAC' && (
+          {record.classificationType !== 'SAC' && (
             <label>
               HSN Code
               <input
@@ -155,19 +106,15 @@ function MasterForm({ record, categories, product, onClose, onSaved }) {
   )
 }
 
-function MasterList({ data, product, reload }) {
+function MasterList({ data, reload }) {
   const [query, setQuery] = useState('')
-  const [category, setCategory] = useState('')
   const [availability, setAvailability] = useState('All codes')
   const [record, setRecord] = useState(null)
   const [deleting, setDeleting] = useState(null)
   const [page, setPage] = useState(1)
-  const names = new Map(data.categories.map((item) => [item.id, item.name]))
-  const label = product ? 'Search products' : 'Search categories'
   const term = query.trim().toLowerCase()
-  const matches = (product ? data.products : data.categories).filter(
+  const matches = data.products.filter(
     (item) =>
-      (!category || item.categoryId === Number(category)) &&
       (availability === 'All codes' || Boolean(item.classificationCode) === (availability === 'With code')) &&
       (item.name.toLowerCase().includes(term) || item.classificationCode?.includes(term)),
   )
@@ -178,63 +125,41 @@ function MasterList({ data, product, reload }) {
     <section className="panel product-master">
       <div className="line">
         <h2>
-          {product ? 'Product Names' : 'Product Categories'} ({matches.length})
+          Product Names ({matches.length})
         </h2>
         <DirectorySearch
-          label={label}
-          placeholder={product ? 'Product name or code' : label}
+          label="Search products"
+          placeholder="Product name or code"
           value={query}
           onChange={(value) => {
             setQuery(value)
             setPage(1)
           }}
         />
-        {product && (
-          <div className="record-tools">
-            <label className="record-sort">
-              <ListFilter size={15} />
-              <b>{names.get(Number(category)) || 'All categories'}</b>
-              <ChevronDown size={14} />
-              <select
-                aria-label="Filter by category"
-                value={category}
-                onChange={(event) => {
-                  setCategory(event.target.value)
-                  setPage(1)
-                }}
-              >
-                <option value="">All categories</option>
-                {data.categories.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="record-sort">
-              <b>{availability}</b>
-              <ChevronDown size={14} />
-              <select
-                aria-label="Filter by code availability"
-                value={availability}
-                onChange={(event) => {
-                  setAvailability(event.target.value)
-                  setPage(1)
-                }}
-              >
-                <option>All codes</option>
-                <option>With code</option>
-                <option>Missing code</option>
-              </select>
-            </label>
-          </div>
-        )}
-        <button className="primary" onClick={() => setRecord({ categoryId: category })}>
-          <Plus size={17} /> {product ? 'Add Product' : 'Add Category'}
+        <div className="record-tools">
+          <label className="record-sort">
+            <b>{availability}</b>
+            <ChevronDown size={14} />
+            <select
+              aria-label="Filter by code availability"
+              value={availability}
+              onChange={(event) => {
+                setAvailability(event.target.value)
+                setPage(1)
+              }}
+            >
+              <option>All codes</option>
+              <option>With code</option>
+              <option>Missing code</option>
+            </select>
+          </label>
+        </div>
+        <button className="primary" onClick={() => setRecord({})}>
+          <Plus size={17} /> Add Product
         </button>
       </div>
       <Pagination
-        label={product ? 'Product pages' : 'Category pages'}
+        label="Product pages"
         pagination={{
           number,
           hasPrevious: number > 1,
@@ -248,13 +173,11 @@ function MasterList({ data, product, reload }) {
         <div className="master-record" key={item.id}>
           <div>
             <strong>{item.name}</strong>
-            {product && (
-              <p>{names.get(item.categoryId)} · {codeLabel(item)}</p>
-            )}
+            <p>{codeLabel(item)}</p>
           </div>
           <RowMenu
             name={item.name}
-            menuLabel={product ? 'Product actions' : 'Category actions'}
+            menuLabel="Product actions"
             actions={actions}
             onChoose={action => action === 'delete' ? setDeleting(item) : setRecord(item)}
           />
@@ -262,11 +185,11 @@ function MasterList({ data, product, reload }) {
       ))}
       {deleting && (
         <DeleteDialog
-          kind={product ? 'product' : 'category'}
+          kind="product"
           onClose={() => setDeleting(null)}
-          onDelete={() => request(masterPath(product) + '/' + deleting.id, {
+          onDelete={() => request(productPath + '/' + deleting.id, {
             method: 'DELETE',
-            headers: { 'Content-Type': 'application/json' },
+            headers: writeHeaders(deleting.editVersion),
             body: '{}',
           })}
           onDeleted={() => {
@@ -280,9 +203,7 @@ function MasterList({ data, product, reload }) {
       )}
       {record && (
         <MasterForm
-          product={product}
           record={record}
-          categories={data.categories}
           onClose={() => setRecord(null)}
           onSaved={() => {
             setRecord(null)
@@ -295,25 +216,12 @@ function MasterList({ data, product, reload }) {
 }
 
 export default function ProductMaster() {
-  const [product, setProduct] = useState(false)
   const [revision, setRevision] = useState(0)
   const { data, error, retry } = useRead('/products?view=master', { revision })
   return (
     <div className="tickets">
       <div className="line">
         <h1>Master Data</h1>
-        <div className="customer-actions">
-          {[false, true].map((types) => (
-            <button
-              key={String(types)}
-              className={types === product ? 'primary' : 'secondary'}
-              aria-pressed={types === product}
-              onClick={() => setProduct(types)}
-            >
-              {types ? 'Product Names' : 'Product Categories'}
-            </button>
-          ))}
-        </div>
       </div>
       {error && (
         <div role="alert" className="line panel">
@@ -324,9 +232,7 @@ export default function ProductMaster() {
       {!data && !error && <p role="status">Loading…</p>}
       {data && (
         <MasterList
-          key={String(product)}
           data={data}
-          product={product}
           reload={() => setRevision((n) => n + 1)}
         />
       )}

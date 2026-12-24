@@ -8,7 +8,10 @@ export function reportView(ticket, report, amounts) {
     (!report.pricing && ticket.products?.length)
   const { serial, date, product, serviceType, action, recommendation } = report
   return {
-    ticket: { id, name, contact, mobile, email, address, issue },
+    ticket: {
+      id, name, contact, mobile, email, address,
+      ...(ticket.requestType === 'Product sales' ? {} : { issue }),
+    },
     report: {
       serial,
       date,

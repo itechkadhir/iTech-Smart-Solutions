@@ -2,10 +2,14 @@ import { apply, requireThat, visible } from './policy.mjs'
 
 const scope = 'workspace=? AND member_ref=?'
 
+// Active positions are zero-based and bounded by the 100-list limit. Reserve
+// the maximum unsigned position for removed lists that still own deleted tasks.
+const removedListPosition = 4294967295
+
 async function readContents(db, owner) {
   const [lists] = await db.execute(
-    'SELECT id,name FROM tc_lists WHERE ' + scope + ' ORDER BY position',
-    owner,
+    'SELECT id,name FROM tc_lists WHERE ' + scope + ' AND position <> ? ORDER BY position',
+    [...owner, removedListPosition],
   )
   const [tasks] = await db.execute(
     'SELECT id,list_id AS listId, details FROM tc_tasks WHERE ' +
@@ -85,9 +89,18 @@ async function persist(db, owner, actor, old, next) {
   const lists = new Set(next.lists.map((l) => l.id))
   const positions = []
   const previousLists = new Map(old.lists.map((list, i) => [list.id, { list, i }]))
-  for (const list of old.lists)
-    if (!lists.has(list.id))
+  for (const list of old.lists) {
+    if (lists.has(list.id)) continue
+    // Keep the task and star foreign keys intact when only deleted entries remain.
+    if (old.tasks.some((task) => task.listId === list.id)) {
+      await db.execute(
+        'UPDATE tc_lists SET position=? WHERE ' + scope + ' AND id=?',
+        [removedListPosition, ...owner, list.id],
+      )
+    } else {
       await write('DELETE FROM tc_lists WHERE ' + scope + ' AND id=?', list.id)
+    }
+  }
   for (const [i, list] of next.lists.entries()) {
     const prev = previousLists.get(list.id)
     if (prev?.list.name === list.name) {

@@ -196,8 +196,18 @@ await stage(async ({ admin, host, hostPool, serve }) => {
     await page.goto(origin + '/#new-ticket')
     await form.getByLabel('Job number').fill('UNSIGNED')
     await form.getByLabel('Customer name').fill('Unsigned customer')
-    await form.getByLabel('Service request', { exact: true }).check()
-    await form.getByLabel('Agreement email').fill('unfinished')
+    await form.getByLabel('Service', { exact: true }).check()
+    await form.getByLabel('On-Call Service', { exact: true }).check()
+    await form.locator('[name=day]').fill('2030-02-12')
+    await form.locator('[name=time]').fill('23:59')
+    await form.locator('[name=promisedDay]').fill('2030-02-12')
+    await form.locator('[name=promisedTime]').fill('23:58')
+    await form.getByRole('button', { name: 'Create ticket' }).click()
+    assert.ok(await form.isVisible())
+    assert.ok(await form.locator('[name=promisedTime]').evaluate(input => input === document.activeElement))
+    await form.locator('[name=promisedDay]').fill('2030-02-13')
+    await form.locator('[name=promisedTime]').fill('00:00')
+    await form.getByLabel('Acknowledgement email').fill('unfinished')
     await form.getByText('Not approved', { exact: true }).waitFor()
     await form.getByRole('button', { name: 'Create ticket' }).click()
     await form.waitFor({ state: 'detached' })
@@ -206,6 +216,7 @@ await stage(async ({ admin, host, hostPool, serve }) => {
     await page.locator('[data-field=approval]').getByText('Not approved', { exact: true }).waitFor()
     assert.equal(await page.locator('.signature-preview').count(), 0)
     const unsigned = (await api('tickets/UNSIGNED?view=history')).body
+    assert.equal(Date.parse(unsigned.promisedAt) - Date.parse(unsigned.date), 60000)
     assert.equal(unsigned.status, 'New')
     assert.equal(unsigned.email, '')
     assert.ok(!unsigned.creationSignature && !unsigned.originalSummary)
@@ -218,6 +229,26 @@ await stage(async ({ admin, host, hostPool, serve }) => {
       assert.equal(details.requestType, requestType)
       assert.ok(!details.creationSignature && !details.approval)
     }
+    const date = '2030-02-12T23:59:00.000Z'
+    const earlier = '2030-02-11T23:59:00.000Z'
+    const times = { id: 'PROMISE', date, promisedAt: earlier }
+    const invalid = await create(times)
+    assert.equal(invalid.status, 400)
+    assert.match(invalid.body.error, /earlier than the request received date and time/)
+    assert.equal((await create({ ...times, promisedAt: date })).status, 201)
+    const path = 'tickets/PROMISE'
+    const edit = async patch => {
+      const current = (await api(path)).body
+      return api(path, 'PUT', { id: times.id, date, ...patch }, current.editVersion)
+    }
+    assert.equal((await edit({ promisedAt: earlier })).status, 400)
+    assert.equal((await edit({ date: '2030-02-13T00:00:00.000Z' })).status, 400)
+    assert.equal((await api(path)).body.promisedAt, date)
+    await admin.execute('UPDATE tickets SET promisedAt = ? WHERE id = ?', ['2030-02-11 23:59:00', times.id])
+    assert.equal((await edit({ promisedAt: earlier, issue: 'Legacy edit' })).status, 200)
+    assert.equal((await edit({ promisedAt: null })).status, 200)
+    assert.ok(!(await api(path)).body.promisedAt)
+    console.log('PASS promises across midnight, same minute, partial edits, unchanged legacy and clearing')
     console.log('PASS unsigned creation, refresh, no signature row, duplicate job and all request types')
   } finally {
     await browser.close()

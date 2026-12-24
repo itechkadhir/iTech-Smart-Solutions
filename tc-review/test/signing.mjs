@@ -3,6 +3,8 @@ import { approve, approveOnDevice, captureReportEmail } from './agreements.mjs'
 import assert from 'node:assert/strict'
 import { liveTransfers } from '../../backend/signing/store.js'
 import { randomBytes } from 'node:crypto'
+import { copyFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import { startPortal } from '../portal.mjs'
 import { freePort, grantTeamTables, stage } from './stage.mjs'
@@ -80,7 +82,9 @@ async function checkDelivery() {
 }
 await checkDelivery()
 
-await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
+await stage(async ({ dir, admin, host, serve, hostPool, featurePool }) => {
+  // Use a fixture in this disposable server only. Never read the staff seal.
+  copyFileSync('../frontend/src/assets/itech-smart.png', join(dir, 'backend/service-report-stamp.png'))
   const [[schema]] = await admin.query('SELECT DATABASE() AS name')
   assert.equal(schema.name, 'synthetic')
   await migrate(admin, { enabled: true })
@@ -92,8 +96,12 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
     return publicSite(transfers, { origin }, process.env.ITECH_TEST_SIGNING_ROOT)
   })
   const outbox = []
-  const capture = async (settings, target, url) =>
+  const capture = async (settings, target, url) => {
+    if (target.agreement?.recipient === 'rejected@example.test') {
+      throw Object.assign(new Error('Synthetic rejection'), { rejected: true })
+    }
     outbox.push(message(target, url, settings.SMTP_FROM))
+  }
   let config
   const app = await serve((origin) => {
     config = { ...env, SIGNING_STAFF_ORIGIN: origin }
@@ -210,7 +218,7 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
   const generate = async (send = staff, ticketId = 'TEST-1') => {
     return readSigningStream(await send('generate', { ticketId }))
   }
-  async function readSigningStream(res) {
+  async function readSigningStream(res, expected = 'ready') {
     assert.equal(res.status, 200, await errorOnly(res))
     const lines = res.body.pipeThrough(new TextDecoderStream()).getReader()
     let pending = ''
@@ -229,8 +237,8 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
       }
     }
     const link = await read()
-    assert.equal(link.type, 'ready')
-    return { ...link, read }
+    assert.equal(link.type, expected)
+    return { ...link, read, disconnect: () => lines.cancel() }
   }
   assert.equal((await staff('generate', { ticketId: 'TEST-1' }, {})).status, 403)
   assert.equal((await staff('agreement-device', {}, {})).status, 403)
@@ -462,7 +470,9 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
     customer: (action, token, input) => shared.customer(action, token, input, true),
   }, { origin }))
   await laterApproval(portal.origin, remote.origin, send, outbox, admin, readSigningStream)
+  await saveOnEmailCases(portal.origin, remote.origin, send, outbox, readSigningStream)
   await signAfterClosing(portal.origin, remote.origin, outbox)
+  await resumeDraftAgreement(portal.origin, remote.origin, send, outbox, readSigningStream)
   let limited = false
   for (let i = 0; i < 65 && !limited; i++) {
     limited = (await publicCall('review', 'bad')).status === 429
@@ -488,7 +498,7 @@ async function browserFlow(origin, publicOrigin, outbox) {
     })
   }
   try {
-    const staff = await browser.newPage()
+    const staff = await browser.newPage({ hasTouch: true })
     monitor(staff)
     let ratedReceipt
     staff.on('request', request => {
@@ -505,36 +515,21 @@ async function browserFlow(origin, publicOrigin, outbox) {
     await form.getByLabel('Customer name').fill('Fixture <Example>')
     const initial = outbox.length
     assert.equal(await form.locator('.ticket-agreement').count(), 0)
-    await form.getByLabel('Service request', { exact: true }).check()
+    await form.getByLabel('Service', { exact: true }).check()
+    await form.getByLabel('On-Call Service', { exact: true }).check()
     await approveOnDevice(staff, form)
     assert.equal(outbox.length, initial)
     await form.getByLabel('Email ID').fill('fixture@example.test')
     assert.ok(await form.getByRole('button', { name: 'Create ticket' }).isEnabled())
     await form.getByText('Not approved', { exact: true }).waitFor()
-    for (const recipient of ['fixture@example.test', 'alternate@example.test']) {
-      if (recipient.startsWith('alternate')) await form.getByLabel('Agreement email').fill(recipient)
-      await form.getByRole('button', { name: 'Send email' }).click()
-      await form.getByText(/Email accepted by the mail server/).waitFor()
-      const mail = outbox.at(-1)
-      assert.equal(mail.to, recipient)
-      assert.equal(mail.from, 'agreements@example.test')
-      assert.match(mail.text, /Hello Fixture <Example>,/)
-      assert.match(mail.html, /Hello Fixture &lt;Example&gt;,/)
-      assert.ok(!mail.html.includes('<Example>'))
-      const url = mail.text.match(/https:\/\/sign\.example\.test\/sign\/#ticket\.([\w-]{43})/)[0]
-      assert.ok(mail.html.includes('href="' + url + '"'))
-      assert.ok(await form.getByText('Create ticket', { exact: true }).isDisabled())
-      assert.equal(await form.getByLabel('Email ID').inputValue(), 'fixture@example.test')
-      await form.getByRole('button', { name: 'Cancel request' }).click()
-      assert.ok(await form.getByRole('button', { name: 'Create ticket' }).isEnabled())
-    }
-    assert.equal(outbox.length, initial + 2)
     staff.once('dialog', dialog => dialog.accept())
     await form.getByRole('button', { name: 'Cancel', exact: true }).click()
-    console.log('PASS automatic agreement email, alternate address, greeting, HTML escaping, HTTPS link, unchanged ticket email')
     await staff.goto(origin + '/#tickets')
     await chooseTicketAction(staff, 'OTHER', 'View Tickets')
     await staff.locator('[data-field=approval]').getByText('Approved', { exact: true }).waitFor()
+    const ticketPdf = staff.waitForEvent('download')
+    await staff.locator('.history-info').getByRole('button', { name: 'Export PDF' }).first().click()
+    assert.equal((await ticketPdf).suggestedFilename(), 'Ticket-OTHER.pdf')
     await staff.locator('.report-button').first().click()
     await staff.getByText('Advance amount ₹300.25', { exact: true }).waitFor()
     await staff.getByText('Balance amount ₹879.75', { exact: true }).waitFor()
@@ -544,6 +539,8 @@ async function browserFlow(origin, publicOrigin, outbox) {
     const section = staff.locator('.signature-section')
     await section.locator('summary').click()
     const buttons = () => section.getByRole('button').allTextContents()
+    const stampUrl = origin + '/api/tickets/OTHER/report?view=stamp'
+    assert.equal((await staff.request.get(stampUrl)).status(), 409)
     assert.deepEqual(await buttons(), ['Preview Service Report', 'Send Email', 'Sign on Device'])
     await section.getByRole('button', { name: 'Send Email', exact: true }).click()
     await section.getByText(/Accepted by the mail server/).waitFor()
@@ -625,7 +622,47 @@ async function browserFlow(origin, publicOrigin, outbox) {
     assert.equal(remote.name, 'Synthetic')
     assert.ok(remote.strokes.length)
     assert.equal(remote.snapshot.ticket.id, 'OTHER')
-    assert.deepEqual(await buttons(), ['Preview Service Report'])
+    assert.deepEqual((await buttons()).map(text => text.trim()), [
+      'Undo', 'Clear signature', 'Apply Stamp', 'Preview Service Report',
+    ])
+    assert.equal((await staff.request.get(stampUrl)).status(), 428)
+    const stale = await staff.request.get(stampUrl, { headers: { 'X-Record-Version': 'stale' } })
+    assert.equal(stale.status(), 409)
+    const engineer = section.getByLabel('Draw service engineer signature')
+    const stamp = section.locator('.engineer-signature .engineer-seal')
+    const customerInk = section.locator('.signature-preview svg')
+    const original = await customerInk.innerHTML()
+    await checkRapidEngineerTaps(staff, section, engineer)
+    await engineer.scrollIntoViewIfNeeded()
+    const engineerBounds = await engineer.boundingBox()
+    const draw = async () => {
+      await staff.mouse.move(engineerBounds.x + 15, engineerBounds.y + 20)
+      await staff.mouse.down()
+      await staff.mouse.move(engineerBounds.x + 45, engineerBounds.y + 50, { steps: 6 })
+      await staff.mouse.move(engineerBounds.x + 130, engineerBounds.y + 15, { steps: 6 })
+      await staff.mouse.up()
+    }
+    const undo = section.getByRole('button', { name: 'Undo' })
+    await draw()
+    await undo.click()
+    assert.ok(await undo.isDisabled())
+    await draw()
+    await section.getByRole('button', { name: 'Clear signature' }).click()
+    assert.ok(await undo.isDisabled())
+    await draw()
+    assert.ok(await undo.isEnabled())
+    const applyStamp = () => section.getByRole('button', { name: 'Apply Stamp' }).click()
+    await applyStamp()
+    await stamp.waitFor()
+    await section.getByRole('button', { name: 'Remove Stamp' }).click()
+    assert.equal(await stamp.count(), 0)
+    await applyStamp()
+    await stamp.waitFor()
+    assert.equal(await customerInk.innerHTML(), original)
+    assert.ok((await stamp.boundingBox()).height > 0)
+    const reread = await staff.request.get(origin + '/api/tickets/OTHER/report')
+    assert.deepEqual(await reread.json(), { ...fields, signed: remote })
+    assert.equal(reread.headers()['x-record-version'], saved.headers()['x-record-version'])
     assert.ok(ratedReceipt)
     const replay = await staff.request.post(origin + '/api/signatures/ack', {
       headers: { 'X-Signing-Intent': 'staff', Origin: origin, 'Sec-Fetch-Site': 'same-origin' },
@@ -655,7 +692,7 @@ async function browserFlow(origin, publicOrigin, outbox) {
     const temporaryUrls = []
     for (const action of ['Preview Service Report', 'Print']) {
       const popup = staff.waitForEvent('popup')
-      await staff.getByText(action, { exact: true }).click()
+      await staff.locator('dialog.service-report').getByText(action, { exact: true }).click()
       const viewer = await popup
       await viewer.waitForURL('blob:**', { timeout: 8000, waitUntil: 'commit' })
       temporaryUrls.push(viewer.url())
@@ -683,6 +720,12 @@ async function browserFlow(origin, publicOrigin, outbox) {
     await staff.locator('.report-button').first().click()
     await section.locator('summary').click()
     await section.getByText('Synthetic', { exact: true }).waitFor()
+    assert.equal(await stamp.count(), 0)
+    assert.ok(await undo.isDisabled())
+    assert.deepEqual((await buttons()).map(text => text.trim()), [
+      'Undo', 'Clear signature', 'Apply Stamp', 'Preview Service Report',
+    ])
+    console.log('PASS signed-only stamp, version checks, apply, remove, export, preview, print and reset')
     assert.ok(await edit.isDisabled())
     await staff.reload()
     await chooseTicketAction(staff, 'DEVICE', 'View Tickets')
@@ -771,6 +814,247 @@ async function browserFlow(origin, publicOrigin, outbox) {
   }
 }
 
+async function saveOnEmailCases(origin, customerOrigin, send, outbox, readSigningStream) {
+  const draft = { id: 'NEW-MAIL-JOB', requestType: 'Service request', name: 'Walk-in',
+    email: 'original@example.test', issue: 'No power', product: 'Laptop', priority: 'High' }
+  const recipient = 'new-mail@example.test'
+  const fields = { draft, recipient, saveOnEmail: true }
+  const url = origin + '/api/tickets/' + draft.id + '?view=history'
+  const count = outbox.length
+  for (const [changes, status] of [
+    [{ device: true }, 400],
+    [{ resumable: true }, 400],
+    [{ recipient: 'invalid' }, 400],
+    [{ draft: { ...draft, requestType: 'Product sales' } }, 409],
+    [{ draft: { ...draft, products: [{ product: 'Laptop', quantity: 0 }] } }, 400],
+  ]) {
+    assert.equal((await send('agreement', { ...fields, ...changes })).status, status)
+    assert.equal((await fetch(url)).status, 404)
+  }
+  assert.equal(outbox.length, count)
+  const request = await readSigningStream(await send('agreement', fields))
+  assert.equal(request.savedTicket.id, draft.id)
+  assert.equal((await send('agreement', fields)).status, 409)
+  const deliver = ({ id, token }) => send('agreement-email', { id, token })
+  // A keepalive email request can arrive just after the staff popup closes.
+  await request.disconnect()
+  await new Promise(resolve => setTimeout(resolve, 30))
+  assert.equal((await deliver(request)).status, 204)
+  assert.equal(outbox.length, count + 1)
+  assert.equal(outbox.at(-1).to, recipient)
+  assert.ok(outbox.at(-1).text.includes('/sign/#approval.' + request.token))
+
+  const call = (action, data = {}) => fetch(customerOrigin + '/sign/' + action,
+    post({ token: request.token, ...data }, customerOrigin))
+  const review = await call('review')
+  assert.equal(review.status, 200)
+  const { summary } = await review.json()
+  assert.equal(summary.ticketId, draft.id)
+  assert.equal(summary.issue, draft.issue)
+  assert.equal(summary.products[0].product, 'Laptop')
+  assert.equal((await call('sign', ink)).status, 200)
+  const ticket = await (await fetch(url)).json()
+  assert.equal(ticket.email, draft.email)
+  assert.equal(ticket.status, 'New')
+  assert.equal(ticket.priority, 'High')
+  assert.deepEqual(ticket.creationSignature, ink.strokes)
+  assert.deepEqual(ticket.originalSummary, summary)
+  console.log('PASS initial New Ticket link after disconnect, duplicate job, invalid inputs and product rollback')
+
+  const failed = { ...draft, id: 'NEW-MAIL-REJECTED' }
+  const rejected = await readSigningStream(await send('agreement', {
+    ...fields, draft: failed, recipient: 'rejected@example.test',
+  }))
+  assert.equal((await deliver(rejected)).status, 502)
+  const pending = await (await fetch(origin + '/api/tickets/' + failed.id + '?view=history')).json()
+  assert.equal(pending.id, failed.id)
+  assert.ok(!pending.creationSignature)
+  await rejected.disconnect()
+  const retry = await readSigningStream(await send('agreement', {
+    existing: rejected.savedTicket, recipient: 'fixed@example.test',
+  }))
+  assert.equal((await deliver(retry)).status, 204)
+  assert.equal((await send('revoke', { id: retry.id })).status, 204)
+  assert.equal(outbox.length, count + 2)
+  console.log('PASS rejected email leaves one unsigned ticket available for a saved-ticket retry')
+}
+
+async function newTicketEmail(browser, origin, customerOrigin, outbox, admin) {
+  const staff = await browser.newPage()
+  staff.setDefaultTimeout(8000)
+  const requests = []
+  const errors = []
+  staff.on('request', r => {
+    if (r.url().endsWith('/api/signatures/agreement')) requests.push(r.postDataJSON())
+  })
+  staff.on('pageerror', error => errors.push(error.name))
+  staff.on('dialog', dialog => {
+    errors.push(dialog.type())
+    return dialog.dismiss()
+  })
+  await staff.goto(origin + '/#new-ticket')
+  const form = staff.locator('dialog.new-ticket')
+  const recipient = form.getByLabel('Acknowledgement email')
+  const send = form.getByRole('button', { name: 'Send email', exact: true })
+  const create = form.getByRole('button', { name: 'Create ticket' })
+  const original = 'fixture@example.test'
+  const initial = outbox.length
+  const jobs = async () => (await admin.execute('SELECT id FROM tickets WHERE email = ?', [original]))[0]
+  const customer = (token, action, input = {}) =>
+    fetch(customerOrigin + '/sign/' + action, post({ token, ...input }, customerOrigin))
+  await form.getByLabel('Customer name').fill('Fixture <Example>')
+  await form.getByLabel('Service', { exact: true }).check()
+  await form.getByLabel('On-Call Service', { exact: true }).check()
+  await form.getByLabel('Email ID').fill(original)
+  await recipient.fill('invalid')
+  await send.click()
+  await form.getByRole('alert').waitFor()
+  assert.equal(requests.length, 0)
+  assert.deepEqual(await jobs(), [])
+  assert.equal(outbox.length, initial)
+
+  async function sendTo(email) {
+    await recipient.fill(email)
+    await send.evaluate(button => {
+      button.click()
+      button.click()
+    })
+    await form.getByText(/Email accepted by the mail server/).waitFor()
+    const mail = outbox.at(-1)
+    assert.equal(mail.to, email)
+    assert.equal(mail.from, 'agreements@example.test')
+    assert.match(mail.text, /Hello Fixture <Example>,/)
+    assert.match(mail.html, /Hello Fixture &lt;Example&gt;,/)
+    assert.ok(!mail.html.includes('<Example>'))
+    assert.doesNotMatch(mail.text, /technician closes the request/)
+    const url = mail.text.match(/https:\/\/sign\.example\.test\/sign\/#approval\.([\w-]{43})/)
+    assert.ok(mail.html.includes('href="' + url[0] + '"'))
+    assert.ok(await create.isDisabled())
+    assert.equal(await form.locator('input[name="email"]').inputValue(), original)
+    return url[1]
+  }
+
+  const first = await sendTo(original)
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0].saveOnEmail, true)
+  assert.equal(requests[0].draft.name, 'Fixture <Example>')
+  const created = await jobs()
+  assert.equal(created.length, 1)
+  const [{ id }] = created
+  assert.match(id, /^JOB-/)
+  const history = () => fetch(origin + '/api/tickets/' + id + '?view=history').then(r => r.json())
+  const before = await history()
+  assert.equal(before.status, 'New')
+  assert.equal(before.email, original)
+  assert.ok(!before.creationSignature)
+  const revoked = staff.waitForResponse('**/api/signatures/revoke')
+  await form.getByRole('button', { name: 'Cancel request' }).click()
+  assert.equal((await revoked).status(), 204)
+  assert.equal((await customer(first, 'review')).status, 410)
+  assert.ok(await create.isDisabled())
+
+  const token = await sendTo('alternate@example.test')
+  assert.equal(requests.length, 2)
+  assert.equal(requests[1].existing.id, id)
+  assert.equal(requests[1].draft, undefined)
+  await staff.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await form.locator('.ticket-heading').getByRole('button', { name: 'Close' }).click()
+  await form.waitFor({ state: 'detached' })
+  await staff.locator('.row-meta').filter({ has: staff.getByText(id, { exact: true }) })
+    .getByText('Not approved', { exact: true }).waitFor()
+  await staff.close()
+  assert.deepEqual(errors, [])
+  assert.deepEqual(await jobs(), created)
+  assert.equal(outbox.length, initial + 2)
+
+  const review = await customer(token, 'review')
+  assert.equal(review.status, 200)
+  assert.equal((await review.json()).summary.ticketId, id)
+  assert.equal((await customer(token, 'sign', ink)).status, 200)
+  assert.equal((await customer(token, 'sign', ink)).status, 410)
+  const { creationSignature, originalSummary, ...after } = await history()
+  assert.deepEqual(after, before)
+  assert.deepEqual(creationSignature, ink.strokes)
+  assert.equal(originalSummary.ticketId, id)
+  const fresh = await browser.newPage()
+  fresh.setDefaultTimeout(8000)
+  await fresh.goto(origin + '/#tickets')
+  await fresh.locator('.row-meta').filter({ has: fresh.getByText(id, { exact: true }) })
+    .getByText('Approved', { exact: true }).waitFor()
+  await chooseTicketAction(fresh, id, 'View Tickets')
+  await fresh.getByRole('img', { name: 'Ticket approval signature' }).waitFor()
+  await fresh.close()
+  console.log('PASS New Ticket email saves once, greeting and escaping, cancellation, alternate address and approval after browser closes')
+}
+
+async function resumeDraftAgreement(origin, customerOrigin, send, outbox, readSigningStream) {
+  const tickets = origin + '/api/tickets'
+  for (const mode of ['approved', 'changed', 'correction', 'revoked']) {
+    const draft = {
+      id: 'RESUME-' + mode, name: 'Test draft', requestType: 'Service request',
+      email: 'resume-' + mode + '@example.test', issue: 'Original problem',
+    }
+    const sent = outbox.length
+    const start = await send('agreement', { draft, recipient: draft.email, resumable: true })
+    const { id, token, resume, disconnect } = await readSigningStream(start)
+    assert.ok(/^[\w-]{43}$/.test(resume) && resume !== token)
+    assert.equal((await send('agreement-email', { id, token })).status, 204)
+    const mail = outbox.at(-1)
+    assert.ok(mail.text.includes('/sign/#ticket.' + token))
+    assert.ok(!mail.html.includes(resume) && !mail.text.includes(resume))
+    // Only the staff connection drops. The customer must be able to finish before it returns.
+    await disconnect()
+    const reconnect = () => send('agreement', { id, resume })
+    const call = (action, body = {}) =>
+      fetch(customerOrigin + '/sign/' + action, post({ token, ...body }, customerOrigin))
+    assert.equal((await send('agreement', { id, resume: token })).status, 410)
+    if (mode === 'revoked') {
+      assert.equal((await send('revoke', { id })).status, 204)
+    } else {
+      const review = await call('review')
+      assert.equal(review.status, 200)
+      const data = await review.json()
+      assert.equal(data.summary.issue, draft.issue)
+      assert.ok(!JSON.stringify(data).includes(resume))
+      if (mode === 'correction') {
+        const reason = 'Please check the model'
+        assert.equal((await call('correct', { reason })).status, 200)
+        const event = await readSigningStream(await reconnect(), 'correction')
+        assert.equal(event.input.reason, reason)
+        assert.equal((await send('revoke', { id })).status, 204)
+      } else {
+        assert.equal((await call('sign', ink)).status, 200)
+        assert.equal((await call('sign', ink)).status, 410)
+        assert.equal((await call('review')).status, 410)
+        assert.equal((await fetch(tickets + '/' + draft.id)).status, 404)
+        const first = await readSigningStream(await reconnect(), 'approved')
+        await first.disconnect()
+        const { proof, read } = await readSigningStream(await reconnect(), 'approved')
+        assert.ok(/^[\w-]{43}$/.test(proof) && proof !== first.proof)
+        const create = (agreement, changes = {}) =>
+          fetch(tickets, post({ ...draft, ...changes, agreement }, origin))
+        assert.equal((await create(first.proof)).status, 403)
+        if (mode === 'changed') {
+          assert.equal((await create(proof, { issue: 'Changed' })).status, 403)
+          assert.equal((await create(proof)).status, 403)
+        } else {
+          assert.equal((await create(proof)).status, 201)
+          assert.equal((await read()).type, 'used')
+          assert.equal((await create(proof)).status, 403)
+          const saved = await fetch(tickets + '/' + draft.id + '?view=history').then(r => r.json())
+          assert.deepEqual(saved.creationSignature, ink.strokes)
+          assert.equal(saved.originalSummary.issue, draft.issue)
+        }
+      }
+    }
+    assert.equal((await reconnect()).status, 410)
+    assert.equal((await call('review')).status, 410)
+    assert.equal((await call('sign', ink)).status, 410)
+    assert.equal(outbox.length, sent + 1)
+    console.log('PASS emailed draft after staff disconnect, no repeat email:', mode)
+  }
+}
+
 async function laterApproval(origin, customerOrigin, send, outbox, admin, readSigningStream) {
   const tickets = origin + '/api/tickets'
   const history = id => fetch(tickets + '/' + id + '?view=history').then(r => r.json())
@@ -835,12 +1119,14 @@ async function laterApproval(origin, customerOrigin, send, outbox, admin, readSi
     executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe',
   })
   try {
+    await newTicketEmail(browser, origin, customerOrigin, outbox, admin)
     for (const [id, width] of [['LATE-DEVICE', 390], ['LATE-MAIL', 1280], ['LATE-CLOSED', 390]]) {
       const closed = id === 'LATE-CLOSED'
       const device = id === 'LATE-DEVICE'
       const draft = {
         id, name: 'Example ' + id, email: device ? '' : id + '@example.test',
         issue: 'Review the saved job', requestType: 'Service request', approximateServiceCharge: '450',
+        date: '2027-02-01T12:00:00.000Z',
         advanceAmount: '50', promisedAt: '2027-02-01T12:30:00.000Z', department: 'Private field',
         product: 'Cable',
       }
@@ -861,7 +1147,7 @@ async function laterApproval(origin, customerOrigin, send, outbox, admin, readSi
       const controls = info.getByRole('region', { name: 'Request customer approval' })
       await controls.waitFor()
       assert.ok(await controls.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
-      assert.equal(await controls.getByLabel('Agreement email').inputValue(), draft.email)
+      assert.equal(await controls.getByLabel('Acknowledgement email').inputValue(), draft.email)
       const open = controls.getByRole('button', { name: 'Sign on Device' })
       const deviceDialog = page.locator('dialog.device-review')
       let signer = page
@@ -897,7 +1183,7 @@ async function laterApproval(origin, customerOrigin, send, outbox, admin, readSi
           await controls.getByText('Cancel request').click()
         }
         const alternate = id + '-alternate@example.test'
-        await controls.getByLabel('Agreement email').fill(alternate)
+        await controls.getByLabel('Acknowledgement email').fill(alternate)
         await email.click()
         await controls.getByText(/Email accepted/).waitFor()
         assert.equal(outbox.at(-1).to, alternate)
@@ -1054,5 +1340,45 @@ async function signAfterClosing(origin, customerOrigin, outbox) {
     }
   } finally {
     await browser.close()
+  }
+}
+
+
+async function checkRapidEngineerTaps(page, section, canvas) {
+  const viewport = page.viewportSize()
+  const session = await page.context().newCDPSession(page)
+  const button = name => section.getByRole('button', { name, exact: true })
+  const hasInk = () => canvas.evaluate(el =>
+    el.getContext('2d').getImageData(0, 0, el.width, el.height).data.some(value => value !== 0))
+  try {
+    await page.setViewportSize({ width: 360, height: 800 })
+    for (const name of ['Undo', 'Clear signature', 'Apply Stamp', 'Remove Stamp']) {
+      await canvas.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
+      const box = await canvas.boundingBox()
+      for (const [type, x, y] of [
+        ['touchStart', 20, 10], ['touchMove', 70, 55], ['touchMove', 180, 20], ['touchEnd'],
+      ]) {
+        await session.send('Input.dispatchTouchEvent', {
+          type,
+          touchPoints: type === 'touchEnd' ? [] : [{ x: box.x + x, y: box.y + y, id: 1 }],
+        })
+      }
+      assert.ok(await hasInk())
+      await button(name).tap()
+      if (name === 'Undo' || name === 'Clear signature') {
+        await page.waitForFunction(el => el.disabled, await button('Undo').elementHandle())
+        assert.equal(await hasInk(), false)
+      } else {
+        await button(name === 'Apply Stamp' ? 'Remove Stamp' : 'Apply Stamp').waitFor()
+        assert.ok(await hasInk())
+      }
+    }
+    await button('Clear signature').tap()
+    await page.waitForFunction(el => el.disabled, await button('Undo').elementHandle())
+    assert.equal(await hasInk(), false)
+    console.log('PASS immediate engineer Undo, Clear, Apply Stamp and Remove Stamp after touch strokes')
+  } finally {
+    await session.detach()
+    await page.setViewportSize(viewport)
   }
 }

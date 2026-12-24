@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { isDeepStrictEqual } from 'node:util'
 import { ticketProducts } from './products/tickets.js'
 import { generation, reportState, transaction } from './recordVersions.js'
@@ -14,6 +15,15 @@ export function registerReports(app, db, { check, checkVersion, missingTicket, s
     const expected = req.get('X-Ticket-Generation')
     check(!expected || expected === generation(state.ticket), changedReport, 409)
     res.set('X-Record-Version', state.version)
+    if (req.query.view === 'stamp') {
+      // Keep the company seal out of public assets and signed report snapshots.
+      check(state.details?.signed, 'A signed service report is required.', 409)
+      checkVersion(req, state.version, 'Reopen the signed report before applying the stamp.')
+      const image = await readFile(new URL('./service-report-stamp.png', import.meta.url))
+        .catch(() => null)
+      check(image, 'The company stamp is unavailable.', 503)
+      return res.json({ stamp: 'data:image/png;base64,' + image.toString('base64') })
+    }
     if (req.query.view === 'signing') {
       const correction = await signatures?.reportCorrection?.(state)
       return res.json({ report: state.details, correction })

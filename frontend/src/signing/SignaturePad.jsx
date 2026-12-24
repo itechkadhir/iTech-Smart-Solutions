@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { Eraser, Undo2 } from 'lucide-react'
 
 function position(event) {
@@ -21,10 +21,21 @@ function line(canvas, start, end) {
 }
 
 // A fixed drawing surface scales with CSS. Resizing never resets the canvas bitmap.
-export default function SignaturePad({ strokes, disabled }) {
+export default function SignaturePad({ strokes, disabled, label = 'Customer signature', stamp, preventFling }) {
   const canvas = useRef(null)
   const drawing = useRef(null)
   const [count, setCount] = useState(0)
+
+  useLayoutEffect(() => {
+    if (!preventFling) return
+    const pad = canvas.current
+    // A fast stroke can start a browser fling that consumes the next tap.
+    function stopFling(event) {
+      if (event.cancelable) event.preventDefault()
+    }
+    pad.addEventListener('touchmove', stopFling, { passive: false })
+    return () => pad.removeEventListener('touchmove', stopFling)
+  }, [preventFling])
 
   function begin(event) {
     if (disabled || drawing.current || event.button !== 0) return
@@ -63,12 +74,15 @@ export default function SignaturePad({ strokes, disabled }) {
 
   return (
     <div>
-      <strong>Customer signature</strong>
+      <strong>{label}</strong>
+      {stamp && <img className="engineer-seal" src={stamp} alt="Service engineer seal" />}
       <canvas
         ref={canvas}
         width="900"
         height="300"
-        aria-label="Draw your signature here using a finger, mouse or stylus"
+        aria-label={label === 'Customer signature'
+          ? 'Draw your signature here using a finger, mouse or stylus'
+          : 'Draw service engineer signature'}
         onPointerDown={begin}
         onPointerMove={draw}
         onPointerUp={finish}

@@ -10,6 +10,18 @@
   flex: 1 1 180px;
 }
 
+@container (max-width: 350px) {
+  .quotations .quote-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .quotations .quote-row .customer-menu {
+    grid-column: 2;
+    grid-row: 1 / 3;
+  }
+}
+
 .quotation-dialog.new-ticket {
   width: min(940px, 94vw);
   overflow-wrap: anywhere;

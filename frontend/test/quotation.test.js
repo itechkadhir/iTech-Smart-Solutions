@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { quotationLine, quotationAmounts, quotationNumber } from '../../shared/reports/quotation.mjs'
+import { quotationLine, quotationAmounts, quotationNumber, quotationDay } from '../../shared/reports/quotation.mjs'
 import { quotationDefinition } from '../src/quotationDefinition.js'
+
+test('quotation day changes at midnight in India, including leap day', () => {
+  assert.equal(quotationDay(Date.parse('2028-02-28T18:29:59Z')), '2028-02-28')
+  assert.equal(quotationDay(Date.parse('2028-02-28T18:30:00Z')), '2028-02-29')
+})
 
 const line = { name: 'Laptop', price: '500', quantity: 2, inclusive: false, sgst: 9, cgst: 9 }
 

@@ -3,6 +3,7 @@ import { Check, Download, Eye, FileText, Pencil, Plus, Printer, Trash2, X } from
 import {
   money, quotationAmounts, quotationDate, quotationLine, quotationNumber,
 } from '../../shared/reports/quotation.mjs'
+import useDraftNavigation from './useDraftNavigation.js'
 import DirectorySearch from './DirectorySearch.jsx'
 import Pagination from './Pagination.jsx'
 import { DeleteDialog, RowMenu } from './RecordActions.jsx'
@@ -73,17 +74,19 @@ function editDraft(quote) {
 function QuotationDialog({ id, mode, customer, onClose, onSaved }) {
   const dialog = useRef(null)
   const { data, error, retry } = useRead('/quotations/' + id, { enabled: Boolean(id) })
-  const [changes, setDraft] = useState(() => id ? null : ({
+  const [initial] = useState(() => id ? null : ({
     requestId: crypto.randomUUID(),
     name: '', mobile: '', email: '', address: '',
     ...customer,
     subject: '', reference: '', validUntil: '',
     products: [newReportProduct(1)],
   }))
+  const [changes, setDraft] = useState(null)
   const [saved, setSaved] = useState(null)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
-  const draft = changes || (mode === 'edit' && data ? editDraft(data) : null)
+  const original = initial || (mode === 'edit' && data ? editDraft(data) : null)
+  const draft = changes || original
   const quote = saved || (mode === 'view' ? data : null)
   const editing = Boolean(draft && !saved)
   const title = editing && !id ? 'Create Quotation'
@@ -95,6 +98,21 @@ function QuotationDialog({ id, mode, customer, onClose, onSaved }) {
     element.showModal()
     return () => element.close()
   }, [])
+
+  function dirty() {
+    return editing && changes && JSON.stringify(changes) !== JSON.stringify(original)
+  }
+
+  function canClose() {
+    return !busy && (!dirty() || window.confirm('Discard unsaved quotation changes?'))
+  }
+
+  function close(event) {
+    event.preventDefault()
+    if (canClose()) onClose()
+  }
+
+  useDraftNavigation(dialog, onClose, canClose, () => busy || dirty())
 
   async function submit(event) {
     event.preventDefault()
@@ -142,15 +160,12 @@ function QuotationDialog({ id, mode, customer, onClose, onSaved }) {
       className="new-ticket quotation-dialog"
       aria-labelledby="quotation-title"
       ref={dialog}
-      onCancel={event => {
-        event.preventDefault()
-        if (!busy) onClose()
-      }}
+      onCancel={close}
     >
       <div className="ticket-heading">
         <span className="ticket-symbol"><FileText size={21} /></span>
         <h2 id="quotation-title">{title}</h2>
-        <button type="button" onClick={onClose} disabled={busy} aria-label="Close"><X size={20} /></button>
+        <button type="button" onClick={close} disabled={busy} aria-label="Close"><X size={20} /></button>
       </div>
       <form onSubmit={submit}>
         <div key={quote?.id} className="ticket-fields" inert={busy}>
@@ -186,6 +201,15 @@ function QuotationDialog({ id, mode, customer, onClose, onSaved }) {
   )
 }
 
+function compactQuotationHint(width, style, placeholder) {
+  const context = document.createElement('canvas').getContext('2d')
+  context.font = style.fontSize + ' ' + style.fontFamily
+  const fits = text => context.measureText(text).width <= width
+  if (fits(placeholder)) return ''
+  return ['Name, phone, #, product', 'Name, tel, #, product', 'Name,\u2009tel,\u2009#,\u2009item']
+    .find(fits) || 'Search'
+}
+
 export default function Quotations() {
   const [search, setSearch] = useState('')
   const [selected, setSelected] = useState(null)
@@ -200,6 +224,7 @@ export default function Quotations() {
         <div className="line ticket-search-bar">
           <DirectorySearch
             label="Search quotations"
+            compactHint={compactQuotationHint}
             placeholder="Name, phone, quote no. or product"
             value={search}
             onChange={setSearch}

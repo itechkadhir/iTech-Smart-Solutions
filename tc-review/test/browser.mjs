@@ -43,7 +43,7 @@ async function hostPages(browser, origin, user) {
   for (const [route, heading] of [
     ['dashboard', 'Overall completion'],
     ['customer-register', /Customer history \(1\)/],
-    ['tickets', 'New Ticket'],
+    ['tickets', 'Ticket'],
   ]) {
     const nav = page.locator('#sidebar a[href="#' + route + '"]')
     await nav.click()
@@ -179,7 +179,7 @@ async function ticketReads(browser, origin, user) {
   await page.getByText(/Customer history \(1\)/).waitFor()
   assert.deepEqual(reads, ['/api/customers/search'])
   await page.locator('#sidebar a[href="#tickets"]').click()
-  const quick = page.getByRole('searchbox', { name: 'Search customers' })
+  const quick = page.getByRole('searchbox', { name: 'Search tickets' })
   const advanced = page.getByRole('button', { name: 'Advanced search' })
   await quick.waitFor()
   await page.locator('.results .row-meta strong').waitFor()
@@ -187,13 +187,12 @@ async function ticketReads(browser, origin, user) {
   assert.deepEqual(reads, ['/api/customers/search', '/api/tickets/search'])
   for (const text of ['fixture', 'EXAMPLE.TEST', '+91 55500 00123', 'synthetic-gst']) {
     await quick.fill(text)
-    await page.locator('.customer-match').waitFor()
+    assert.equal(await page.locator('.customer-match').count(), 0)
     await page.locator('.results .row-meta strong').waitFor()
   }
   await advanced.click()
-  const mobile = page.getByPlaceholder('Search customers')
+  const mobile = page.getByLabel('Mobile number', { exact: true })
   await mobile.fill('222222')
-  await page.getByText('No matching customers', { exact: true }).waitFor()
   await page.getByText('No matching tickets', { exact: true }).waitFor()
   await mobile.fill('5550000123')
   await page.getByRole('button', { name: 'Search by name' }).click()
@@ -201,33 +200,41 @@ async function ticketReads(browser, origin, user) {
   await page.locator('.results .record-filter').click()
   await page.locator('.results .filter-popup').getByLabel('Completed', { exact: true }).check()
   await page.locator('.results').getByLabel('Close filters').click()
-  await page.getByRole('button', { name: 'Search Customer', exact: true }).click()
-  await page.locator('.customer-match').waitFor()
+  await page.getByRole('button', { name: 'Search Tickets', exact: true }).click()
+  await page.locator('.results .row-meta strong').waitFor()
   const beforeDialog = reads.length
-  await page.getByRole('button', { name: /New Ticket for Test fixture/ }).click()
+  await page.getByRole('button', { name: 'New Ticket', exact: true }).click()
+  const picker = page.locator('dialog.new-ticket').getByRole('searchbox', { name: 'Search customers' })
+  await picker.fill('222222')
+  await page.getByText('No matching customers', { exact: true }).waitFor()
+  await picker.fill('synthetic-gst')
+  await page.getByRole('button', { name: 'Select Test fixture', exact: true }).click()
   const dialog = page.getByRole('dialog')
   await dialog.getByLabel('Job number').waitFor()
   assert.equal(await dialog.getByLabel('Find a saved customer').count(), 0)
   assert.equal(await dialog.getByLabel('Customer name').inputValue(), 'Test fixture')
   assert.equal(await dialog.locator('.ticket-agreement').count(), 0)
-  await dialog.getByLabel('Service request', { exact: true }).check()
-  assert.equal(await dialog.getByLabel('Agreement email').inputValue(), 'fixture@example.test')
+  await dialog.getByLabel('Service', { exact: true }).check()
+  await dialog.getByLabel('On-Call Service', { exact: true }).check()
+  assert.equal(await dialog.getByLabel('Acknowledgement email').inputValue(), 'fixture@example.test')
   assert.ok(await dialog.getByRole('button', { name: 'Create ticket' }).isEnabled())
   await dialog.getByText('Not approved', { exact: true }).waitFor()
   assert.equal(await dialog.getByLabel('Customer type').inputValue(), 'Company')
   assert.equal(await dialog.getByLabel('GST number').inputValue(), 'SYNTHETIC-GST')
   assert.equal(reads.filter(path => path === '/api/customers').length, 0)
-  assert.ok(!reads.slice(beforeDialog).includes('/api/customers/search'))
+  assert.equal(reads.slice(beforeDialog).filter(path => path === '/api/customers/search').length, 2)
   page.once('dialog', prompt => prompt.accept())
   await dialog.getByRole('button', { name: 'Close', exact: true }).click()
   await page.locator('#sidebar a[href="#dashboard"]').click()
   await page.getByText('Ticket overview').waitFor()
   const beforeBack = reads.length
+  const refreshed = page.waitForResponse(r => new URL(r.url()).pathname === '/api/tickets/search')
   await page.goBack()
-  await page.locator('.customer-match').waitFor()
+  assert.equal((await refreshed).status(), 200)
+  await page.locator('.results .row-meta strong').waitFor()
   assert.equal(await mobile.inputValue(), '5550000123')
   assert.equal(await quick.inputValue(), 'synthetic-gst')
-  assert.equal(reads.slice(beforeBack).filter(path => path === '/api/customers/search').length, 1)
+  assert.equal(reads.slice(beforeBack).filter(path => path === '/api/tickets/search').length, 1)
   await page.getByRole('button', { name: 'Clear', exact: true }).click()
   assert.equal(await quick.inputValue(), '')
   assert.equal(await mobile.inputValue(), '')
@@ -287,6 +294,40 @@ async function checkLayout(browser, origin, user) {
   assert.deepEqual(errors, [])
   await page.context().close()
   console.log('PASS browser-local sidebar, dashboard and shortcut order, date retention and navigation')
+}
+
+async function emptyListRemoval(browser, { origin, uiClient }) {
+  const { user } = await uiClient()
+  const task = {
+    type: 'add-task', listId: 'Four', notes: '', scope: 'work', priority: 'normal',
+    repeat: 'none', due: null, schedule: null,
+  }
+  await user.send({ ...task, id: 'parent', title: 'Parent' })
+  await user.send({ ...task, id: 'child', parentId: 'parent', title: 'Child' })
+  const { page, tc, errors } = await session(browser, origin, user)
+  await page.goto(origin + '/#tasks')
+  const tab = tc.getByRole('tab', { name: 'Four', exact: true })
+  const remove = tc.getByRole('button', { name: 'Remove empty list' })
+  const confirm = tc.getByRole('dialog', { name: 'Remove empty list?' })
+  const save = dialog => changed(page, () => dialog.getByRole('button', { name: 'Save' }).click())
+  await tab.click()
+  await tc.getByLabel('Actions for Parent').waitFor()
+  assert.equal(await remove.count(), 0)
+  await tc.getByLabel('Actions for Parent').selectOption('remove')
+  await save(tc.getByRole('dialog', { name: 'Remove task?' }))
+  await remove.click()
+  await confirm.getByRole('button', { name: 'Cancel' }).click()
+  assert.ok(await tab.isVisible())
+  await remove.click()
+  await save(confirm)
+  await tab.waitFor({ state: 'detached' })
+  await page.reload()
+  await tc.getByRole('tab', { name: 'One' }).waitFor()
+  assert.equal(await tab.count(), 0)
+  assert.deepEqual((await user.read()).lists.map(list => list.name), ['One', 'Two', 'Three', 'Five', 'Six'])
+  assert.deepEqual(errors, [])
+  await page.context().close()
+  console.log('PASS remove deleted parent list, cancel, confirm and refresh with other lists intact')
 }
 
 async function desktop(browser, { origin, uiClient, toggle, baselineOrigin }) {
@@ -450,13 +491,13 @@ async function mobile(browser, { origin, uiClient }) {
   const { user } = await uiClient()
   const { page, tc, errors } = await session(browser, origin, user, true)
   await page.goto(origin + '/#tickets')
-  const quick = page.getByRole('searchbox', { name: 'Search customers' })
+  const quick = page.getByRole('searchbox', { name: 'Search tickets' })
   await page.setViewportSize({ width: 320, height: 640 })
   const hint = 'Name, phone, GST or email'
   await page.locator('input[aria-description="' + hint + '"]').waitFor()
   assert.equal(await quick.getAttribute('placeholder'), 'Name, tel, GST, email')
   await quick.fill('synthetic-gst')
-  await page.locator('.customer-match').waitFor()
+  await page.locator('.results .row-meta strong').waitFor()
   await page.setViewportSize({ width: 390, height: 844 })
   await page.getByPlaceholder(hint, { exact: true }).waitFor()
   const advanced = page.getByRole('button', { name: 'Advanced search' })
@@ -464,7 +505,7 @@ async function mobile(browser, { origin, uiClient }) {
   await page.getByLabel('Mobile number').fill('555')
   await advanced.tap()
   assert.equal(await quick.inputValue(), 'synthetic-gst')
-  await page.locator('.customer-match').waitFor()
+  await page.locator('.results .row-meta strong').waitFor()
   const tickets = page.locator('.panel.results')
   await tickets.getByLabel('Grid view').tap()
   await tickets.locator('.record-filter').tap()
@@ -548,6 +589,7 @@ export async function browserTests(suite) {
     })
     try {
       console.log(name, browser.version())
+      await emptyListRemoval(browser, suite)
       await desktop(browser, suite)
       await mobile(browser, suite)
     } finally {

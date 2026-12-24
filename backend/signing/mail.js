@@ -48,7 +48,7 @@ function agreementMessage({ recipient, name, contact, existing }, expiresAt, url
   return {
     from,
     to: agreementRecipient(recipient),
-    subject: 'iTech Smart Solutions | Review your service request',
+    subject: 'iTech Smart Solutions | Review your service',
     text: [
       greeting, intro, network, 'Review and sign', url, correction, expiry, privacy,
       'Thank you,\niTech Smart Solutions',
@@ -58,7 +58,7 @@ function agreementMessage({ recipient, name, contact, existing }, expiresAt, url
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Review your service request</title>
+  <title>Review your service</title>
 </head>
 <body style="margin:0;background:#f4f8f6;color:#172f29;font:16px/1.55 Arial,sans-serif">
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f4f8f6">
@@ -70,7 +70,7 @@ function agreementMessage({ recipient, name, contact, existing }, expiresAt, url
           <span style="font-size:16px;color:#cef4df">&nbsp;Smart Solutions</span>
         </td></tr>
         <tr><td style="padding:26px 24px 22px">
-          <h1 style="margin:0 0 20px;font-size:24px;line-height:1.25;color:#083e32">Review your service request</h1>
+          <h1 style="margin:0 0 20px;font-size:24px;line-height:1.25;color:#083e32">Review your service</h1>
           <p style="margin:0 0 8px;overflow-wrap:anywhere"><strong>${html(greeting)}</strong></p>
           <p style="margin:0 0 18px">${intro}</p>
           ${network ? `<p style="margin:0 0 18px;padding:12px 14px;background:#e2f5ed;color:#083e32;border-radius:8px;font-size:15px">${network}</p>` : ''}

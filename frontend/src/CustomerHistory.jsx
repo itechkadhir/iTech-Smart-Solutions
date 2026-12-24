@@ -2,7 +2,9 @@ import { useState } from 'react'
 import RecordTools from './RecordTools.jsx'
 import { Eye } from 'lucide-react'
 import CustomerDialog from './CustomerDialog.jsx'
+import { customerGst } from './customers.js'
 import { customerFields } from './customerWorkbook.js'
+import { ticketStatusLabel } from './tickets.js'
 import { useRecordPage } from './usePages.js'
 import Pagination from './Pagination.jsx'
 
@@ -41,6 +43,11 @@ function Activity({ serial, options }) {
   )
 }
 
+function ActivitySummary({ status, description }) {
+  const text = [ticketStatusLabel(status), description].filter(Boolean).join(' · ')
+  return text && <p>{text}</p>
+}
+
 function ActivityRows({ records }) {
   return (
     <ol className="customer-activity">
@@ -52,10 +59,7 @@ function ActivityRows({ records }) {
               {dateFormat.format(new Date(occurred))}
             </time>
           </div>
-          <p>
-            {status}
-            {description && ' · ' + description}
-          </p>
+          <ActivitySummary status={status} description={description} />
         </li>
       ))}
     </ol>
@@ -76,7 +80,7 @@ export default function CustomerHistory({ customer, onClose }) {
           {customerFields.map(({ key, label }) => (
             <div key={key}>
               <dt>{label}</dt>
-              <dd>{customer[key] || '—'}</dd>
+              <dd>{(key === 'gst' ? customerGst(customer) : customer[key]) || '—'}</dd>
             </div>
           ))}
         </dl>

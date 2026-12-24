@@ -14,6 +14,11 @@ export function ticketVersion(row) {
   return row.editVersion || version(row.id, row.createdAt).slice(0, 32)
 }
 
+export function catalogVersion(row) {
+  return version(row.id, row.name, row.description, row.displayOrder, row.active, row.updatedAt,
+    row.categoryType, row.categoryId, row.classificationCode, row.classificationType)
+}
+
 export function customerVersion(row) {
   return version(row.serial, row.customer, row.type, row.name, row.contact, row.mobile,
     row.email, row.gst, row.address)
@@ -37,7 +42,7 @@ export function generation(row) {
 export async function reportState(connection, id, lock = false) {
   const [[row]] = await connection.execute(
     `SELECT t.id, t.createdAt, t.product, t.brand, t.model, s.creationKey,
-            t.name, t.contact, t.mobile, t.email, t.address, t.issue, t.advanceAmount,
+            t.name, t.contact, t.mobile, t.email, t.address, t.requestType, t.issue, t.advanceAmount,
             r.details, r.updatedAt
      FROM tickets t
      LEFT JOIN ticket_signatures s ON s.ticketId = t.id

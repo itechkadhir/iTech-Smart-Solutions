@@ -82,7 +82,7 @@ export const serviceTerms = [
   {
     title: 'Customer Acknowledgment',
     description:
-      'The customer’s signature on the service request form constitutes ' +
+      'The customer’s signature on the service form constitutes ' +
       'acceptance of all the above terms and conditions.',
   },
 ]

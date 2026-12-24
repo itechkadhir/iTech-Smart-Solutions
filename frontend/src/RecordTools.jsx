@@ -1,3 +1,4 @@
+import { requestTypeLabel } from './tickets.js'
 import { useEffect, useId, useRef, useState } from 'react'
 import { ArrowUpDown, ChevronDown, LayoutGrid, List, ListFilter, X } from 'lucide-react'
 import { modules } from '../../shared/recordOptions.mjs'
@@ -75,7 +76,15 @@ function SortBy({ sorts, value, onChange }) {
   )
 }
 
-function Filters({ groups, options, onChange }) {
+const filterLabels = {
+  statuses: 'Status',
+  priorities: 'Priority',
+  requestTypes: 'Request type',
+  serviceTypes: 'Service type',
+  approvals: 'Approval',
+}
+
+export function Filters({ groups, options, onChange }) {
   const id = useId()
   const button = useRef(null)
   const panel = useRef(null)
@@ -107,12 +116,15 @@ function Filters({ groups, options, onChange }) {
       window.removeEventListener('resize', place)
       document.removeEventListener('scroll', place, true)
     }
+    const observer = groups.requestTypes ? new ResizeObserver(place) : null
+    observer?.observe(popup)
     popup.addEventListener('toggle', toggle)
     return () => {
+      observer?.disconnect()
       popup.removeEventListener('toggle', toggle)
       cleanup()
     }
-  }, [])
+  }, [groups.requestTypes])
 
   function toggle(key, item) {
     const current = options[key] ?? []
@@ -123,7 +135,9 @@ function Filters({ groups, options, onChange }) {
   }
 
   function clear() {
-    onChange({ sort: options.sort })
+    const remaining = { ...options }
+    for (const key of Object.keys(groups)) delete remaining[key]
+    onChange(remaining)
   }
 
   return (
@@ -154,7 +168,7 @@ function Filters({ groups, options, onChange }) {
         </div>
         {Object.entries(groups).map(([key, items]) => (
           <fieldset key={key}>
-            <legend>{key === 'statuses' ? 'Status' : 'Priority'}</legend>
+            <legend>{filterLabels[key]}</legend>
             {items.map((item) => (
               <label key={item}>
                 <input
@@ -162,7 +176,7 @@ function Filters({ groups, options, onChange }) {
                   checked={options[key]?.includes(item) ?? false}
                   onChange={() => toggle(key, item)}
                 />
-                {item}
+                {key === 'requestTypes' ? requestTypeLabel(item) : item}
               </label>
             ))}
           </fieldset>

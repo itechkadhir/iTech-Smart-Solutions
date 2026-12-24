@@ -16,6 +16,16 @@ function workbookFile(sheet, extension) {
   return new File([bytes], 'customers.' + extension)
 }
 
+test('customer import permits formatted numbers and extensions and identifies invalid rows', () => {
+  const rows = [
+    ['Name', 'Mobile'], ['Blank', ''], ['Short', '0012'], ['Intl', '+91 (123) 456-78 ext. 90'],
+    ['Local', '555.1234 x12'], ['Long', '1'.repeat(50)], ['Letters', 'alphabet'],
+    ['Missing base', 'ext. 123'], ['Missing digits', '+()'], ['Incomplete', '123 ext'],
+  ]
+  const { errors } = prepareCustomers(rows, 0, matchColumns(rows[0]))
+  assert.deepEqual(errors, [7, 8, 9, 10].map(n => 'Row ' + n + ' has an invalid contact number.'))
+})
+
 test('customer register maps six details and assigns serial numbers separately', async () => {
   const headings = [
     'S.No.',

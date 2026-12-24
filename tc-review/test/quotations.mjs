@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { chromium } from 'playwright-core'
 import { migrateService } from '../../backend/migrate.js'
-import { quotationNumber } from '../../shared/reports/quotation.mjs'
+import { quotationDay, quotationNumber } from '../../shared/reports/quotation.mjs'
 import { stage, grantTeamTables } from './stage.mjs'
 import { migrate } from '../../backend/tc/migration.mjs'
 
@@ -40,8 +40,22 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
     price: '590', quantity: 2, inclusive: true, sgst: 9, cgst: 9,
   })
   const laptop = item('Laptop')
-  const metadata = { subject: 'Network equipment', reference: 'RFQ-3', validUntil: '2028-02-29' }
-  const quote = { name: 'Alpha', requestId: randomUUID(), products: [laptop], totalPaise: 1, ...metadata }
+  const leapYear = Math.ceil((new Date().getFullYear() + 1) / 4) * 4
+  const metadata = { subject: 'Network equipment', reference: 'RFQ-3', validUntil: leapYear + '-02-29' }
+  const quote = {
+    name: 'Alpha', mobile: '+91 (55533) 00222',
+    requestId: randomUUID(), products: [laptop], totalPaise: 1, ...metadata,
+  }
+  const expired = { ...quote, requestId: randomUUID(), validUntil: '2001-01-01' }
+  assert.match((await api('quotations', expired, 400)).error, /quotation date/)
+  const [[count]] = await admin.query('SELECT COUNT(*) AS n FROM quotations')
+  assert.equal(count.n, 0)
+  const today = await api('quotations', { ...expired, validUntil: quotationDay() }, 201)
+  const old = await api('quotations/' + today.id, expired, 200, 'PUT', today.editVersion)
+  assert.equal(old.validUntil, expired.validUntil)
+  assert.equal((await api('quotations', expired)).id, today.id)
+  await api('quotations/' + today.id, {}, 204, 'DELETE', old.editVersion)
+  console.log('PASS past expiry rollback, same-day issue, historical edit and retry')
   const create = () => api('quotations', quote, [201, 200])
   const [saved, retry] = await Promise.all([create(), create()])
   assert.equal(saved.totalPaise, 118000)
@@ -64,15 +78,24 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
       { code: 'ER_COLUMNACCESS_DENIED_ERROR' })
   }
   for (let i = 0; i < 10; i++) {
-    await api('quotations', { ...quote, requestId: randomUUID(), name: 'Beta', products: [item('Router')] }, 201)
+    await api('quotations', { ...quote, requestId: randomUUID(), name: 'Beta', mobile: '5553300233', products: [item('Router')] }, 201)
   }
   const search = term => api('quotations/search', { term })
   const first = await search('')
   assert.equal(first.rows.length, 10)
   assert.equal((await api('quotations/search', { before: first.next })).rows[0].id, saved.id)
-  for (const term of ['alPHa', 'LapT', quotationNumber(saved.id)]) {
+  for (const term of ['alPHa', 'LapT', quotationNumber(saved.id), '5553300222', '+91 55533-00222',
+    '05553300222', '00915553300222', '3300222']) {
     assert.deepEqual((await search(term)).rows.map(row => row.id), [saved.id])
   }
+  assert.deepEqual((await search('phone5553300222')).rows, [])
+  assert.deepEqual((await search('+()')).rows, [])
+  const byPhone = await search('55533')
+  assert.equal(byPhone.rows.length, 10)
+  const last = await api('quotations/search', { term: '55533', before: byPhone.next })
+  assert.deepEqual(last.rows.map(row => row.id), [saved.id])
+  assert.ok(!('mobile' in last.rows[0]))
+  console.log('PASS manual quotation phone matching, partial numbers, prefixes and pagination')
   const monitor = item('Monitor')
   const original = await api('quotations', {
     ...quote, requestId: randomUUID(), name: 'Draft', products: [monitor],
@@ -83,7 +106,8 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
   await api(path, changes, 428, 'PUT')
   await api(path, {}, 428, 'DELETE')
   const { categoryId } = products.find(p => p.id === monitor.productId)
-  await api('products/types/' + monitor.productId, { categoryId, name: 'Renamed monitor' }, 200, 'PUT')
+  const current = (await api('products?view=master')).products.find(p => p.id === monitor.productId)
+  await api('products/types/' + monitor.productId, { categoryId, name: 'Renamed monitor' }, 200, 'PUT', current.editVersion)
   await api(path, { ...changes, products: [monitor, monitor] }, 409, 'PUT', original.editVersion)
   const updated = await api(path, changes, 200, 'PUT', original.editVersion)
   assert.equal(updated.id, original.id)
@@ -126,6 +150,15 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
       await page.getByRole('link', { name: 'Quotation', exact: true }).click()
       const app = page.locator('.quotations')
       const dialog = app.getByRole('dialog')
+      async function confirmDiscard(action, discard = false) {
+        const waiting = page.waitForEvent('dialog')
+        const trigger = action()
+        const prompt = await waiting
+        assert.equal(prompt.message(), 'Discard unsaved quotation changes?')
+        if (discard) await prompt.accept()
+        else await prompt.dismiss()
+        await trigger
+      }
       async function choose(id, action) {
         const button = app.getByRole('button', { name: 'Actions for ' + quotationNumber(id), exact: true })
         await button.click()
@@ -135,6 +168,38 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
         await menu.getByRole('menuitem', { name: action, exact: true }).click()
       }
       const topSearch = app.getByLabel('Search quotations')
+      if (width < 500) {
+        const firstRow = app.locator('.quote-row').first()
+        await firstRow.waitFor()
+        await page.evaluate(() => document.fonts.ready)
+        for (const narrow of [320, 360, width]) {
+          await page.setViewportSize({ width: narrow, height: 900 })
+          await page.waitForFunction(() => {
+            const input = document.querySelector('.quotations .ticket-search-bar input')
+            const style = getComputedStyle(input)
+            const canvas = document.createElement('canvas').getContext('2d')
+            canvas.font = style.fontSize + ' ' + style.fontFamily
+            const available = input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+            return canvas.measureText(input.placeholder).width <= available
+          })
+          assert.equal(await topSearch.getAttribute('aria-description'), 'Name, phone, quote no. or product')
+          const button = firstRow.getByRole('button')
+          const box = await firstRow.boundingBox()
+          const action = await button.boundingBox()
+          assert.ok(box.x + box.width - action.x - action.width <= 20)
+          assert.ok(await firstRow.evaluate(el => el.scrollWidth <= el.clientWidth))
+          await button.click()
+          const menu = await firstRow.getByRole('menu').boundingBox()
+          assert.ok(menu.x >= 0 && menu.x + menu.width <= narrow)
+          await page.keyboard.press('Escape')
+        }
+        console.log('PASS narrow search hint, full accessible description and right-aligned menu')
+      }
+      await topSearch.fill('5553300222')
+      await app.getByText('No matching customers', { exact: true }).waitFor()
+      await app.locator('.quote-row').getByText('Alpha', { exact: true }).waitFor()
+      assert.equal(await app.locator('.quote-row').count(), 1)
+      await topSearch.clear()
       const dialogSearch = dialog.getByLabel('Search customers')
       const customers = app.getByRole('region', { name: 'Matching customers' })
       const pickBuyer = customers.getByRole('button', { name: /Test buyer/ })
@@ -169,6 +234,26 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
       await app.getByRole('button', { name: 'Create Quotation' }).click()
       assert.equal(await dialog.getByLabel('Customer name').inputValue(), '')
       assert.equal(await dialogSearch.count(), 0)
+      const subject = dialog.getByLabel('Subject', { exact: true })
+      const expiry = dialog.getByLabel('Valid until')
+      assert.equal(await expiry.getAttribute('min'), quotationDay())
+      await expiry.fill('2001-01-01')
+      assert.ok(await expiry.evaluate(el => el.validity.rangeUnderflow))
+      await expiry.fill('')
+      await subject.fill('Unsaved subject')
+      await confirmDiscard(() => page.keyboard.press('Escape'))
+      await confirmDiscard(() => page.evaluate(() => { location.hash = 'dashboard' }))
+      assert.equal(await subject.inputValue(), 'Unsaved subject')
+      await subject.fill('')
+      await page.keyboard.press('Escape')
+      await dialog.waitFor({ state: 'detached' })
+      await app.getByRole('button', { name: 'Create Quotation' }).click()
+      await subject.fill('Discard me')
+      await confirmDiscard(() => dialog.getByRole('button', { name: 'Close' }).click(), true)
+      await dialog.waitFor({ state: 'detached' })
+      await app.getByRole('button', { name: 'Create Quotation' }).click()
+      assert.equal(await subject.inputValue(), '')
+      console.log('PASS quotation draft, discard, reverted fields, navigation and expiry', width)
       const name = width < 500 ? 'Test buyer' : 'Manual entry'
       if (width < 500) {
         await dialog.getByRole('button', { name: 'Close' }).click()
@@ -182,7 +267,7 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
       const lines = dialog.locator('.quote-line')
       const row = lines.first()
       await row.getByRole('combobox', { name: 'Product Name' }).fill('Laptop')
-      await row.getByRole('option', { name: /^Laptop Computers/ }).click()
+      await row.getByRole('option', { name: 'Laptop', exact: true }).click()
       const base = row.getByLabel('Unit price')
       const inclusive = row.getByLabel('Unit total')
       await base.fill('500')
@@ -231,7 +316,7 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
       if (width > 500) {
         await dialog.getByText('Subject Network equipment').waitFor()
         await dialog.getByText('Reference RFQ-3').waitFor()
-        await dialog.getByText('Valid until 29 Feb 2028').waitFor()
+        await dialog.getByText('Valid until 29 Feb ' + leapYear).waitFor()
         const popup = page.waitForEvent('popup')
         await dialog.getByRole('button', { name: 'Print' }).click()
         const viewer = await popup
@@ -268,6 +353,8 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
       assert.equal(await lines.last().getByRole('combobox', { name: 'Product Name' }).inputValue(), 'Router')
       await lines.last().getByLabel('Unit price').fill('30')
       await dialog.getByLabel('Subject', { exact: true }).fill('Revised equipment')
+      await confirmDiscard(() => dialog.getByRole('button', { name: 'Close' }).click())
+      assert.equal(await subject.inputValue(), 'Revised equipment')
       await dialog.getByText('Grand total ₹1,210.00').waitFor()
       const save = dialog.getByRole('button', { name: 'Save changes' })
       await save.click()

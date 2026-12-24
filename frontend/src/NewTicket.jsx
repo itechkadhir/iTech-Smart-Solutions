@@ -1,28 +1,22 @@
 import ChoicePicker from './ChoicePicker'
+import { TicketCustomerSearch } from './CustomerMatches.jsx'
 import OptionPopup from './OptionPopup.jsx'
 import { useEffect, useRef, useState } from 'react'
 import { Check, ClipboardList, ContactRound, Pencil, PhoneCall, TicketPlus, X } from 'lucide-react'
 import {
   allowsTicketApproval,
   departmentOptions,
+  promiseError,
   ticketAmountFields,
   ticketAmountPattern,
 } from '../../shared/recordOptions.mjs'
+import { serviceSubtypes } from './tickets.js'
 import './NewTicket.css'
 import DeviceReview from './signing/DeviceReview.jsx'
 import TicketAgreement, { useTicketAgreement } from './signing/TicketAgreement.jsx'
+import useDraftNavigation from './useDraftNavigation.js'
 import TicketDateTime from './TicketDateTime.jsx'
 import ProductDetails, { initialProducts, productPayload } from './ProductDetails.jsx'
-
-const requestTypes = [
-  'Service request',
-  'Product sales',
-  'Project',
-  'AMC',
-  'Warranty',
-]
-
-const serviceCategories = ['Software', 'Hardware', 'None']
 
 const departments = departmentOptions.map(value => ({ value, label: value }))
 
@@ -42,21 +36,28 @@ function DepartmentPicker() {
   )
 }
 
-function RequestOptions({ label, name, options, value, onChange }) {
+const requestGroups = [
+  { value: 'Service', label: 'Service' },
+  { value: 'Product sales', label: 'Sales' },
+  { value: 'Project', label: 'Project' },
+]
+
+function RequestOptions({ label, name, options, value, onChange, required = false }) {
   return (
     <fieldset className="full">
       <legend>{label}</legend>
       <div className="request-types">
-        {options.map(option => (
+        {options.map(({ value: option, label: text }) => (
           <label key={option}>
             <input
               type="radio"
               name={name}
               value={option}
+              required={required}
               checked={value === option}
               onChange={() => onChange(option)}
             />
-            {option}
+            {text}
           </label>
         ))}
       </div>
@@ -65,26 +66,20 @@ function RequestOptions({ label, name, options, value, onChange }) {
 }
 
 function RequestFields({ editing, requestType, setRequestType, products, setProducts }) {
-  const [category, setCategory] = useState(
-    editing?.requestType === 'Product sales' ? editing.serviceCategory ?? '' : '',
-  )
   const drafts = useRef(new Map())
   const isSale = requestType === 'Product sales'
   const isWarranty = requestType === 'Warranty'
-  const catalog = isSale ? category : 'Manual'
-  const showDetails = requestType && (
-    !isSale || category || editing?.requestType === 'Product sales'
-  )
+  const isService = requestType === 'Service' || serviceSubtypes.some(item => item.value === requestType)
+  const showDetails = Boolean(requestType) && requestType !== 'Service'
 
-  function changeRequest(nextRequest, nextCategory) {
-    const nextCatalog = nextRequest === 'Product sales' ? nextCategory : 'Manual'
-    if (catalog !== nextCatalog) {
-      // Keep each type's draft, but submit only the products currently shown.
-      drafts.current.set(catalog, products)
-      setProducts(drafts.current.get(nextCatalog) ?? initialProducts())
+  function changeRequest(nextRequest) {
+    const nextIsSale = nextRequest === 'Product sales'
+    if (isSale !== nextIsSale) {
+      // Keep catalog selections separate from manually entered products.
+      drafts.current.set(isSale, products)
+      setProducts(drafts.current.get(nextIsSale) ?? initialProducts())
     }
     setRequestType(nextRequest)
-    setCategory(nextCategory)
   }
 
   return (
@@ -92,36 +87,38 @@ function RequestFields({ editing, requestType, setRequestType, products, setProd
       <RequestOptions
         label="Request type"
         name="requestType"
-        options={requestTypes}
-        value={requestType}
-        onChange={next => changeRequest(next, category)}
+        options={requestGroups}
+        value={isService ? 'Service' : requestType}
+        onChange={changeRequest}
       />
-      {isSale && (
+      {isService && (
         <RequestOptions
-          label="Type"
-          name="serviceCategory"
-          options={serviceCategories}
-          value={category}
-          onChange={next => changeRequest(requestType, next)}
+          label="Service type"
+          name="serviceSubtype"
+          options={serviceSubtypes}
+          value={requestType}
+          onChange={changeRequest}
+          required
         />
       )}
       <div className="request-details full" hidden={!showDetails}>
         <ProductDetails
-          key={catalog}
-          catalog={catalog}
+          key={isSale}
+          manual={!isSale}
           showSerialNumbers={isWarranty}
           visible={showDetails}
           lines={products}
           setLines={setProducts}
           required={isWarranty || (
-            isSale && ['Hardware', 'Software'].includes(category) &&
-            !(editing?.serviceCategory === category && !editing.products?.length)
+            isSale && editing?.requestType === 'Product sales' &&
+            ['Hardware', 'Software'].includes(editing.serviceCategory) && editing.products?.length > 0
           )}
         />
-        <label>
+        <label style={isSale ? { display: 'none' } : undefined}>
           Problem or service needed
           <textarea
             name="issue"
+            disabled={isSale}
             defaultValue={editing?.issue}
             rows="3"
           />
@@ -136,15 +133,15 @@ function localTimestamp(now = new Date()) {
   return local.toISOString().slice(0, 16).split('T')
 }
 
-function PromisedDateTime({ value }) {
+function PromisedDateTime({ value, locked }) {
   const [[day, time], setPromise] = useState(() =>
     value ? localTimestamp(new Date(value)) : ['', ''],
   )
 
   return (
-    <section className="ticket-section" aria-label="Promised date and time">
+    <section className="ticket-section" inert={locked} aria-label="Requested date and time">
       <label>
-        Promised date
+        Requested date
         <input
           type="date"
           name="promisedDay"
@@ -154,7 +151,7 @@ function PromisedDateTime({ value }) {
         />
       </label>
       <label>
-        Promised time
+        Requested time
         <input
           type="time"
           name="promisedTime"
@@ -173,6 +170,8 @@ function draftValues(form, products) {
 
 export default function NewTicket({
   onSave,
+  onCreated,
+  onApproved,
   initialCustomer,
   editing,
   onClose,
@@ -183,30 +182,53 @@ export default function NewTicket({
   const [products, setProducts] = useState(() => initialProducts(editing))
   const [priority, setPriority] = useState(editing?.priority ?? 'Normal')
   const [[initialDay, initialTime]] = useState(() => localTimestamp(editing?.date))
-  const customer = editing ?? initialCustomer
+  const [requestId] = useState(() => editing ? null : crypto.randomUUID())
+  const [customer, setCustomer] = useState(editing ?? initialCustomer)
   const [customerType, setCustomerType] = useState(customer?.type ?? 'Company')
   const [gst, setGst] = useState(customer?.gst ?? '')
-  const agreement = useTicketAgreement()
+  const form = useRef(null)
+  const agreement = useTicketAgreement(null, onApproved, id => {
+    form.current.elements.namedItem('id').value = id
+    onCreated()
+  })
+  const locked = Boolean(agreement.creating || agreement.created)
   const [email, setEmail] = useState(customer?.email ?? '')
   const Icon = editing ? Pencil : TicketPlus
   const PriorityPicker = editing ? ChoicePicker : OptionPopup
 
   const initial = useRef(null)
   const saving = useRef(false)
-  const form = useRef(null)
   const [initialLines] = useState(products)
   useEffect(() => {
     dialog.current.showModal()
     initial.current = draftValues(form.current, initialLines)
   }, [initialLines])
 
+  function selectCustomer(next) {
+    if (locked || saving.current) return
+    agreement.reset()
+    agreement.setAlternate(null)
+    setCustomer(next)
+    setCustomerType(next.type ?? 'Company')
+    setGst(next.gst ?? '')
+    setEmail(next.email ?? '')
+
+    // Replace manually edited values too, including fields missing on the new record.
+    const fields = form.current.elements
+    for (const key of ['name', 'contact', 'mobile', 'email', 'address']) {
+      fields.namedItem(key).value = next[key] ?? ''
+    }
+    fields.namedItem('name').focus()
+  }
+
   function dirty() {
+    if (agreement.created) return false
     return agreement.waiting || agreement.proof || agreement.alternate !== null ||
       initial.current !== draftValues(form.current, products)
   }
 
   function canClose() {
-    return !saving.current && (!dirty() || window.confirm('Discard unsaved ticket changes?'))
+    return !saving.current && !agreement.creating && (!dirty() || window.confirm('Discard unsaved ticket changes?'))
   }
 
   function close(event) {
@@ -216,66 +238,48 @@ export default function NewTicket({
     onClose()
   }
 
-  useEffect(() => {
-    const previous = window.location.href
-    function navigate(event) {
-      if (!dialog.current?.open) return
-      const destination = event.destination
-      if (destination && (!destination.sameDocument || !event.cancelable)) return
-      if ((destination?.url ?? window.location.href) === previous) return
-      if (canClose()) {
-        dialog.current.close()
-        onClose(true)
-      } else if (destination) {
-        event.preventDefault()
-      } else {
-        event.stopImmediatePropagation()
-        window.history.replaceState(window.history.state, '', previous)
-      }
-    }
-    function warn(event) {
-      if (dialog.current?.open && (saving.current || dirty())) {
-        event.preventDefault()
-        event.returnValue = true
-      }
-    }
-    window.navigation?.addEventListener('navigate', navigate)
-    window.addEventListener('popstate', navigate, true)
-    window.addEventListener('hashchange', navigate, true)
-    window.addEventListener('beforeunload', warn)
-    return () => {
-      window.navigation?.removeEventListener('navigate', navigate)
-      window.removeEventListener('popstate', navigate, true)
-      window.removeEventListener('hashchange', navigate, true)
-      window.removeEventListener('beforeunload', warn)
-    }
-  })
+  useDraftNavigation(dialog, onClose, canClose, () => saving.current || dirty())
 
   function ticketData(form) {
     const data = Object.fromEntries(new FormData(form))
-    const { day, time, promisedDay, promisedTime, ...fields } = data
+    const { day, time, promisedDay, promisedTime, serviceSubtype, ...fields } = data
+    if (fields.requestType === 'Service') {
+      if (!serviceSubtype) return null
+      fields.requestType = serviceSubtype
+    }
+    const date = new Date((day || initialDay) + 'T' + (time || initialTime))
+    const promisedAt = promisedDay && promisedTime ? new Date(promisedDay + 'T' + promisedTime) : null
+    const unchanged = editing && date.getTime() === editing.date.getTime() &&
+      promisedAt?.getTime() === Date.parse(editing.promisedAt)
+    if (!unchanged && promisedAt && promisedAt < date) {
+      const field = form.elements.namedItem('promisedTime')
+      field.setCustomValidity(promiseError)
+      field.reportValidity()
+      field.setCustomValidity('')
+      return null
+    }
     const jobNumber = fields.id.trim()
 
     return {
-      ...(!editing && { status: 'New' }),
+      ...(!editing && { status: 'New', requestId, customerVersion: customer?.editVersion }),
       ...fields,
       products: productPayload(products, fields.requestType === 'Warranty'),
       id: jobNumber,
       customer: customer?.customer ?? '',
       department: fields.department.trim(),
       name: fields.name.trim(),
-      issue: fields.issue.trim(),
-      date: new Date((day || initialDay) + 'T' + (time || initialTime)),
-      promisedAt: promisedDay && promisedTime ? new Date(promisedDay + 'T' + promisedTime) : null,
+      issue: fields.issue?.trim() ?? editing?.issue ?? '',
+      date,
+      promisedAt,
     }
   }
 
   async function submit(event) {
     event.preventDefault()
-    if (saving.current) return
+    if (saving.current || locked) return
     const form = event.currentTarget
     const data = ticketData(form)
-    if (canApprove && agreement.waiting) return
+    if (!data || (canApprove && agreement.waiting)) return
     if (canApprove && agreement.proof && !agreement.matches(data)) {
       agreement.reset()
       return
@@ -309,15 +313,18 @@ export default function NewTicket({
           <X size={20} />
         </button>
       </div>
-      <form ref={form} onSubmit={submit} onChangeCapture={editing ? undefined : () => agreement.reset()}>
+      <form ref={form} onSubmit={submit} onChangeCapture={editing || locked ? undefined : event => {
+        if (!event.target.closest('.ticket-customer-search')) agreement.reset()
+      }}>
         <div className="ticket-fields">
-          <section className="ticket-section" aria-labelledby="called-title">
-            <h3 className="full" id="called-title"><PhoneCall size={18} /> Customer called</h3>
+          <section className="ticket-section" inert={locked} aria-labelledby="called-title">
+            <h3 className="full" id="called-title"><PhoneCall size={18} /> Request received</h3>
             <TicketDateTime date={initialDay} time={initialTime} />
           </section>
 
-          <section className={editing ? 'ticket-section' : 'ticket-section new-ticket-customer'}>
+          <section inert={locked} className={editing ? 'ticket-section' : 'ticket-section new-ticket-customer'}>
             <h3 className="full"><ContactRound size={18} /> Customer details</h3>
+            {!editing && <TicketCustomerSearch onSelect={selectCustomer} />}
             <label className="full">
               Customer type
               <select
@@ -376,12 +383,12 @@ export default function NewTicket({
               </label>
             )}
             <label className="full">
-              Address
+              Address details
               <textarea name="address" defaultValue={customer?.address ?? ''} rows="2" autoComplete="street-address" />
             </label>
           </section>
 
-          <section className="ticket-section">
+          <section className="ticket-section" inert={locked}>
             <h3 className="full"><ClipboardList size={18} /> Request details</h3>
             {editing ? (
               <label>
@@ -413,8 +420,8 @@ export default function NewTicket({
             />
           </section>
 
-          <PromisedDateTime value={editing?.promisedAt} />
-          <section className="ticket-section" aria-label="Ticket amounts">
+          <PromisedDateTime value={editing?.promisedAt} locked={locked} />
+          <section className="ticket-section" inert={locked} aria-label="Ticket amounts">
             {ticketAmountFields.map(([name, label]) => (
               <label key={name}>
                 {label}
@@ -430,12 +437,16 @@ export default function NewTicket({
             ))}
           </section>
           {canApprove && (
-            <TicketAgreement agreement={agreement} email={email} ticketData={ticketData} />
+            <TicketAgreement
+              agreement={agreement}
+              email={email}
+              ticketData={form => saving.current ? null : ticketData(form)}
+            />
           )}
         </div>
         <div className="ticket-footer">
-          <button type="button" onClick={close}>Cancel</button>
-          <button className="primary" type="submit" disabled={canApprove && agreement.waiting}>
+          <button type="button" onClick={close}>{agreement.created ? 'Close' : 'Cancel'}</button>
+          <button className="primary" type="submit" disabled={locked || (canApprove && agreement.waiting)}>
             <Check size={17} /> {editing ? 'Save changes' : 'Create ticket'}
           </button>
         </div>
@@ -444,7 +455,7 @@ export default function NewTicket({
         <DeviceReview
           review={agreement.device.review}
           onSubmit={agreement.device.submit}
-          close={() => agreement.reset('Agreement cancelled.')}
+          close={() => agreement.reset('Acknowledgement cancelled.')}
         />
       )}
     </dialog>

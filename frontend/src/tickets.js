@@ -1,5 +1,42 @@
 export { customerKey } from '../../shared/customerKey.mjs'
 
+// Keep stored request types and filter values stable for existing tickets.
+export const serviceSubtypes = [
+  { value: 'Service request', label: 'On-Call Service' },
+  { value: 'Warranty', label: 'Warranty' },
+  { value: 'AMC', label: 'AMC' },
+]
+
+export function requestTypeLabel(type) {
+  if (type === 'Product sales') return 'Sales'
+  if (type === 'Service request / Calls') return 'Service · On-Call Service'
+  const subtype = serviceSubtypes.find(option => option.value === type)
+  return subtype ? 'Service · ' + subtype.label : type
+}
+
+// Keep the initial status for workflow and dashboard counts, but hide it on individual tickets.
+export function visibleServiceType(ticket) {
+  return ticket.requestType === 'Product sales' ? undefined : ticket.serviceCategory
+}
+
+export function visibleTicketIssue(record, ticket = record) {
+  return ticket.requestType === 'Product sales' || record.requestType === 'Product sales'
+    ? undefined
+    : record.issue
+}
+
+// Older signed snapshots omit the request type. Keep their original details for display.
+export function reportTicket(ticket, signed) {
+  const record = signed?.snapshot.ticket ?? ticket
+  return ticket.requestType === 'Product sales'
+    ? { ...record, requestType: ticket.requestType, issue: undefined }
+    : record
+}
+
+export function ticketStatusLabel(status) {
+  return status === 'New' ? '' : status
+}
+
 export function ticketGroupFilter(group, today = new Date()) {
   if (!group) return {}
   if (group === 'New tickets') return { groupStatus: 'New' }

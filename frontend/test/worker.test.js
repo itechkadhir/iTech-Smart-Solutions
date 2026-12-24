@@ -65,7 +65,8 @@ test('catalog access requires a staff session and only forwards existing product
     BACKEND: {
       async fetch(url, options) {
         assert.equal(options.headers.Cookie, undefined)
-        return Response.json({ path: new URL(url).pathname, method: options.method })
+        return Response.json({ path: new URL(url).pathname, method: options.method,
+          version: new Headers(options.headers).get('X-Record-Version') })
       },
     },
   }
@@ -75,9 +76,11 @@ test('catalog access requires a staff session and only forwards existing product
     const path = 'products/' + resource
     for (const method of ['POST', 'PUT', 'DELETE']) {
       const endpoint = method === 'POST' ? path : path + '/123'
-      const options = { method, headers, body: '{}' }
+      const options = { method, headers: { ...headers, 'X-Record-Version': 'fixture' }, body: '{}' }
       const response = await call(endpoint, options, env)
-      assert.deepEqual(await response.json(), { path: '/api/' + endpoint, method })
+      assert.deepEqual(await response.json(), {
+        path: '/api/' + endpoint, method, version: method === 'POST' ? null : 'fixture',
+      })
       assert.equal((await call(endpoint, { ...options, headers: { origin } }, env)).status, 401)
       const foreign = { ...headers, origin: 'https://other.test' }
       assert.equal((await call(endpoint, { ...options, headers: foreign }, env)).status, 403)

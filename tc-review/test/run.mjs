@@ -324,6 +324,12 @@ await stage(async ({ host, admin, hostPool, featurePool, serve }) => {
     host.team(hostPool, { pool: featurePool, port: new URL(base).port }),
   )
   await checkTeam(team.origin)
+  const [[retained]] = await admin.query(
+    `SELECT COUNT(*) AS total FROM tc_tasks t
+     JOIN tc_stars s ON s.workspace=t.workspace AND s.member_ref=t.member_ref AND s.task_id=t.id
+     WHERE t.list_id='team' AND t.id='shared' AND JSON_VALUE(t.details,'$.deletedAt') IS NOT NULL`,
+  )
+  assert.equal(retained.total, 1)
   await isolation(a, b, c)
   await recurrence(a)
   const db = await hostPool.getConnection()

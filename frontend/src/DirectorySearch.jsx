@@ -4,21 +4,39 @@ import './DirectorySearch.css'
 
 const customerHint = 'Name, phone, GST or email'
 
-export default function DirectorySearch({ label, value, onChange, placeholder = customerHint }) {
+function compactCustomerHint(width) {
+  return width < 224 ? 'Name, tel, GST, email' : ''
+}
+
+export default function DirectorySearch({
+  label, value, onChange, placeholder = customerHint,
+  compactHint = placeholder === customerHint ? compactCustomerHint : null,
+}) {
   const input = useRef(null)
-  const [compact, setCompact] = useState(false)
+  const [shortHint, setShortHint] = useState('')
 
   useLayoutEffect(() => {
-    if (placeholder !== customerHint) return
-    const observer = new ResizeObserver(([entry]) => {
-      // Allow for the full hint and the browser's search clear button.
-      setCompact(entry.contentRect.width < 224)
-    })
-    observer.observe(input.current)
-    return () => observer.disconnect()
-  }, [placeholder])
+    if (!compactHint) return
+    const field = input.current
+    if (compactHint === compactCustomerHint) {
+      const observer = new ResizeObserver(([entry]) => setShortHint(compactHint(entry.contentRect.width)))
+      observer.observe(field)
+      return () => observer.disconnect()
+    }
+    function update() {
+      const style = getComputedStyle(field)
+      const width = field.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+      setShortHint(compactHint(width, style, placeholder))
+    }
+    const observer = new ResizeObserver(update)
+    observer.observe(field)
+    document.fonts.addEventListener('loadingdone', update)
+    return () => {
+      observer.disconnect()
+      document.fonts.removeEventListener('loadingdone', update)
+    }
+  }, [compactHint, placeholder])
 
-  const shorten = compact && placeholder === customerHint
   return (
     <label className="directory-search">
       <Search size={17} aria-hidden="true" />
@@ -26,8 +44,8 @@ export default function DirectorySearch({ label, value, onChange, placeholder = 
         ref={input}
         type="search"
         aria-label={label}
-        aria-description={shorten ? customerHint : undefined}
-        placeholder={shorten ? 'Name, tel, GST, email' : placeholder}
+        aria-description={compactHint && shortHint ? placeholder : undefined}
+        placeholder={(compactHint && shortHint) || placeholder}
         value={value}
         onChange={(event) => onChange(event.target.value)}
       />

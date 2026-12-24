@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Check, Pencil, UserPlus } from 'lucide-react'
+import { mobileError, validCustomerMobile } from '../../shared/recordOptions.mjs'
 import CustomerDialog from './CustomerDialog.jsx'
 import { customerFields } from './customerWorkbook.js'
 import { editCustomer, saveCustomers } from './useRecords.js'
@@ -17,6 +18,11 @@ export default function CustomerForm({ customer, onSaved, onClose }) {
     const details = Object.fromEntries(new FormData(form))
     if (!Object.values(details).some((value) => value.trim())) {
       setError('Enter at least one customer detail to save a record.')
+      return
+    }
+
+    if (details.mobile.trim() !== customer?.mobile && !validCustomerMobile(details.mobile)) {
+      setError(mobileError)
       return
     }
 

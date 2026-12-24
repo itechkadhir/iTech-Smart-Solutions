@@ -2,11 +2,11 @@ import { useRef, useState } from 'react'
 import { BookUser, Package, Plus, Trash2 } from 'lucide-react'
 import DirectorySearch from './DirectorySearch.jsx'
 import Pagination from './Pagination.jsx'
-import ProductSearch, { useProductOptions } from './ProductSearch.jsx'
+import ProductSearch from './ProductSearch.jsx'
 import { useRead } from './useRecords.js'
 import { useRecordPage } from './usePages.js'
 import { newReportProduct, priceValue, selectTax } from './reportPricing.js'
-import { maxQuotationLines, money, quotationLine } from '../../shared/reports/quotation.mjs'
+import { maxQuotationLines, money, quotationDay, quotationLine } from '../../shared/reports/quotation.mjs'
 
 export function QuotationCustomerResults({ term, onPick, startQuotation = false }) {
   const directory = useRecordPage('/customers/search', {
@@ -143,7 +143,7 @@ function ProductLine({ line, options, onChange, onRemove }) {
 export default function QuotationEditor({ draft, onChange }) {
   const next = useRef(draft.products.length + 1)
   const { data, error, retry } = useRead('/products')
-  const options = useProductOptions(data)
+  const options = data?.products ?? []
   const { products } = draft
   function update(products) {
     onChange({ ...draft, products })
@@ -169,7 +169,7 @@ export default function QuotationEditor({ draft, onChange }) {
             </label>
           ))}
         <label className="full">
-          Address
+          Address details
           <textarea
             rows={2}
             maxLength={4000}
@@ -200,7 +200,7 @@ export default function QuotationEditor({ draft, onChange }) {
           Valid until
           <input
             type="date"
-            min="1000-01-01"
+            min={draft.id ? '1000-01-01' : quotationDay()}
             max="9999-12-31"
             value={draft.validUntil}
             onChange={event => onChange({ ...draft, validUntil: event.target.value })}

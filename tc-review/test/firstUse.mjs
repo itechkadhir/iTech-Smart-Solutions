@@ -84,8 +84,11 @@ async function measure(mode) {
       const { createReportPdf } = await pdf()
       const loaded = now()
       const doc = await createReportPdf(ticket, report, amounts)
+      const prepared = now()
       const blob = await doc.getBlob()
-      return { loadMs: loaded - start, renderMs: now() - loaded, bytes: blob.size }
+      const finished = now()
+      return { loadMs: loaded - start, prepareMs: prepared - loaded, blobMs: finished - prepared,
+        renderMs: finished - loaded, coldExportMs: finished - start, bytes: blob.size }
     }, mode).finally(() => clearInterval(sample))
     peak = Math.max(peak, (await session.send('Runtime.getHeapUsage')).usedSize)
     if (mode === 'xlsx') {
