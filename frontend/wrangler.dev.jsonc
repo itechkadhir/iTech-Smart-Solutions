@@ -1,13 +1,23 @@
 ﻿{
-  "name": "itech-smart-solutions-dev",
-  "main": "./worker.dev.js",
-  "compatibility_date": "2026-12-01",
-  "workers_dev": true,
-  "preview_urls": false,
-  "assets": {
-    "directory": "./dist",
-    "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api", "/api/*"]
-  }
+    "name":  "itech-smart-solutions-dev",
+    "main":  "./worker.dev.js",
+    "compatibility_date":  "2026-12-01",
+    "workers_dev":  true,
+    "preview_urls":  false,
+    "assets":  {
+                   "directory":  "./dist",
+                   "binding":  "ASSETS",
+                   "not_found_handling":  "single-page-application",
+                   "run_worker_first":  [
+                                            "/api",
+                                            "/api/*"
+                                        ]
+               },
+    "vpc_services":  [
+                         {
+                             "binding":  "BACKEND",
+                             "service_id":  "01a2bdbb-d98b-7301-a7e7-256ea4efea70",
+                             "remote":  true
+                         }
+                     ]
 }
