@@ -11,7 +11,7 @@ export async function localSigning(serve, pool) {
     const config = signingConfig({ PUBLIC_APP_URL: origin, SIGNING_LOCAL_ONLY: 'true' })
     transfers = liveTransfers(pool, config)
     return publicSite(transfers, config, process.env.ITECH_TEST_SIGNING_ROOT)
-  })
+  }, { signing: true })
   const signing = origin => staffRoutes(transfers, {
     SIGNING_STAFF_ORIGIN: origin,
     PUBLIC_APP_URL: site.origin,

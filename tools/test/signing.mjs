@@ -59,7 +59,7 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
   const customer = await serve((origin) => {
     transfers = liveTransfers(hostPool, manual ? { ...cert, origin, preview: true } : cert)
     return publicSite(transfers, { origin }, process.env.ITECH_TEST_SIGNING_ROOT)
-  })
+  }, { signing: true })
   const outbox = []
   const capture = async (settings, target, url) =>
     outbox.push(message(target, url, settings.SMTP_FROM))
@@ -292,8 +292,10 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
   console.log(
     'PASS one-use live transfer, scoped review, correction, replacement, stale version, email, no service report signature tables or record changes',
   )
-  const port = await freePort()
-  const proxy = await startPortal(app.origin, { port })
+  // The Worker already serves the fixture UI and API on the same origin.
+  const worker = process.env.ITECH_TEST_WORKER === '1'
+  const port = worker ? new URL(app.origin).port : await freePort()
+  const proxy = worker ? null : await startPortal(app.origin, { port })
   try {
     config.SIGNING_STAFF_ORIGIN = 'http://127.0.0.1:' + port
     Object.assign(config, {
@@ -304,7 +306,7 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
     })
     await browserFlow(config.SIGNING_STAFF_ORIGIN, customer.origin, outbox)
   } finally {
-    await proxy.close()
+    await proxy?.close()
   }
   const after = await existing()
   const rated = after[2].rows.find(row => row.ticketId === 'OTHER')
@@ -326,11 +328,12 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
     pool: featurePool, port: new URL(origin).port,
     signatures: staffRoutes(liveTransfers(hostPool, signingConfig(local)), notifySettings, capture),
   }))
-  const notifyPortal = await startPortal(notifyApi.origin, { port: notifyPort })
+  const notifyPortal = worker ? null : await startPortal(notifyApi.origin, { port: notifyPort })
+  if (worker) notifySettings.SIGNING_STAFF_ORIGIN = notifyApi.origin
   try {
     await notificationFlow(notifySettings.SIGNING_STAFF_ORIGIN, outbox)
   } finally {
-    await notifyPortal.close()
+    await notifyPortal?.close()
   }
   const shared = liveTransfers(hostPool, {
     ...signingConfig(local),

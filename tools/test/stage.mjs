@@ -237,7 +237,7 @@ export async function prepare(dir) {
           /const \{ DB_HOST[\s\S]+?const app = express\(\)/,
           'export function createHost(db,staging){\nconst signatures = staging?.signatures\nconst app = express()\napp.locals.sendReceipt = async () => { throw Error("No test outbox") }\napp.locals.reportTransport = async () => { throw Error("No test outbox") }',
         )
-        .replace(/await db.query\('SELECT 1'\)\s*const listener = app.listen[\s\S]+$/, 'return app\n}'),
+        .replace(/await db.query\('SELECT 1'\)\s*const handler =[\s\S]+$/, 'return app\n}'),
     )
   const before = fixture(server.replace(mount, ''))
   for (const src of [before, fixture(team), fixture(host)]) {
@@ -282,12 +282,16 @@ export async function prepare(dir) {
   }
 }
 
-export async function serve(factory, dir) {
+export async function serve(factory, dir, { signing = false } = {}) {
   const port = await freePort()
   const origin = 'http://127.0.0.1:' + port
   const app = factory(origin)
   const require = createRequire(resolve('../backend/package.json'))
   app.use(require('express').static(join(dir, 'frontend', 'dist')))
+  if (process.env.ITECH_TEST_WORKER === '1') {
+    const { serveWorker } = await import('./localWorker.mjs')
+    return serveWorker(app, origin, signing)
+  }
   const server = app.listen(port, '127.0.0.1')
   await once(server, 'listening')
   return {
@@ -318,7 +322,7 @@ export async function stage(run, { connectionLimit = 10 } = {}) {
       admin,
       hostPool,
       featurePool,
-      serve: async (app) => hold(await serve(app, dir)),
+      serve: async (app, options) => hold(await serve(app, dir, options)),
     })
   } finally {
     for (const item of resources) await item.close()

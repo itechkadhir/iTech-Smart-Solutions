@@ -23,6 +23,7 @@ pdfMake.addFonts({
 
 export async function renderReceipt(definition) {
   const { amcVersion, ...body } = definition
+  if (process.env.ITECH_SYNTHETIC === '1') body.watermark = { text: 'DEMO ONLY', opacity: 0.12 }
   const bytes = await pdfMake.createPdf({ ...body, images: { logo } }).getBuffer()
   if (!amcVersion) return bytes
   const terms = readFileSync(new URL('../amcTerms.pdf', import.meta.url))

@@ -31,7 +31,7 @@ const review = (type) =>
     {},
   )
 const config = {}
-const server = publicSite(
+const app = publicSite(
   {
     customer: async (_, token) => ({
       snapshot: review(token.startsWith('W') ? 'Warranty' : token.startsWith('A') ? 'Annual Maintenance Contract' : 'On-Call Service'),
@@ -41,9 +41,18 @@ const server = publicSite(
   },
   config,
   process.env.ITECH_TEST_SIGNING_ROOT,
-).listen(0, '127.0.0.1')
-await once(server, 'listening')
-config.origin = 'http://127.0.0.1:' + server.address().port
+)
+let server
+if (process.env.ITECH_TEST_WORKER === '1') {
+  const { freePort } = await import('./stage.mjs')
+  const { serveWorker } = await import('./localWorker.mjs')
+  config.origin = 'http://127.0.0.1:' + await freePort()
+  server = await serveWorker(app, config.origin, true)
+} else {
+  server = app.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  config.origin = 'http://127.0.0.1:' + server.address().port
+}
 const url = config.origin + '/sign/#' + 'S'.repeat(43)
 const capture = async (page, name) => {
   if (process.env.P6_SCREEN)
@@ -161,6 +170,6 @@ try {
     await browser.close()
   }
 } finally {
-  server.closeAllConnections()
+  server.closeAllConnections?.()
   server.close()
 }

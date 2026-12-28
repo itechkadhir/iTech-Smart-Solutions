@@ -115,7 +115,8 @@ await stage(async ({ admin, host, serve, hostPool }) => {
   app.locals.sendReceipt = async (receipt, bytes) => sent.push({ receipt, bytes })
   const { origin } = await serve(() => app)
   const signing = await serve((origin) =>
-    publicSite({}, { origin, warranty: app.locals.warranty }, process.env.ITECH_TEST_SIGNING_ROOT))
+    publicSite({}, { origin, warranty: app.locals.warranty }, process.env.ITECH_TEST_SIGNING_ROOT),
+    { signing: true })
   const ids = [50, 51, 52].map((i) => 'iTSS2026-2027/00' + i + 'SE')
   await admin.query(
     'INSERT INTO tickets (id,customer,name,contact,mobile,email,address,department,priority,requestType,product,brand,model,issue,date,status,invoiceDate) VALUES ?',

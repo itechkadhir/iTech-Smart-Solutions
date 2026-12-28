@@ -14,7 +14,7 @@ async function session(browser, origin, user, mobile = false) {
     serviceWorkers: 'block',
   })
   await context.addCookies([
-    { url: origin, name: 'tc_test', value: user.token, httpOnly: true, sameSite: 'Strict' },
+    { url: origin, name: 'itech_tc', value: user.token, httpOnly: true, sameSite: 'Strict' },
   ])
   await context.route('**/*', (route) =>
     new URL(route.request().url()).origin === origin ? route.continue() : route.abort(),

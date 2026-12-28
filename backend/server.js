@@ -759,7 +759,10 @@ app.use((error, req, res, next) => {
 })
 
 await db.query('SELECT 1')
-const listener = app.listen(Number(PORT), '127.0.0.1', (error) => {
+const handler = PORT === '3101' && process.env.ITECH_DEMO_BRIDGE === '1'
+  ? (await import('./demoBridge.js')).withDemo(app)
+  : app
+const listener = handler.listen(Number(PORT), '127.0.0.1', (error) => {
   if (error) throw error
   console.log('Local API listening on port ' + PORT)
   process.send?.({ port: Number(PORT), teamEnabled: process.env.TC_ENABLED !== 'false' })

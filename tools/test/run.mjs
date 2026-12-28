@@ -117,10 +117,10 @@ function createClient(origin, sessions, member = randomUUID(), workspace = rando
     csrf: randomUUID(),
   }
   const token = randomUUID()
-  sessions.set('tc_test=' + token, auth)
+  sessions.set('itech_tc=' + token, auth)
   async function request(path, body, status = 200, custom = {}) {
     const headers = {
-      Cookie: 'tc_test=' + token,
+      Cookie: 'itech_tc=' + token,
       Origin: origin,
       'Content-Type': 'application/json',
       'X-TC-Binding': auth.binding,

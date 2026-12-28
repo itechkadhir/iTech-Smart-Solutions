@@ -144,7 +144,7 @@ function closing(q, { qr, signature }) {
     stack: [
       {
         columns: [
-          {
+          qr === null ? { text: 'DEMO ONLY — No payment due', bold: true } : {
             stack: [
               label('Bank Account Details'),
               'Tamilnad Mercantile Bank',
