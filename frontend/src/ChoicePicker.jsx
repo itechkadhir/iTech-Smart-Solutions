@@ -1,10 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Check, ChevronDown } from 'lucide-react'
 import './ChoicePicker.css'
+import { useFieldMenu } from './useFieldMenu.js'
 
 export default function ChoicePicker({ label, name, value, options, onChange, icon: Icon }) {
   const [open, setOpen] = useState(false)
   const trigger = useRef(null)
+  const menu = useFieldMenu(trigger, open)
   const menuId = useId()
   const selected = options.find(option => option.value === value) ?? options[0]
 
@@ -74,7 +76,7 @@ export default function ChoicePicker({ label, name, value, options, onChange, ic
           {Icon ? <Icon size={18} /> : <>{selected.label}<ChevronDown size={16} /></>}
         </button>
         {open && (
-          <div className="choice-options" id={menuId} role="group" aria-label={label}>
+          <div ref={menu} className="choice-options" id={menuId} role="group" aria-label={label}>
             {options.map(option => (
               <button
                 type="button"

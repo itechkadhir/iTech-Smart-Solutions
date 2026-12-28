@@ -1,18 +1,6 @@
-CREATE TABLE IF NOT EXISTS product_categories (
+CREATE TABLE IF NOT EXISTS products (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  name VARCHAR(255) NOT NULL UNIQUE,
-  seedName VARCHAR(255) UNIQUE,
-  description TEXT NOT NULL,
-  displayOrder INT UNSIGNED NOT NULL,
-  active BOOLEAN NOT NULL DEFAULT TRUE,
-  createdAt TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP(6),
-  updatedAt TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
-  INDEX (active, displayOrder)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS product_types (
-  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  categoryId INT UNSIGNED NOT NULL,
+  deletedAt DATETIME(6) NULL,
   name VARCHAR(255) NOT NULL,
   seedName VARCHAR(255) UNIQUE,
   description TEXT NOT NULL,
@@ -20,9 +8,8 @@ CREATE TABLE IF NOT EXISTS product_types (
   active BOOLEAN NOT NULL DEFAULT TRUE,
   createdAt TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP(6),
   updatedAt TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
-  UNIQUE (categoryId, name),
-  INDEX (categoryId, active, displayOrder),
-  FOREIGN KEY (categoryId) REFERENCES product_categories(id)
+  UNIQUE (name),
+  INDEX (active, displayOrder)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS ticket_products (
@@ -30,8 +17,6 @@ CREATE TABLE IF NOT EXISTS ticket_products (
   ticketId VARCHAR(100) NOT NULL,
   lineNo INT UNSIGNED NOT NULL,
   productId INT UNSIGNED,
-  categoryId INT UNSIGNED,
-  categoryName VARCHAR(255) NOT NULL,
   product VARCHAR(255) NOT NULL,
   brand VARCHAR(255) NOT NULL,
   model VARCHAR(255) NOT NULL,
@@ -41,8 +26,7 @@ CREATE TABLE IF NOT EXISTS ticket_products (
   updatedAt TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
   UNIQUE (ticketId, lineNo),
   FOREIGN KEY (ticketId) REFERENCES tickets(id) ON UPDATE CASCADE ON DELETE CASCADE,
-  FOREIGN KEY (productId) REFERENCES product_types(id),
-  FOREIGN KEY (categoryId) REFERENCES product_categories(id)
+  FOREIGN KEY (productId) REFERENCES products(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS ticket_product_serials (

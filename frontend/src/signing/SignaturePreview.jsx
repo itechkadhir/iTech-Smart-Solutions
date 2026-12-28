@@ -1,4 +1,4 @@
-export default function SignaturePreview({ strokes, label = 'Temporary signature', children }) {
+export default function SignaturePreview({ strokes, label = 'Customer signature', children }) {
   return (
     <div className="signature-preview">
       <svg viewBox="0 0 900 300" role="img" aria-label={label}>

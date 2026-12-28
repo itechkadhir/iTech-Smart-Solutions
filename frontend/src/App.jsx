@@ -1,26 +1,28 @@
 import { useEffect, useRef, useState } from 'react'
 import { Menu, PanelLeft, X } from 'lucide-react'
 import ProductMaster from './ProductMaster.jsx'
+import Quotation from './Quotation.jsx'
 import Sidebar, { useNavigationOrder } from './Sidebar.jsx'
 import ThemePicker from './ThemePicker.jsx'
 import CustomerDirectory from './CustomerDirectory.jsx'
 import { useRead, useTicketSave } from './useRecords.js'
 import Dashboard from './Dashboard.jsx'
 import ServiceTickets from './ServiceTickets.jsx'
+import AmcHistory from './AmcHistory.jsx'
 import { Feature, featureRoute, useFeature } from './tc/Feature.jsx'
 
 function currentPage(hash = window.location.hash) {
   const route = hash.slice(1)
   if (featureRoute(route)) return route
-  const pages = ['dashboard', 'new-ticket', 'customer-register', 'master-data']
+  const pages = ['dashboard', 'new-ticket', 'customer-register', 'master-data', 'quotation', 'amc']
   return pages.includes(route) ? route : 'tickets'
 }
 
-function TicketPages({ page, visible, revision, onTicketsChanged }) {
+function TicketPages({ page, visible, revision, onTicketsChanged, policy, revoke }) {
   const dashboard = page === 'dashboard'
   const save = useTicketSave(onTicketsChanged)
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
-  const { data, error, retry } = useRead('/tickets?view=dashboard&zone=' + encodeURIComponent(zone), {
+  const { data, error, retry } = useRead('/tickets?view=dashboard&recent=4&zone=' + encodeURIComponent(zone), {
     enabled: dashboard,
     revision,
   })
@@ -29,11 +31,12 @@ function TicketPages({ page, visible, revision, onTicketsChanged }) {
     group: '',
   })
 
-  function openGroup(label) {
+  function openGroup(label, action = null) {
     // Start a fresh search even when the same dashboard count is reopened.
     setTicketView((previous) => ({
       revision: previous.revision + 1,
       group: label,
+      action,
     }))
     window.location.hash = 'tickets'
   }
@@ -56,7 +59,10 @@ function TicketPages({ page, visible, revision, onTicketsChanged }) {
       <div hidden={!dashboard}>
         {data && (
           <Dashboard
-            tickets={data.map(row => ({ ...row, date: new Date(row.date) }))}
+            tickets={(data.summary ?? data).map(row => ({ ...row, date: new Date(row.date) }))}
+            recent={data.recent}
+            policy={dashboard ? policy : null}
+            revoke={revoke}
             onOpenGroup={openGroup}
           />
         )}
@@ -65,6 +71,7 @@ function TicketPages({ page, visible, revision, onTicketsChanged }) {
         <ServiceTickets
           key={ticketView.revision}
           initialGroup={ticketView.group}
+          initialAction={ticketView.action}
           active={visible && !dashboard}
           creating={page === 'new-ticket'}
           revision={revision}
@@ -79,7 +86,7 @@ export default function App() {
   const [route, setPage] = useState(currentPage)
   const [revision, setRevision] = useState(0)
   const ticketsChanged = () => setRevision(n => n + 1)
-  const { policy, revoke, suspended } = useFeature()
+  const { policy, revoke, suspended } = useFeature(featureRoute(route))
   const showTasks = policy?.enabled === true
   const checkingFeature = featureRoute(route) && policy === undefined
   const page = !showTasks && featureRoute(route) ? 'tickets' : route
@@ -87,6 +94,7 @@ export default function App() {
 
   useEffect(() => {
     function navigate() {
+      if (!window.dispatchEvent(new Event('itech:navigate', { cancelable: true }))) return
       setPage(currentPage())
     }
 
@@ -101,10 +109,12 @@ export default function App() {
   const register = page === 'customer-register'
   const dashboard = page === 'dashboard'
   const master = page === 'master-data'
-  const showTickets = !master && !register && !activeFeature && !checkingFeature
+  const quotation = page === 'quotation'
+  const amc = page === 'amc'
+  const showTickets = !amc && !master && !register && !quotation && !activeFeature && !checkingFeature
   useEffect(() => {
     window.scrollTo(0, 0)
-  }, [dashboard, register, master])
+  }, [dashboard, register, master, quotation, amc])
   const navigation = useNavigationOrder()
   const [collapsed, setCollapsed] = useState(false)
   const drawer = useRef(null)
@@ -170,6 +180,8 @@ export default function App() {
         <main>
           {register && <CustomerDirectory onDeleted={ticketsChanged} />}
           {master && <ProductMaster />}
+          {amc && <AmcHistory onSaved={ticketsChanged} />}
+          <Quotation active={quotation} />
           {activeFeature && (
             <Feature
               key={policy.binding}
@@ -179,8 +191,10 @@ export default function App() {
               suspended={suspended}
             />
           )}
-          <div hidden={!showTickets}>
+          <div className="ticket-pages" hidden={!showTickets}>
             <TicketPages
+              policy={suspended ? null : policy}
+              revoke={revoke}
               page={page}
               visible={showTickets}
               revision={revision}

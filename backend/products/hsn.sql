@@ -1,4 +1,4 @@
-ALTER TABLE product_types
+ALTER TABLE products
   ADD COLUMN IF NOT EXISTS classificationCode VARCHAR(20) NULL,
   ADD COLUMN IF NOT EXISTS classificationType ENUM('HSN','SAC') NULL,
   ADD COLUMN IF NOT EXISTS classificationUpdatedAt TIMESTAMP(6) NULL DEFAULT NULL;

@@ -1,0 +1,332 @@
+.customer-dialog.service-report.call-workflow {
+  --call-line: color-mix(in srgb, var(--accent) 52%, var(--outline));
+  width: min(1414px, 96vw);
+  max-height: 95dvh;
+  overflow: hidden;
+}
+.tickets .call-workflow > .line {
+  padding: 12px 22px;
+}
+.call-workflow > .line h2 {
+  gap: 16px;
+}
+.call-workflow > .line h2 svg {
+  padding: 9px;
+  background: #cef4df;
+  color: #09543e;
+  border-radius: 50%;
+  width: 42px;
+  height: 42px;
+}
+.tickets .call-workflow > .line button {
+  background: #ffffff12;
+  border-radius: 50%;
+  width: 40px;
+  height: 40px;
+}
+.call-workflow .report-editor {
+  padding: 16px 20px 18px;
+  scroll-padding: 12px;
+  scrollbar-width: thin;
+}
+.call-workflow .call-summary,
+.call-workflow .call-panel,
+.call-workflow .call-signature,
+.call-workflow .call-report-tools > details,
+.call-workflow .report-price {
+  border: 1px solid var(--call-line);
+  border-radius: 9px;
+  margin: 0;
+  min-width: 0;
+}
+.call-workflow .report-editor > * + * {
+  margin-top: 15px;
+}
+.call-workflow .call-summary :is(b, strong) {
+  font-weight: 700;
+}
+.call-workflow .report-grid label {
+  font-weight: 600;
+}
+.call-workflow .call-summary > summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  list-style: none;
+  padding: 8px 16px;
+  gap: 10px 16px;
+  border-radius: 8px;
+  background: var(--selected);
+  color: var(--ink);
+}
+.call-summary > summary::-webkit-details-marker {
+  display: none;
+}
+.call-summary > summary span {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  width: 39px;
+  height: 39px;
+  font-weight: 700;
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  color: var(--accent);
+}
+.call-summary > summary strong {
+  font-size: var(--section-title-size);
+}
+.call-summary > summary b {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-inline: 26px 10px;
+  border-left: 1px solid var(--call-line);
+}
+.call-summary > summary b:last-of-type {
+  margin-left: auto;
+  border: 0;
+}
+.call-summary svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--accent);
+}
+.call-summary[open] > summary > svg {
+  transform: rotate(180deg);
+}
+.call-meta {
+  padding: 16px 20px;
+}
+.call-workflow .call-panel {
+  padding: 14px 20px 20px;
+}
+.call-workflow .call-panel > h3 {
+  padding: 0;
+  border: 0;
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 0 0 14px;
+  color: var(--ink);
+}
+.call-panel > h3 svg {
+  width: 44px;
+  height: 42px;
+  padding: 9px;
+  color: var(--accent);
+  background: var(--selected);
+  border-radius: 9px;
+}
+.call-workflow .report-grid {
+  gap: 14px 18px;
+}
+.call-workflow .report-grid :is(input:not([type='checkbox']), select, textarea),
+.call-workflow .option-field > label > button {
+  border: 1px solid var(--call-line);
+  border-radius: 7px;
+  min-height: 40px;
+}
+.call-workflow .report-grid :is(input, select, textarea):focus {
+  border-color: var(--accent);
+}
+.call-workflow .report-grid textarea {
+  field-sizing: content;
+  min-height: 42px;
+  padding: 9px 10px;
+  max-height: 240px;
+}
+.call-workflow .report-grid label {
+  gap: 6px;
+}
+.call-options,
+.call-bottom {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.call-bottom {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+  align-items: start;
+}
+.call-bottom .call-panel {
+  min-height: 100%;
+}
+.tickets .call-options button {
+  display: flex;
+  padding: 12px 20px;
+  gap: 18px;
+  justify-content: flex-start;
+  height: auto;
+  min-height: 78px;
+  min-width: 0;
+  text-align: left;
+  white-space: normal;
+  background: var(--surface);
+  border: 1px solid var(--call-line);
+  border-radius: 8px;
+  font-size: var(--ticket-value-size);
+  font-weight: 400;
+  color: var(--ink);
+}
+.call-options button::before {
+  content: '';
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--call-line);
+  border-radius: 50%;
+}
+.call-options button svg {
+  flex: none;
+  color: var(--accent);
+  width: 30px;
+  height: 30px;
+}
+.call-options button strong {
+  display: block;
+  margin-bottom: 5px;
+  font-weight: 700;
+}
+.tickets .call-options button:is(:hover, [aria-pressed='true']) {
+  background: var(--selected);
+  border-color: var(--accent);
+}
+.tickets .call-options button[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.call-options button[aria-pressed='true']::before {
+  background: var(--accent);
+  box-shadow: inset 0 0 0 3px var(--selected);
+  border-color: var(--accent);
+}
+.call-workflow .call-panel h3 button,
+.call-badge {
+  margin-left: auto;
+  font-size: var(--column-label-size);
+  color: var(--accent);
+  border: 1px solid var(--call-line);
+  border-radius: 7px;
+  padding: 4px 10px;
+  font-weight: 600;
+  height: auto;
+}
+.call-badge {
+  background: var(--selected);
+}
+.call-badge[data-pending='true'] {
+  color: light-dark(#6b2ba6, #e2c5ff);
+  background: color-mix(in srgb, #6b2ba6 10%, var(--surface));
+  border-color: color-mix(in srgb, #6b2ba6 55%, var(--surface));
+}
+.call-signature {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  align-items: center;
+  gap: 6px;
+  min-height: 76px;
+  padding: 10px 12px;
+}
+.call-signature > span:last-child:not(.call-badge) {
+  flex-basis: 100%;
+}
+.call-workflow .call-report-tools {
+  min-width: 0;
+}
+.call-workflow .call-report-tools > details {
+  padding: 6px 15px;
+  margin-bottom: 12px;
+}
+.call-workflow .report-price {
+  padding: 8px 14px 14px;
+}
+.call-workflow .report-price legend {
+  padding: 0 5px;
+}
+.call-workflow .report-actions {
+  padding: 13px 24px;
+  gap: 16px;
+}
+.call-workflow .report-actions button {
+  border: 1px solid var(--call-line);
+}
+.call-workflow .report-actions p {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-block: 0;
+  overflow-wrap: anywhere;
+}
+.call-workflow .report-actions p svg {
+  flex: none;
+  color: var(--accent);
+}
+@media (max-width: 1000px) {
+  .call-bottom {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .call-summary > summary b {
+    padding-inline: 10px 0;
+  }
+}
+@media (max-width: 760px) {
+  .call-options {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .call-workflow .report-editor {
+    padding: 10px;
+  }
+  .call-workflow .call-panel,
+  .call-meta {
+    padding: 12px;
+  }
+  .tickets .call-options button {
+    gap: 12px;
+    min-height: 62px;
+    padding: 10px;
+  }
+  .call-options button svg {
+    width: 22px;
+    height: 22px;
+  }
+  .call-workflow .call-summary > summary {
+    padding: 10px;
+    gap: 8px;
+  }
+  .call-summary > summary b {
+    border: 0;
+    padding: 0;
+  }
+  .call-summary > summary b:first-of-type {
+    flex-basis: 100%;
+  }
+  .call-summary > summary strong {
+    flex: 1;
+  }
+  .call-workflow .report-actions {
+    padding: 10px;
+    gap: 6px;
+  }
+  .call-workflow .report-actions p {
+    flex-basis: 100%;
+  }
+  .tickets .call-workflow .report-actions button {
+    white-space: normal;
+    height: auto;
+    min-height: 38px;
+    flex: 1 1 auto;
+  }
+}
+@media (max-height: 550px) {
+  .call-workflow .report-actions,
+  .tickets .call-workflow > .line {
+    padding-block: 5px;
+  }
+  .call-workflow .report-actions {
+    max-height: 35dvh;
+    overflow-y: auto;
+  }
+}

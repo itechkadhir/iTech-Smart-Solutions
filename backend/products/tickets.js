@@ -1,11 +1,16 @@
 import { isDeepStrictEqual } from 'node:util'
+import { onCallRequest, ticketSuffix } from '../../shared/recordOptions.mjs'
+import { nextTicketPrefix } from '../ticketRequests.js'
+import {
+  lockCustomers, releaseCustomers, registerTicketCustomer, ticketProfile,
+} from '../customerLookup.js'
 
 const positive = (n) => Number.isInteger(n) && n > 0 && n <= 4294967295
 
 export async function ticketProducts(db, ticket) {
   const [rows] = await db.execute(
     `
-    SELECT l.id, l.lineNo, l.productId, l.categoryId, l.categoryName, l.product, l.brand, l.model,
+    SELECT l.id, l.lineNo, l.productId, l.product, l.brand, l.model,
            l.quantity, l.problem, s.serialNumber
     FROM ticket_products l
     LEFT JOIN ticket_product_serials s ON s.ticketProductId = l.id
@@ -20,8 +25,6 @@ export async function ticketProducts(db, ticket) {
         id: 0,
         lineNo: 1,
         productId: null,
-        categoryId: null,
-        categoryName: '',
         product: ticket.product,
         brand: ticket.brand,
         model: ticket.model,
@@ -53,10 +56,10 @@ async function legacyInput(db, data, saved, values, check) {
   )
   if (!product && !brand && !model) return []
   const [matches] = await db.execute(
-    'SELECT id AS productId, categoryId FROM product_types WHERE name = ? AND deletedAt IS NULL',
+    'SELECT id AS productId FROM products WHERE name = ? AND deletedAt IS NULL',
     [product],
   )
-  check(matches.length <= 1, 'Select the product category in the ticket form.')
+  check(matches.length <= 1, 'More than one product has this name. Choose a product from the list.')
   return [
     {
       ...matches[0],
@@ -69,7 +72,7 @@ async function legacyInput(db, data, saved, values, check) {
   ]
 }
 
-async function resolveLines(db, input, saved, { legacy, allowManual }, { check, read }) {
+async function resolveLines(db, input, saved, { legacy, allowManual, warranty }, { check, read }) {
   const byId = new Map(saved.map((row) => [row.id, row]))
   const ids = new Set()
   const lines = input.map((line) => {
@@ -99,9 +102,9 @@ async function resolveLines(db, input, saved, { legacy, allowManual }, { check, 
         return value.trim()
       }),
     }
-    if (allowManual && line.productId == null && line.categoryId == null && line.product !== undefined) {
+    if (allowManual && line.productId == null && line.product !== undefined) {
       const product = read(line, 'product')
-      check(product, 'Enter a product name.')
+      check(product || warranty, 'Enter a product name.')
       if (original?.product === product) return { ...original, ...details }
       return {
         ...details,
@@ -109,15 +112,9 @@ async function resolveLines(db, input, saved, { legacy, allowManual }, { check, 
         lineNo: original?.lineNo,
         product,
         productId: null,
-        categoryId: null,
-        categoryName: '',
       }
     }
-    if (
-      original &&
-      original.productId === line.productId &&
-      original.categoryId === line.categoryId
-    ) {
+    if (original && original.productId === line.productId) {
       return { ...original, ...details }
     }
     if (legacy && line.legacy) {
@@ -125,12 +122,10 @@ async function resolveLines(db, input, saved, { legacy, allowManual }, { check, 
         ...details,
         product: line.product,
         productId: null,
-        categoryId: null,
-        categoryName: '',
       }
     }
     check(
-      positive(line.productId) && positive(line.categoryId),
+      positive(line.productId),
       'Select a product name from the catalog.',
     )
     ids.add(line.productId)
@@ -139,16 +134,13 @@ async function resolveLines(db, input, saved, { legacy, allowManual }, { check, 
       id: original?.id,
       lineNo: original?.lineNo,
       productId: line.productId,
-      categoryId: line.categoryId,
     }
   })
   if (!ids.size) return lines
   const [available] = await db.query(
     `
-    SELECT p.id, p.name, p.categoryId, c.name AS categoryName
-    FROM product_types p JOIN product_categories c ON c.id = p.categoryId
-    WHERE p.id IN (?) AND p.active = 1 AND c.active = 1
-      AND p.deletedAt IS NULL AND c.deletedAt IS NULL
+    SELECT id, name FROM products
+    WHERE id IN (?) AND active = 1 AND deletedAt IS NULL
     LOCK IN SHARE MODE
   `,
     [[...ids]],
@@ -158,11 +150,10 @@ async function resolveLines(db, input, saved, { legacy, allowManual }, { check, 
     if (line.product !== undefined) continue
     const item = catalog.get(line.productId)
     check(
-      item && item.categoryId === line.categoryId,
-      'Select an active product in the chosen category.',
+      item,
+      'This product is no longer available. Refresh the ticket and select an available product.',
     )
     line.product = item.name
-    line.categoryName = item.categoryName
   }
   return lines
 }
@@ -184,8 +175,6 @@ async function writeLines(db, ticketId, lines, saved) {
     ticketId,
     line.lineNo ?? ++last,
     line.productId,
-    line.categoryId,
-    line.categoryName,
     line.product,
     line.brand,
     line.model,
@@ -195,10 +184,9 @@ async function writeLines(db, ticketId, lines, saved) {
   await db.query(
     `
     INSERT INTO ticket_products
-      (ticketId, lineNo, productId, categoryId, categoryName, product, brand, model, quantity, problem)
+      (ticketId, lineNo, productId, product, brand, model, quantity, problem)
     VALUES ? ON DUPLICATE KEY UPDATE
-      productId = VALUES(productId), categoryId = VALUES(categoryId),
-      categoryName = VALUES(categoryName), product = VALUES(product),
+      productId = VALUES(productId), product = VALUES(product),
       brand = VALUES(brand), model = VALUES(model), quantity = VALUES(quantity), problem = VALUES(problem)
   `,
     [rows],
@@ -222,46 +210,43 @@ async function writeLines(db, ticketId, lines, saved) {
   )
 }
 
-export async function resolveTicketProducts(connection, values, data, validation, saved = [], previous) {
+export async function resolveTicketProducts(connection, values, data, validation, saved = []) {
   const { check } = validation
   const legacy = data.products === undefined
   const input = legacy ? await legacyInput(connection, data, saved, values, check) : data.products
   check(Array.isArray(input), 'Expected product entries.')
-  if (!legacy && ['Software', 'Hardware'].includes(values.serviceCategory) && !input.length) {
-    check(
-      previous?.serviceCategory === values.serviceCategory && !saved.length,
-      'Select a product name.',
-    )
-  }
-  const allowManual = !legacy && ['Product sales', 'Project', 'AMC'].includes(values.requestType)
-  return resolveLines(connection, input, saved, { legacy, allowManual }, validation)
+  // Keep accepting manual sales from older clients and existing tickets.
+  const allowManual = !legacy && [onCallRequest, 'Product sales', 'Project', 'AMC', 'Warranty'].includes(values.requestType)
+  return resolveLines(connection, input, saved, {
+    legacy, allowManual, warranty: values.requestType === 'Warranty',
+  }, validation)
 }
 
 export async function saveTicket(db, values, data, previousId, validation) {
   const { check } = validation
+  const profile = !previousId && !values.customer && ticketProfile(values, validation.directoryCustomer)
   const connection = await db.getConnection()
   try {
+    if (profile) await lockCustomers(connection)
     await connection.beginTransaction()
+    if (!previousId && values.customer) {
+      const [[selected]] = await connection.execute(
+        'SELECT customer FROM customers WHERE customer = ? FOR UPDATE', [values.customer],
+      )
+      check(selected?.customer === values.customer, 'Customer changed or was deleted. Select the customer again.', 409)
+    }
     let saved = []
-    let previous
     if (previousId) {
       const [[row]] = await connection.execute(
-        'SELECT id, requestType, serviceCategory, product, brand, model FROM tickets WHERE id = ? FOR UPDATE',
+        'SELECT * FROM tickets WHERE id = ? FOR UPDATE',
         [previousId],
       )
       check(row, 'Ticket no longer exists. Refresh the page.', 404)
-      previous = row
-      saved = await ticketProducts(connection, previous)
+      saved = await ticketProducts(connection, row)
+      validation.verifyEdit?.(row, saved)
     }
-    const lines = await resolveTicketProducts(connection, values, data, validation, saved, previous)
-    if (
-      values.requestType === 'Product sales' &&
-      previous?.requestType === values.requestType &&
-      data.serviceCategory === undefined
-    ) {
-      // Existing sales tickets may have a saved Type that is no longer shown in the form.
-      values.serviceCategory = previous.serviceCategory
-    }
+    if (!previousId && validation.beforeCreate) await validation.beforeCreate(connection, values, data)
+    const lines = await resolveTicketProducts(connection, values, data, validation, saved)
     const retained = lines.filter((line) => line.id)
     check(
       retained.every((line, i) => !i || retained[i - 1].lineNo < line.lineNo) &&
@@ -273,9 +258,11 @@ export async function saveTicket(db, values, data, previousId, validation) {
     if (previousId) {
       await connection.query('UPDATE tickets SET ? WHERE id = ?', [values, previousId])
     } else {
+      if (profile) values.customer = await registerTicketCustomer(connection, profile, check)
       const signature = validation.authorizeCreation(lines)
+      if (!values.id) values.id = await nextTicketPrefix(connection, true) + ticketSuffix(values.requestType)
       await connection.query('INSERT INTO tickets SET ?', [values])
-      await connection.execute(
+      if (signature) await connection.execute(
         `INSERT INTO ticket_signatures
            (ticketId, strokes, signedAt, consentVersion, customerHash, summaryHash)
          VALUES (?, ?, ?, ?, ?, ?)`,
@@ -292,11 +279,13 @@ export async function saveTicket(db, values, data, previousId, validation) {
     if (saved[0]?.id === 0 || !isDeepStrictEqual(lines, saved)) {
       await writeLines(connection, values.id, lines, saved)
     }
+    if (!previousId) await validation.afterCreate?.(connection, values)
     await connection.commit()
   } catch (error) {
     await connection.rollback()
     throw error
   } finally {
-    connection.release()
+    if (profile) await releaseCustomers(connection)
+    else connection.release()
   }
 }

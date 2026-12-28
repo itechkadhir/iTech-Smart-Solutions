@@ -10,7 +10,7 @@
 
 .delete-ticket p {
   margin: 14px 0 20px;
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-text-scale));
   line-height: 1.55;
 }
 

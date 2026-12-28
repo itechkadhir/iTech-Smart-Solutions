@@ -18,7 +18,7 @@ function dateKey(date) {
   return [date.getFullYear(), pad(date.getMonth() + 1), pad(date.getDate())].join('-')
 }
 
-function MobileDate({ day, onChange }) {
+export function MobileDate({ day, onChange }) {
   const [open, setOpen] = useState(false)
   const [month, setMonth] = useState(() => new Date())
   const trigger = useRef(null)
@@ -100,7 +100,7 @@ function MobileDate({ day, onChange }) {
   )
 }
 
-function MobileTime({ time, initialTime, onChange }) {
+export function MobileTime({ time, initialTime, onChange, required = false }) {
   const [hours, minutes] = time.split(':')
   const [initialHour, initialMinute] = initialTime.split(':')
   const [hour, setHour] = useState(() => pad(Number(hours) % 12 || 12))
@@ -128,6 +128,7 @@ function MobileTime({ time, initialTime, onChange }) {
       <div className="time-controls">
         <input
           aria-label="Hour"
+          required={required}
           inputMode="numeric"
           pattern="0?[1-9]|1[0-2]"
           title="Enter an hour from 1 to 12"
@@ -139,6 +140,7 @@ function MobileTime({ time, initialTime, onChange }) {
         <span>:</span>
         <input
           aria-label="Minute"
+          required={required}
           inputMode="numeric"
           pattern="[0-5]?[0-9]"
           title="Enter minutes from 00 to 59"
@@ -163,12 +165,12 @@ function MobileTime({ time, initialTime, onChange }) {
   )
 }
 
-export default function TicketDateTime({ date, time }) {
+export default function TicketDateTime({ date, time, splitTime = false }) {
   const compact = useSyncExternalStore(subscribe, () => mobile.matches)
   const [day, setDay] = useState(date)
   const [clock, setClock] = useState(time)
 
-  if (compact) {
+  if (compact || splitTime) {
     return (
       <>
         <MobileDate day={day || date} onChange={setDay} />

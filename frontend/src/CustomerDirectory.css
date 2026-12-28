@@ -30,6 +30,7 @@
 
 .customer-form label:first-child,
 .customer-form label:has(input[name="name"]),
+.customer-form label:has(input[name="email"]):has(+ label[hidden]),
 .customer-form label:last-child {
   grid-column: 1 / -1;
 }
@@ -48,23 +49,6 @@
 .tickets .customer-form [role="alert"] {
   margin-top: 14px;
   color: light-dark(#a22b1b, #ffad98);
-}
-
-.customer-record {
-  padding: clamp(16px, 4vw, 24px);
-  font-size: 14px;
-  overflow-wrap: anywhere;
-}
-
-.activity-toolbar {
-  border-top: 1px solid var(--border);
-  padding-top: 18px;
-  margin: 0 0 12px;
-}
-
-.activity-toolbar h3 {
-  font-size: 16px;
-  margin: 0;
 }
 
 .directory-bar h2 {
@@ -103,32 +87,6 @@
   grid-column: 1 / -1;
 }
 
-.customer-activity {
-  padding: 0;
-  margin: 0;
-  list-style: none;
-}
-
-.customer-activity li {
-  padding: 12px 16px;
-  border-left: 3px solid var(--progress-color);
-  background: var(--inset);
-}
-
-.customer-activity li + li {
-  margin-top: 8px;
-}
-
-.customer-activity time {
-  color: var(--muted);
-  font-size: 13px;
-}
-
-.customer-activity p {
-  margin-top: 6px;
-  white-space: pre-wrap;
-}
-
 @container (max-width: 530px) {
   .customer-form fieldset {
     grid-template-columns: minmax(0, 1fr);
@@ -136,12 +94,6 @@
 
   .customer-actions {
     width: 100%;
-  }
-
-  .tickets .customer-actions button {
-    flex: 1 0 auto;
-    padding: 0 10px;
-    gap: 6px;
   }
 
   .tickets .customer-form-actions button {
@@ -181,7 +133,7 @@
 }
 
 .customer-summary span {
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-text-scale));
   font-weight: 450;
   color: var(--muted);
 }
@@ -212,20 +164,16 @@
 
 .customer-options {
   position: absolute;
-  right: 0;
-  top: calc(100% + 4px);
   z-index: 2;
   width: 158px;
+  max-width: calc(100vw - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 6px;
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--surface);
   box-shadow: 0 8px 24px #062c2326;
-}
-
-.customer-options.above {
-  top: auto;
-  bottom: calc(100% + 4px);
 }
 
 .tickets .customer-options button {
@@ -257,7 +205,7 @@
 
 .tickets .delete-customer-body p {
   color: var(--ink);
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-text-scale));
   line-height: 1.55;
 }
 
@@ -277,53 +225,8 @@
   border-radius: 10px;
   background: var(--selected);
   color: var(--accent);
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-text-scale));
   padding: 4px 4px 4px 14px;
-}
-
-.customer-record dl {
-  display: grid;
-  gap: 10px;
-  margin: 0 0 18px;
-}
-
-.customer-record dl > div {
-  display: grid;
-  align-content: start;
-  gap: 5px;
-  min-width: 0;
-}
-
-.customer-record dt {
-  color: var(--muted);
-}
-
-.customer-record dd {
-  margin: 0;
-  white-space: pre-wrap;
-}
-
-@container (min-width: 560px) {
-  .customer-record dl {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .customer-record dl > div:last-child {
-    grid-column: 1 / -1;
-  }
-}
-
-@container (360px < width < 560px) {
-  .customer-record dl > div {
-    grid-template-columns: minmax(0, 130px) minmax(0, 1fr);
-    gap: 10px;
-  }
-}
-
-@container (max-width: 360px) {
-  .customer-record dl {
-    gap: 13px;
-  }
 }
 
 body:has(.customer-dialog[open]) {
@@ -361,7 +264,12 @@ body:has(.customer-dialog[open]) {
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: clamp(16px, 5vw, 18px);
+  font-size: calc(clamp(16px, 5vw, 18px) * var(--ui-text-scale));
+}
+
+.customer-import > .line h2,
+.service-report .option-popup > .line h2 {
+  font-size: var(--editor-title-size);
 }
 
 .tickets .customer-dialog > .line button {
@@ -392,7 +300,7 @@ body:has(.customer-dialog[open]) {
   color: var(--ink);
   background: var(--input);
   font: inherit;
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-text-scale));
   font-weight: 400;
   cursor: pointer;
 }
@@ -415,7 +323,7 @@ body:has(.customer-dialog[open]) {
 .import-body h3,
 .import-mapping legend {
   margin: 0;
-  font-size: 15px;
+  font-size: calc(15px * var(--ui-text-scale));
   font-weight: 650;
 }
 
@@ -438,23 +346,26 @@ body:has(.customer-dialog[open]) {
   width: 100%;
   border-collapse: collapse;
   text-align: left;
-  font-size: 13px;
+  font-size: var(--page-text-size);
 }
 
 .import-preview th,
 .import-preview td {
   min-width: 110px;
   max-width: 260px;
-  padding: 10px;
+  padding: 0 var(--table-end) 0 var(--table-start);
   overflow-wrap: anywhere;
 }
 
 .import-preview th {
+  height: var(--table-header-height);
+  font-size: var(--column-label-size);
   background: var(--inset);
   white-space: nowrap;
 }
 
 .import-preview td {
+  height: var(--table-row-height);
   border-top: 1px solid var(--border);
 }
 

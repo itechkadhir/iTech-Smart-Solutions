@@ -1,6 +1,27 @@
 import { useCallback, useEffect, useState } from 'react'
 import { readOptions, request, useRead } from './useRecords.js'
 
+// A page jump needs only the batch containing the destination, even after a tab switch.
+export function useBatchedList(path, { params, size, batchSize = size, enabled, revision = 0, delay }) {
+  const key = JSON.stringify([params, revision])
+  const [position, setPosition] = useState({ key, page: 1 })
+  const page = position.key === key ? position.page : 1
+  if (position.key !== key) setPosition({ key, page })
+  const offset = (page - 1) * size
+  const batch = Math.floor(offset / batchSize) + 1
+  const { data, error, retry } = useRead(path, {
+    params: { ...params, batch }, enabled, revision, delay: batch === 1 ? delay : 0,
+  })
+  const total = data?.total ?? position.total ?? 0
+  const start = offset % batchSize
+  if (data && page > 1 && offset >= total) setPosition({ key, page: 1 })
+  return {
+    page, size, total, rows: data?.rows.slice(start, start + size),
+    loading: !data && !error, error, retry,
+    goTo(number) { setPosition({ key, page: number, total }) },
+  }
+}
+
 const initial = { records: [], total: 0, next: null, loading: true, error: '' }
 
 // A changed search starts at the first page. Only append responses belonging

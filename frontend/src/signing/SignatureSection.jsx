@@ -12,9 +12,9 @@ export default function SignatureSection({
   amounts,
   dirty,
   busy,
-  signature,
+  ink,
   onPreview,
-  onRate,
+  onSign,
 }) {
   const transfer = useRef(null)
   const [local, setLocal] = useState(false)
@@ -23,7 +23,6 @@ export default function SignatureSection({
   const [notice, setNotice] = useState('')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
-  const [ink, setInk] = useState(null)
 
   function disconnect() {
     const live = transfer.current
@@ -36,8 +35,6 @@ export default function SignatureSection({
   useLayoutEffect(() => {
     function reset() {
       disconnect()
-      signature.current = null
-      setInk(null)
       setLink(null)
       setLocal(false)
       setStatus('')
@@ -50,9 +47,8 @@ export default function SignatureSection({
     return () => {
       window.removeEventListener('pagehide', reset)
       disconnect()
-      signature.current = null
     }
-  }, [report, signature])
+  }, [report])
 
   function finish(action, input) {
     setLink(null)
@@ -63,24 +59,13 @@ export default function SignatureSection({
       setNotice(input.reason)
       return
     }
-    const signedAt = new Date().toISOString().slice(0, 19).replace('T', ' ') + ' UTC'
-    signature.current = {
-      name: input.name,
-      strokes: input.strokes,
-      remarks: input.remarks,
-      signedAt,
-    }
-    setInk(signature.current)
-    setStatus('Signed temporarily')
-    setNotice('Use Save PDF or Print before closing this report.')
+    setStatus('')
+    setNotice('')
   }
 
   async function signOnDevice(action, input) {
-    if (input.rating) await onRate(input.rating)
+    if (action === 'sign') await onSign('customer', input)
     finish(action, input)
-    if (input.rating && dirty) {
-      setNotice('Save Report or Save PDF to keep the rating. Only PDF and Print include the signature.')
-    }
   }
 
   async function requestSignatureByEmail() {
@@ -102,13 +87,27 @@ export default function SignatureSection({
               'The saved report has changed. Reopen it before sending a link.',
             )
           }
+          if (event.notifyOnly) {
+            setStatus('Sending…')
+            setSending(true)
+            try {
+              await staff('email', { id: event.id, token: event.token }, { signal: live.controller.signal })
+            } finally {
+              if (transfer.current === live) setSending(false)
+            }
+            if (transfer.current !== live) return true
+            disconnect()
+            setStatus('')
+            setNotice('Accepted by the mail server. Select Sign on Device to collect the customer’s signature.')
+            return true
+          }
           setLink({ id: event.id, token: event.token, expiresAt: event.expiresAt })
           setStatus('Awaiting Signature')
           void email(event)
         } else if (event.type === 'viewed') {
           setStatus('Viewed')
         } else if (event.type === 'sign' || event.type === 'correct') {
-          if (event.input.rating) await onRate(event.input.rating)
+          if (event.type === 'sign') await onSign('customer', event.input)
           if (transfer.current !== live) return true
           await staff(
             'ack',
@@ -157,17 +156,25 @@ export default function SignatureSection({
     setError('')
   }
 
+  async function clearSignature() {
+    setError('')
+    try {
+      await onSign('customer', null)
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
   const connecting = status === 'Connecting…'
 
   return (
     <details className="signature-section">
-      <summary>Customer E-Signature {status && <span>{status}</span>}</summary>
+      <summary>Customer E-Signature {(ink || status) && <span>{ink ? 'Signed' : status}</span>}</summary>
       <p>
-        Temporary only. Editing, closing or reloading this report clears the signature. Save
-        Report never stores it.
+        Confirming saves the report and signature. Edited reports need a new signature.
       </p>
       {ink && (
-        <SignaturePreview strokes={ink.strokes}>
+        <SignaturePreview strokes={ink.strokes} label="Customer signature">
           <strong>{ink.name}</strong>
           <p>{ink.signedAt}</p>
           {ink.remarks && <p>{ink.remarks}</p>}
@@ -182,6 +189,11 @@ export default function SignatureSection({
         >
           Preview Service Report
         </button>
+        {ink && (
+          <button type="button" className="secondary" disabled={busy || Boolean(link)} onClick={clearSignature}>
+            Clear signature
+          </button>
+        )}
         {!ink && status !== 'Correction Requested' && (
           <button
             type="button"
@@ -192,7 +204,7 @@ export default function SignatureSection({
             {sending ? 'Sending…' : link ? 'Resend Email' : 'Send Email'}
           </button>
         )}
-        {!ink && status !== 'Correction Requested' && !link && !connecting && (
+        {!ink && status !== 'Correction Requested' && !link && !connecting && !sending && (
           <button
             type="button"
             className="primary"

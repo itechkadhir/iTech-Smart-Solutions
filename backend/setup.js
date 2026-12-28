@@ -30,6 +30,7 @@ async function migrateCustomerType(table) {
 try {
   await db.query('CREATE DATABASE IF NOT EXISTS itech_service CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci')
   await db.query('USE itech_service')
+  await db.query(readFileSync('quotationSchema.sql', 'utf8'))
   for (const sql of readFileSync('schema.sql', 'utf8').split(';')) {
     if (sql.trim()) await db.query(sql)
   }
@@ -41,7 +42,17 @@ try {
   }
   await db.query("CREATE USER IF NOT EXISTS 'itech_app'@'127.0.0.1' IDENTIFIED BY ?", [DB_PASSWORD])
   await db.query("GRANT SELECT, INSERT, UPDATE, DELETE ON itech_service.tickets TO 'itech_app'@'127.0.0.1'")
+  await db.query("GRANT SELECT, INSERT, UPDATE ON itech_service.ticket_sequences TO 'itech_app'@'127.0.0.1'")
+  await db.query("GRANT SELECT, INSERT, UPDATE ON itech_service.amc_sequences TO 'itech_app'@'127.0.0.1'")
+  await db.query("GRANT SELECT, INSERT, UPDATE ON itech_service.amc_contracts TO 'itech_app'@'127.0.0.1'")
+  await db.query("GRANT SELECT, INSERT, UPDATE ON itech_service.delivery_challan_sequences TO 'itech_app'@'127.0.0.1'")
+  await db.query("GRANT SELECT, INSERT, UPDATE ON itech_service.delivery_challans TO 'itech_app'@'127.0.0.1'")
+  await db.query("GRANT SELECT, INSERT, UPDATE ON itech_service.project_delivery_challans TO 'itech_app'@'127.0.0.1'")
+  await db.query("GRANT SELECT, INSERT, UPDATE ON itech_service.product_receipt_sequences TO 'itech_app'@'127.0.0.1'")
+  await db.query("GRANT SELECT, INSERT, UPDATE ON itech_service.product_receipts TO 'itech_app'@'127.0.0.1'")
   await db.query("GRANT SELECT, INSERT ON itech_service.ticket_signatures TO 'itech_app'@'127.0.0.1'")
+  await db.query("GRANT SELECT, INSERT, UPDATE, DELETE ON itech_service.ticket_engineer_signatures TO 'itech_app'@'127.0.0.1'")
+  await db.query("GRANT SELECT, INSERT, UPDATE ON itech_service.quotation_records TO 'itech_app'@'127.0.0.1'")
   await db.query("GRANT SELECT, INSERT, UPDATE ON itech_service.service_reports TO 'itech_app'@'127.0.0.1'")
   await db.query("GRANT SELECT, INSERT, DELETE ON itech_service.customers TO 'itech_app'@'127.0.0.1'")
   await db.query(`

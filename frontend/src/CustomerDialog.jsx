@@ -6,6 +6,7 @@ export default function CustomerDialog({
   icon: Icon,
   className,
   descriptionId,
+  headerActions,
   saving,
   onClose,
   children,
@@ -26,7 +27,7 @@ export default function CustomerDialog({
       className={`customer-dialog ${className}`}
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
-      onCancel={(event) => (saving ? event.preventDefault() : onClose())}
+      onCancel={(event) => (saving ? event.preventDefault() : onClose(event))}
     >
       <div className="line">
         <h2 id={titleId}>
@@ -36,6 +37,7 @@ export default function CustomerDialog({
           />
           {title}
         </h2>
+        {headerActions}
         <button
           type="button"
           aria-label="Close"

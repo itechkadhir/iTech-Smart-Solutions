@@ -1,0 +1,151 @@
+.oc-engineer, .oc-engineer b, .device-review .engineer-pad .ticket-seal-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.oc-engineer {
+  flex-wrap: wrap;
+  padding: 11px .5cqw;
+  border-bottom: 1px solid var(--oc-line);
+}
+.oc-engineer b svg { color: var(--accent); }
+.oc-engineer img { width: 92px; background: white; border-radius: 6px; }
+.oc-engineer > div { min-width: 0; }
+.oc-view .oc-engineer button { font-size: inherit; height: auto; min-height: 38px; }
+.device-review .engineer-pad .ticket-seal-choice input { width: 18px; height: 18px; accent-color: var(--accent); }
+
+.history-list .ticket-view-entry {
+  --oc-purple: #6b2ba6;
+  --oc-green: #07563e;
+  --oc-line: light-dark(#b2d5c3, var(--outline));
+  border-color: var(--oc-line);
+}
+
+.history-list .ticket-view-entry > summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px 2cqw;
+  font-weight: 700;
+}
+
+.history-list .ticket-view-entry[open] > summary {
+  background: var(--selected);
+  border-radius: 11px 11px 0 0;
+  min-height: 46px;
+}
+
+.ticket-view-entry summary strong,
+.oc-row > b,
+.oc-signed {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ticket-view-entry summary strong { font-size: var(--section-title-size); }
+.ticket-view-entry summary b { padding-left: 2cqw; border-left: 1px solid var(--oc-line); margin-right: auto; }
+.ticket-view-entry .history-status { border-radius: 6px; }
+.ticket-view-entry .history-status[data-status="Pending"],
+.oc-view .oc-status button:first-of-type[aria-pressed="true"] {
+  background: var(--oc-purple);
+  border-color: var(--oc-purple);
+  color: white;
+}
+
+.ticket-view-entry .history-status[data-status="Completed"],
+.oc-view .oc-status button:nth-of-type(2)[aria-pressed="true"],
+.oc-view .ticket-output button.secondary {
+  background: var(--oc-green);
+  border-color: var(--oc-green);
+  color: white;
+}
+
+.oc-view {
+  padding-inline: 1.6cqw;
+  line-height: 1.4;
+  font-size: var(--ticket-value-size);
+}
+
+.oc-row {
+  display: grid;
+  align-items: center;
+  padding: 11px .5cqw;
+  gap: 10px 1.4cqw;
+  border-bottom: 1px solid var(--oc-line);
+}
+
+.oc-row > * { min-width: 0; }
+.oc-row > div > span { display: block; font-size: var(--column-label-size); margin-bottom: 2px; }
+.oc-row strong { white-space: pre-wrap; }
+.oc-row svg { width: 1.4em; height: 1.4em; flex: none; }
+.oc-row > b svg, .oc-signed svg, .oc-docs svg { color: var(--accent); }
+.oc-dates { grid-template-columns: 1.2fr 1fr 1fr 1fr; }
+.oc-address { grid-template-columns: 1fr 1fr 1.3fr 1.6fr; }
+.oc-product { grid-template-columns: 1.5fr 1fr .95fr 1.2fr 1.8fr .72fr; }
+.oc-warranty { grid-template-columns: 1fr 1.35fr 1.45fr; }
+.oc-amc { grid-template-columns: 1fr 1.25fr 1.25fr 1fr; }
+.oc-serials { grid-template-columns: 1.5fr 1fr 1fr 1.2fr 1.2fr; }
+.oc-extra { grid-template-columns: 1fr 3fr; }
+.oc-problem.oc-requirement { padding-block: 2cqw; }
+.oc-requirement strong { font-weight: 450; line-height: 1.55; }
+.oc-problem { grid-template-columns: auto 1fr; }
+.oc-charges { grid-template-columns: 1.1fr 1fr 2.5fr; }
+.oc-signed { flex-wrap: wrap; }
+.oc-view .oc-signed button {
+  color: var(--accent);
+  background: none;
+  text-decoration: underline;
+  font-size: var(--column-label-size);
+  height: auto;
+  padding: 0 6px;
+  border: none;
+}
+.oc-status { grid-template-columns: repeat(4, 16%); }
+.oc-docs { grid-template-columns: 16% repeat(4, 1fr); }
+.oc-view :is(.oc-status, .oc-docs) button {
+  border: 1px solid var(--accent);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: inherit;
+  font-weight: 650;
+  padding: 6px;
+  height: auto;
+  min-height: 38px;
+  white-space: normal;
+}
+.oc-view :is(.oc-status, .oc-docs) button:enabled:hover { background: var(--selected); }
+.oc-view .oc-status button:disabled { background: var(--inset); border-color: var(--outline); color: var(--muted); }
+.oc-view .ticket-output {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 13px 0;
+}
+.oc-view .ticket-output button.secondary { height: 38px; }
+.oc-view .ticket-output button.secondary:hover { filter: brightness(1.14); }
+
+@container (min-width: 880px) {
+  .oc-docs:has(button:nth-of-type(5)) { grid-template-columns: 13% repeat(5, minmax(0, 1fr)); }
+  .oc-docs.oc-commercial { grid-template-columns: 16% 18% 22%; }
+  .oc-requirement { grid-template-columns: 26% 1fr; }
+  .oc-row > div:not(:first-child), .oc-problem > strong {
+    border-left: 1px solid var(--oc-line);
+    padding-left: 1.6cqw;
+  }
+  .oc-address > div:nth-child(5) { grid-column: 2 / -1; }
+}
+
+@container (max-width: 879px) {
+  .oc-view { padding-inline: 12px; }
+  .oc-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .oc-row > b, .oc-charges > div:last-child, .oc-problem strong { grid-column: 1 / -1; }
+  .oc-status { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@container (max-width: 510px) {
+  .oc-row { grid-template-columns: minmax(0, 1fr); }
+  .ticket-view-entry summary strong { width: 100%; }
+  .ticket-view-entry summary b { width: 100%; border: none; padding: 0; }
+  .ticket-view-entry summary .history-status { margin-left: auto; }
+}

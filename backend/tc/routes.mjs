@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto'
 import { Router, json } from 'express'
-import { search } from '../../shared/tc/model.mjs'
+import { search, today, weekSegments } from '../../shared/tc/model.mjs'
 import { projectTasks } from '../../shared/tc/presentation.mjs'
 import { validOptions } from '../../shared/recordOptions.mjs'
 import { board } from './store.mjs'
@@ -112,6 +112,17 @@ export function tasksCalendar({ pool, enabled = () => false, resolveAccess, orig
       csrf,
       canWrite: permissions.includes('tc:write'),
     })
+  })
+  router.get('/today', async (req, res) => {
+    const data = await scoped(req, res, null, { includeStars: false })
+    const lists = new Map(data.lists.map(list => [list.id, list.name]))
+    const entries = weekSegments(data, today(res.locals.tc.zone), 1)
+      .sort((a, b) => (a.start ?? -1) - (b.start ?? -1))
+      .slice(0, 3)
+      .map(({ task, start }) => ({
+        id: task.id, title: task.title, list: lists.get(task.listId), start,
+      }))
+    res.json(entries)
   })
   router.get('/state', async (req, res) => {
     const data = await scoped(req, res)

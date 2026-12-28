@@ -1,0 +1,78 @@
+/* The task board is a shadow root, so ticket styles must be imported here too. */
+@import '../NewTicket.css';
+@import '../TicketCreate.css';
+
+dialog.task-editor {
+  --accent: light-dark(#07563e, #8be3c2);
+  font-family: 'Inter Variable', system-ui, sans-serif;
+  color-scheme: inherit;
+  max-width: 96vw;
+}
+
+.task-editor .ticket-heading h2 {
+  margin: 0;
+  font-weight: 700;
+  letter-spacing: -.45px;
+}
+
+.task-editor button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border: none;
+  background: transparent;
+  border-radius: 8px;
+}
+
+.task-editor .ticket-heading .task-close {
+  background: #ffffff12;
+  padding: 0;
+  border-radius: 50%;
+}
+
+.task-editor .ticket-heading .task-close:hover { background: #ffffff26; }
+.task-editor .ticket-footer button:hover { background: var(--inset); }
+.task-editor .ticket-footer .primary { background: #09664b; color: white; }
+.task-editor .ticket-footer .primary:hover { background: #044f39; }
+
+.task-editor-form {
+  min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto auto;
+  margin: 0;
+}
+
+.task-editor .status { margin: 0; padding: 10px 22px; overflow-wrap: anywhere; }
+.task-editor .status:empty { display: none; }
+.task-editor .ticket-footer { grid-row: 3; }
+
+.task-editor .task-columns {
+  display: grid;
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.task-editor .task-columns .ticket-section { margin: 0; align-content: start; }
+.task-editor label { display: grid; }
+.task-editor .ticket-section :is(input, select, textarea) {
+  font-weight: 420;
+  background: var(--input);
+  border-radius: 8px;
+}
+.task-editor .ticket-section select { background: var(--surface); cursor: pointer; }
+.task-editor .ticket-section select:disabled { cursor: default; color: var(--muted); background: var(--inset); }
+.task-editor .ticket-section textarea {
+  resize: vertical;
+  padding-block: 8px;
+  height: 70px;
+  min-height: 52px;
+  line-height: 1.4;
+}
+
+@media (min-width: 621px) {
+  .task-editor .ticket-fields > .ticket-section { grid-template-columns: 2fr 1fr 1fr; }
+}
+@media (min-width: 1080px) {
+  .task-editor .task-columns { grid-template-columns: minmax(0, 1fr) minmax(0, 1.055fr); gap: 18px; }
+}

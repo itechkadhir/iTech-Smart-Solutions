@@ -1,4 +1,8 @@
 export const recordPageSize = 10
+export const ticketBatchSize = 6 * recordPageSize
+export const ticketHistorySize = 3
+export const customerActivitySize = 5
+export const customerRegisterBatchSize = 6 * recordPageSize
 
 export const ticketAmountFields = [
   ['approximateServiceCharge', 'Approximate service charge (₹)'],
@@ -16,6 +20,40 @@ export const departmentOptions = [
   'AUDIO VIDEO AV',
   'INTERCOM',
   'SOFTWARE',
+]
+
+// Keep the original request values on the wire so existing tickets and reports
+// can be reopened without rewriting stored records.
+export const onCallRequest = 'Service request'
+export const serviceRequests = [onCallRequest, 'Warranty', 'AMC']
+export const ticketRequests = ['Service', 'Sales', 'Project']
+export const amcTypes = ['New AMC', 'Existing AMC', 'AMC Renewal']
+export function ticketSuffix(type) {
+  return type === 'Product sales' ? 'SA' : type === 'Project' ? 'PR' : 'SE'
+}
+export const requestDetailFields = [
+  ['invoiceDate', 'Invoice date'], ['invoiceNumber', 'Invoice number'],
+  ['amcType', 'AMC type'], ['amcNumber', 'AMC number'], ['amcExpiry', 'Expiry date'],
+]
+
+export function requestLabel(type) {
+  if (serviceRequests.includes(type) || type === 'Service request / Calls') return 'Service'
+  if (type === 'Product sales') return 'Sales'
+  if (type === 'New project / Installation') return 'Project'
+  return type
+}
+
+export function serviceLabel(type) {
+  if (type === onCallRequest || type === 'Service request / Calls') return 'On-Call Service'
+  if (type === 'Annual Maintenance Contract') return 'AMC'
+  return type
+}
+
+export const serviceCallStatuses = [
+  'Completed',
+  'Product taken to the service center',
+  'Cancellation requested by the customer',
+  'Escalated or refused by the service engineer',
 ]
 
 export const serviceCallTypes = [
@@ -38,11 +76,15 @@ const history = {
   ...workflow,
 }
 const ticketFilters = {
-  statuses: ['New', 'Pending', 'Completed'],
+  statuses: ['Pending', 'Completed'],
   priorities: ['High', 'Normal'],
 }
 
 export const modules = {
+  amc: {
+    sorts: { '': 'Newest first', dateAsc: 'Oldest first', expiry: 'Expiry: earliest', expiryDesc: 'Expiry: latest', status: 'Status', ...names },
+    filters: { statuses: ['Active', 'Upcoming', 'Expired'] },
+  },
   customers: {
     sorts: { '': 'Newest first', serialAsc: 'Oldest first', ...names },
   },

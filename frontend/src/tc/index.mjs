@@ -18,6 +18,10 @@ import { projectTasks } from '../../../shared/tc/presentation.mjs'
 import stylesheet from './module.css?url&no-inline'
 import { bindGrip } from '../grip.mjs'
 import { appendRowGroups } from './rowGroups.mjs'
+import { calendarRange, eventTimes, fitTimedEvents, positionEvents, zoneClock } from './calendar.mjs'
+import { layoutTaskEditor } from './taskEditor.mjs'
+import { showTaskView } from './taskView.mjs'
+import { icon } from './taskElements.mjs'
 
 const node = (tag, text) => {
   const e = document.createElement(tag)
@@ -45,6 +49,24 @@ const field = (tag, type, value) => {
   if (type) e.type = type
   if (value !== undefined) e.value = value
   return e
+}
+const shortDate = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+function dayLabel(date, currentDay) {
+  if (!date) return '—'
+  if (date === currentDay) return 'Today'
+  if (date === shiftDate(currentDay, 1)) return 'Tomorrow'
+  return shortDate.format(new Date(date)) + (date.slice(0, 4) === currentDay.slice(0, 4) ? '' : ' ' + date.slice(0, 4))
+}
+function scheduleLabel(schedule) {
+  if (!schedule) return '—'
+  if (schedule.start === null) return 'All day'
+  const hour = Math.floor(schedule.start / 60)
+  return (hour % 12 || 12) + ':' + clock(schedule.start).slice(3) + (hour < 12 ? ' AM' : ' PM')
+}
+function countBadge(count) {
+  const badge = cls('span', 'count', count)
+  badge.setAttribute('aria-hidden', 'true')
+  return badge
 }
 function label(text, field) {
   return append(node('label'), node('span', text), field)
@@ -78,7 +100,6 @@ export async function mountTasksCalendar(
     onTools,
     onTab,
     timeZone = 'Etc/UTC',
-    title = 'Tasks & Calendar',
     scopeLabels = ['Work', 'Personal'],
   } = {},
 ) {
@@ -98,7 +119,7 @@ export async function mountTasksCalendar(
   const css = node('link'),
     shell = node('main'),
     toolbar = node('div'),
-    app = node('div')
+    app = cls('div', 'board-content')
   css.rel = 'stylesheet'
   css.href = stylesheet
   root.append(css, shell)
@@ -108,8 +129,9 @@ export async function mountTasksCalendar(
     focusId = null,
     wanted = '',
     date = today(timeZone),
-    count = 1,
+    count = 3,
     doneOpen = false,
+    openExpanded = true,
     busy = false,
     dead = false,
     message = ''
@@ -175,31 +197,26 @@ export async function mountTasksCalendar(
     setTab('tasks')
     listId = t.listId
     focusId = t.id
+    openExpanded = true
     doneOpen = isDone(t)
     wanted = ''
     render()
     root.querySelector('.highlight')?.scrollIntoView({ block: 'nearest' })
     root.querySelector('.highlight button')?.focus()
   }
-  function form(heading, body, submit, extra) {
+  function form(heading, body, submit, editor) {
     const d = cls('dialog', 'overlay'),
       f = cls('form', 'form-grid')
     f.setAttribute('aria-label', heading)
     const err = cls('p', 'status'),
       saveB = button('Save')
     saveB.type = 'submit'
-    append(
-      f,
-      node('h2', heading),
-      ...body,
-      append(
-        cls('div', 'bar'),
-        saveB,
-        button('Cancel', () => d.close()),
-        extra,
-      ),
-      err,
-    )
+    const cancel = button('Cancel', () => d.close())
+    if (editor) {
+      layoutTaskEditor({ dialog: d, form: f, heading, fields: body, save: saveB, cancel, error: err, ...editor })
+    } else {
+      f.append(node('h2', heading), ...body, append(cls('div', 'bar'), saveB, cancel), err)
+    }
     d.append(f)
     root.append(d)
     d.addEventListener('close', () => d.remove())
@@ -226,7 +243,7 @@ export async function mountTasksCalendar(
         due: null,
         priority: 'normal',
         repeat: 'none',
-        schedule: null,
+        schedule: tab === 'calendar' ? { date, start: null, duration: null } : null,
         listId: parent?.listId ?? (listId === S ? state.lists[0]?.id : listId),
       },
       v = { ...defaults, ...t }
@@ -268,20 +285,22 @@ export async function mountTasksCalendar(
     duration.max = '1440'
     lis.disabled = existing || !!parent
     if (parent || v.parentId) section.disabled = true
+    const fields = {
+      title: label('Title', title),
+      notes: label('Notes', notes),
+      list: label('List', lis),
+      section: label('Section', section),
+      priority: label('Priority', priority),
+      due: label('Due date', due),
+      repeat: label('Repeat', repeat),
+      day: label('Calendar date', day),
+      start: label('Start time (leave blank for all day)', start),
+      duration: label('Duration in minutes', duration),
+    }
+    const editor = canWrite && !parent
     form(
-      !canWrite ? 'View task' : existing ? 'Edit task' : parent ? 'New subtask' : 'New task',
-      [
-        label('Title', title),
-        label('Notes', notes),
-        label('List', lis),
-        label('Section', section),
-        label('Priority', priority),
-        label('Due date', due),
-        label('Repeat', repeat),
-        label('Calendar date', day),
-        label('Start time (leave blank for all day)', start),
-        label('Duration in minutes', duration),
-      ],
+      !canWrite ? 'View task' : existing ? 'Edit Task' : parent ? 'New subtask' : 'New Task',
+      editor ? fields : Object.values(fields),
       (d) => {
         const schedule = day.value
           ? {
@@ -305,11 +324,17 @@ export async function mountTasksCalendar(
         }
         reduce(state, a)
         d.close()
-        void save(a)
+        void save(a, () => {
+          if (!existing && !parent) {
+            listId = a.listId
+            openExpanded = true
+          }
+        })
       },
+      editor ? { existing } : null,
     )
   }
-  function listForm(l) {
+  function listForm(l, thenCreateTask = false) {
     const n = field('input', 'text', l?.name ?? '')
     n.required = true
     n.maxLength = 70
@@ -321,6 +346,8 @@ export async function mountTasksCalendar(
       void save(a, () => {
         listId = id
         doneOpen = false
+        openExpanded = true
+        if (thenCreateTask) taskForm()
       })
     })
   }
@@ -363,6 +390,19 @@ export async function mountTasksCalendar(
   }
   let stars = new Set()
   let listNames = new Map()
+  function viewTask(id) {
+    const task = current(id)
+    if (!canSee(state, task)) return
+    showTaskView(root, {
+      task,
+      list: listNames.get(task.listId),
+      section: scopeName(task.scope),
+      starred: stars.has(id),
+      start: scheduleLabel(task.schedule),
+      parent: task.parentId ? current(task.parentId)?.title : null,
+      children: task.parentId ? [] : tasksIn(state, task.listId).filter(child => child.parentId === id),
+    })
+  }
   function updateStar(button, task) {
     const marked = stars.has(task.id)
     button.textContent = marked ? '★' : '☆'
@@ -382,29 +422,31 @@ export async function mountTasksCalendar(
     box.addEventListener('change', () => {
       save({ type: 'set-complete', id: t.id, done: box.checked })
     })
-    append(name, box, document.createTextNode(' ' + t.title))
+    const caption = cls('span', 'task-caption', t.title)
+    const subtitle = where ? listNames.get(t.listId) : t.notes?.trim().split(/\r?\n/, 1)[0]
+    if (subtitle) caption.append(node('small', subtitle))
+    append(name, box, caption)
     const b = button('', () => save({ type: 'set-star', id: t.id, star: !stars.has(t.id) }))
     updateStar(b, t)
     b.className = 'star'
-    const scope = where
-      ? cls('span', 'tiny muted', listNames.get(t.listId) ?? 'List')
-      : t.due
-        ? cls('span', 'tiny muted', 'Due ' + t.due)
-        : null
-    r.append(cls('span', 'card-priority tiny muted', t.priority))
+    const priority = cls('span', 'card-priority', t.priority)
+    priority.dataset.priority = t.priority
+    const due = cls('span', 'due', dayLabel(t.due, currentDay))
+    if (t.due) due.title = 'Due ' + t.due
+    due.classList.toggle('today', t.due === currentDay)
+    const schedule = cls('span', 'schedule', scheduleLabel(t.schedule))
+    if (t.schedule) {
+      schedule.title = t.schedule.date + ' · ' + schedule.textContent
+      if (t.schedule.date !== t.due) schedule.append(node('small', dayLabel(t.schedule.date, currentDay)))
+    } else schedule.classList.add('unscheduled')
+    r.append(name, priority, due, schedule, b)
     if (!canWrite) {
       box.disabled = true
       b.disabled = true
-      return append(
-        r,
-        name,
-        scope,
-        b,
-        button('View', () => taskForm(t)),
-      )
+      return append(r, button('View', () => viewTask(t.id)))
     }
     if (grips && !isDone(t))
-      r.append(
+      r.prepend(
         grip(
           root,
           'Move ' + t.title,
@@ -470,6 +512,7 @@ export async function mountTasksCalendar(
     const tools = select(
       [
         ['', 'Actions'],
+        ['view', 'View Task'],
         ['edit', 'Edit'],
         ...(!t.parentId ? [['sub', 'Add subtask']] : []),
         ['move', 'Move'],
@@ -481,12 +524,13 @@ export async function mountTasksCalendar(
     tools.addEventListener('change', () => {
       const a = tools.value
       tools.value = ''
+      if (a === 'view') viewTask(t.id)
       if (a === 'edit') taskForm(t)
       if (a === 'sub') taskForm({}, t)
       if (a === 'move') moveForm(t)
       if (a === 'remove') removeForm(t)
     })
-    return append(r, name, scope, b, tools)
+    return append(r, tools)
   }
   function tasksView(parent, focusedTask) {
     const previous = rows
@@ -494,7 +538,7 @@ export async function mountTasksCalendar(
     stars = new Set(state.stars)
     listNames = new Map(state.lists.map((list) => [list.id, list.name]))
     function row(task, where, grips) {
-      const key = JSON.stringify([task, where, grips, where && listNames.get(task.listId)])
+      const key = JSON.stringify([task, where, grips, currentDay, where && listNames.get(task.listId)])
       const cached = previous.get(task.id)
       previous.delete(task.id)
       const element = cached?.key === key ? cached.element : createRow(task, where, grips)
@@ -524,11 +568,13 @@ export async function mountTasksCalendar(
     strip.setAttribute('role', 'tablist')
     const toList = (k) => {
       listId = k
+      openExpanded = true
       focusId = null
       doneOpen = Boolean(options.statuses?.includes('Completed') || options.sort === 'status')
       render()
     }
-    const s = button('S', () => toList(S), 'Starred')
+    const s = button('Starred', () => toList(S), 'Starred')
+    s.className = 'starred-tab'
     s.setAttribute('role', 'tab')
     s.setAttribute('aria-selected', String(listId === S))
     strip.append(s)
@@ -537,6 +583,7 @@ export async function mountTasksCalendar(
       chip.dataset.listid = l.id
       const b = button(l.name, () => toList(l.id))
       b.setAttribute('role', 'tab')
+      b.setAttribute('aria-label', l.name)
       b.setAttribute('aria-selected', String(listId === l.id))
       const g = grip(
         root,
@@ -561,42 +608,62 @@ export async function mountTasksCalendar(
       append(chip, b, canWrite && g)
       strip.append(chip)
     }
-    if (canWrite) strip.append(button('+ New list', () => listForm()))
-    parent.append(strip)
-    if (listId === S) {
-      parent.append(node('h2', 'Starred'))
-      const entries = ordered(openStars(state))
-      if (!entries.length) parent.append(cls('p', 'muted', 'No open starred tasks.'))
-      appendRows(parent, entries, true, false)
-      return
+    if (canWrite) {
+      const add = button('+ New list', () => listForm())
+      add.className = 'add-list'
+      strip.append(add)
     }
+    parent.append(strip)
+    const starred = listId === S
     const l = state.lists.find((x) => x.id === listId)
-    if (!l) return
-    if (!canWrite) parent.append(node('h2', l.name))
-    else
-      parent.append(
-        append(
-          cls('div', 'bar'),
-          node('h2', l.name),
-          button('+ Task', () => taskForm()),
-          button('Rename list', () => listForm(l)),
-          !state.tasks.some((t) => t.listId === l.id)
-            ? button('Remove empty list', () =>
-                form('Remove empty list?', [node('p', l.name)], (d) => {
-                  d.close()
-                  save({ type: 'remove-list', id: l.id }, () => {
-                    listId = S
-                  })
-                }),
-              )
-            : null,
-        ),
-      )
-    const entries = ordered(tasksIn(state, l.id)),
-      shown = entries.filter((t) => !isDone(t)),
-      completed = entries.filter(isDone)
-    if (!entries.length && (options.priorities?.length || options.statuses?.length)) {
-      parent.append(cls('p', 'muted', 'No matching tasks.'))
+    if (!starred && !l) return
+    const entries = ordered(starred ? openStars(state) : tasksIn(state, l.id))
+    const shown = entries.filter((t) => !isDone(t))
+    const completed = entries.filter(isDone)
+    strip.querySelector('[aria-selected=true]').append(countBadge(shown.length))
+    const heading = cls('div', 'section-heading')
+    const toggle = button('Open tasks', () => {
+      openExpanded = !openExpanded
+      toggle.setAttribute('aria-expanded', String(openExpanded))
+      content.hidden = !openExpanded
+    })
+    toggle.setAttribute('aria-expanded', String(openExpanded))
+    toggle.append(countBadge(shown.length))
+    const choices = [['', 'List actions'], ['calendar', 'Calendar']]
+    if (canWrite && l) {
+      choices.push(['rename', 'Rename list'])
+      if (!state.tasks.some(t => t.listId === l.id)) choices.push(['remove', 'Remove empty list'])
+    }
+    const menu = select(choices, '')
+    menu.setAttribute('aria-label', 'List actions')
+    menu.addEventListener('change', () => {
+      const choice = menu.value
+      menu.value = ''
+      if (choice === 'calendar') setTab('calendar')
+      if (choice === 'rename') listForm(l)
+      if (choice === 'remove') {
+        form('Remove empty list?', [node('p', l.name)], (d) => {
+          d.close()
+          save({ type: 'remove-list', id: l.id }, () => { listId = S })
+        })
+      }
+    })
+    const content = cls('div', 'open-content')
+    content.hidden = !openExpanded
+    parent.append(append(heading, append(node('h2'), toggle), menu), content)
+    function columns() {
+      return append(cls('div', 'task-columns'), ...['Task name', 'Priority', 'Due date', 'Schedule']
+        .map(text => node('span', text)))
+    }
+    if (shown.length && view === 'list') content.append(columns())
+    if (!shown.length) {
+      const filtered = options.priorities?.length || options.statuses?.length
+      const empty = starred ? 'No open starred tasks.' : 'No open tasks.'
+      content.append(cls('p', 'muted', filtered ? 'No matching tasks.' : empty))
+    }
+    if (starred) {
+      appendRows(content, shown, true, false)
+      return
     }
     const openIds = new Set(shown.map((t) => t.id))
     const children = new Map()
@@ -617,17 +684,22 @@ export async function mountTasksCalendar(
         if (task.scope === sc) ordered.push(task, ...(children.get(task.id) ?? []))
       }
       appendRows(group, ordered, false, true)
-      parent.append(group)
+      group.classList.toggle('empty', !ordered.length)
+      content.append(group)
     }
     if (completed.length) {
       const ds = node('details')
       ds.open = doneOpen
-      ds.append(node('summary', 'Completed (' + completed.length + ')'))
-      if (doneOpen) appendRows(ds, completed, false, false)
+      ds.append(append(node('summary', 'Completed'), countBadge(completed.length)))
+      function showCompleted() {
+        if (view === 'list') ds.append(columns())
+        appendRows(ds, completed, false, false)
+      }
+      if (doneOpen) showCompleted()
       ds.addEventListener('toggle', () => {
         if (!ds.isConnected) return
         doneOpen = ds.open
-        if (ds.open && ds.childElementCount === 1) appendRows(ds, completed, false, false)
+        if (ds.open && ds.childElementCount === 1) showCompleted()
       })
       parent.append(ds)
     }
@@ -642,76 +714,64 @@ export async function mountTasksCalendar(
       schedule: { date: newDate, start: newStart, duration: d },
     })
   }
+  const zone = zoneClock(timeZone)
+  let clockTimer
+  let scrollTop = 9 * 72
+  let scrollLeft = 0
+
   function calendar(parent) {
-    const title = node('h2', 'Calendar'),
-      dateBox = field('input', 'date', date)
-    dateBox.setAttribute('aria-label', 'Calendar date')
-    dateBox.addEventListener('change', () => {
-      if (dateBox.value) {
-        date = dateBox.value
-        render()
-      }
+    const first = new Date(date)
+    const last = shiftDate(date, count - 1)
+    currentDate.dateTime = date
+    currentDate.textContent = calendarRange(date, last) + ' · ' + zone.long
+    dateBox.value = date
+    month.textContent = first.toLocaleDateString('en-GB', {
+      month: 'long', year: 'numeric', timeZone: 'UTC',
     })
-    const set = (n) => {
-      count = n
-      render()
-    }
-    const day = button('Day', () => set(1)),
-      three = button('3-day', () => set(3))
     day.setAttribute('aria-pressed', String(count === 1))
     three.setAttribute('aria-pressed', String(count === 3))
-    parent.append(
-      title,
-      append(
-        cls('div', 'bar'),
-        button('Previous', () => {
-          date = shiftDate(date, -count)
-          render()
-        }),
-        button('Today', () => {
-          date = today(timeZone)
-          render()
-        }),
-        button('Next', () => {
-          date = shiftDate(date, count)
-          render()
-        }),
-        dateBox,
-        day,
-        three,
-        cls('small', 'muted', timeZone),
-      ),
-    )
-    const wrap = cls('div', 'calendar-scroll'),
-      days = cls('div', 'days' + (count === 3 ? ' three' : '')),
-      events = ordered(weekSegments(state, date, count), (segment) => segment.task.id)
-    if (view === 'list') days.className = 'days agenda'
-    const slots = new Map()
-    for (const segment of events) {
-      const start = segment.start === null ? 'all' : Math.floor(segment.start / 30) * 30
-      const key = segment.date + '/' + start
-      if (!slots.has(key)) slots.set(key, [])
-      slots.get(key).push(segment)
+    const agendaView = view === 'list'
+    calendarControls.hidden = !agendaView && !expanded
+    month.setAttribute('aria-expanded', String(!calendarControls.hidden))
+    const wrap = cls('div', 'calendar-scroll')
+    const days = cls('div', agendaView ? 'days agenda' : 'schedule-grid')
+    const events = ordered(weekSegments(state, date, count), segment => segment.task.id)
+    const head = cls('div', 'week-header')
+    const allDay = cls('div', 'all-day')
+    const timeline = cls('div', 'time-window')
+    const hours = cls('div', 'hours')
+    const marker = cls('div', 'now-line')
+    const columns = new Map()
+    const timed = []
+    if (!agendaView) {
+      days.style.setProperty('--days', count)
+      days.classList.toggle('multi-day', count > 1)
+      head.append(cls('div', 'axis', zone.short))
+      allDay.append(cls('div', 'axis', 'All day'))
+      for (let hour = 0; hour < 24; hour++) {
+        hours.append(node('div', (hour % 12 || 12) + (hour < 12 ? ' AM' : ' PM')))
+      }
+      timeline.append(hours)
+      days.append(head, allDay, timeline)
     }
     function event(seg) {
       const t = seg.task,
         x = cls('div', 'event')
       x.dataset.event = t.id
       if (seg.continued) x.dataset.continued = 'true'
-      const text =
-        (seg.start === null
-          ? ''
-          : seg.continued
-            ? 'Continues: '
-            : clock(seg.start) + '–' + (seg.end === 1440 ? '24:00' : clock(seg.end)) + ' ') +
-        t.title
+      const times = eventTimes(seg)
+      const edit = button('', () => taskForm(t), (canWrite ? 'Edit' : 'View') + ' schedule for ' + t.title)
+      edit.title = t.title + ' · ' + times
+      edit.append(node('strong', t.title))
+      if (seg.start !== null) edit.append(node('span', times))
+      const note = t.notes?.trim().split(/\r?\n/, 1)[0]
+      if (note && (agendaView || (seg.start !== null && seg.end - seg.start >= 80))) {
+        edit.append(node('small', note))
+      }
+      x.dataset.priority = t.priority
       append(
         x,
-        button(
-          text,
-          () => taskForm(t),
-          (canWrite ? 'Edit' : 'View') + ' schedule for ' + t.title,
-        ),
+        edit,
         canWrite && !seg.continued
           ? grip(
               root,
@@ -754,12 +814,13 @@ export async function mountTasksCalendar(
     for (let i = 0; i < count; i++) {
       const d = shiftDate(date, i),
         col = cls('section', 'day')
-      col.append(node('h3', d))
-      if (view === 'list') {
-        const agenda = events.filter((segment) => segment.date === d)
-        if (!options.sort) agenda.sort((a, b) => (a.start ?? -1) - (b.start ?? -1))
-        if (!agenda.length) col.append(cls('p', 'muted', 'No scheduled tasks.'))
-        for (const segment of agenda) {
+      const weekday = new Date(d).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' })
+      const entries = events.filter(segment => segment.date === d)
+      if (agendaView) {
+        col.append(node('h3', weekday + ', ' + calendarRange(d, d)))
+        if (!options.sort) entries.sort((a, b) => (a.start ?? -1) - (b.start ?? -1))
+        if (!entries.length) col.append(cls('p', 'muted', 'No scheduled tasks.'))
+        for (const segment of entries) {
           const row = cls('div', 'slot')
           row.dataset.date = d
           row.dataset.slot = segment.start === null ? 'all' : String(segment.start)
@@ -770,35 +831,140 @@ export async function mountTasksCalendar(
         days.append(col)
         continue
       }
+      const dayName = append(node('span', weekday.slice(0, 3)), cls('span', 'weekday-end', weekday.slice(3)))
+      const label = append(node('h3'), dayName, node('b', Number(d.slice(-2))))
+      label.title = weekday
       const all = cls('div', 'all')
       all.dataset.date = d
       all.dataset.slot = 'all'
-      all.append(cls('span', 'tiny muted', 'All day'))
-      for (const p of slots.get(d + '/all') ?? [])
-        all.append(event(p))
-      col.append(all)
+      head.append(label)
+      allDay.append(all)
+      timeline.append(col)
+      columns.set(d, [label, all, col])
       for (let n = 0; n < 1440; n += 30) {
         const slot = cls('div', 'slot')
         slot.dataset.date = d
         slot.dataset.slot = String(n)
-        slot.append(cls('span', 'clock', clock(n)))
-        for (const p of slots.get(d + '/' + n) ?? [])
-          slot.append(event(p))
         col.append(slot)
       }
-      days.append(col)
+      const positions = positionEvents(entries)
+      for (const segment of entries) {
+        const card = event(segment)
+        if (segment.start === null) {
+          all.append(card)
+          continue
+        }
+        const { lane, lanes } = positions.get(segment)
+        timed.push({ ...segment, card, lane, lanes })
+        const duration = segment.end - segment.start
+        card.style.top = Math.min(segment.start * 1.2, 1692) + 3 + 'px'
+        card.style.height = Math.max(30, duration * 1.2 - 6) + 'px'
+        const inset = lanes === 1 ? 'var(--event-inset, 9px)' : '3px'
+        card.style.left = 'var(--stack-left, calc(' + 100 * lane / lanes + '% + ' + inset + '))'
+        card.style.width = 'var(--stack-width, calc(' + 100 / lanes + '% - 2 * ' + inset + '))'
+        card.classList.toggle('compact', duration < 50)
+        col.append(card)
+      }
     }
     append(parent, append(wrap, days))
+    clearInterval(clockTimer)
+    if (!agendaView) {
+      let scale
+      const tick = () => {
+        const now = today(timeZone)
+        marker.remove()
+        for (const [key, cells] of columns) {
+          for (const cell of cells) cell.classList.toggle('current', key === now)
+          if (key === now) {
+            const minute = zone.minute()
+            marker.style.top = (scale?.offsets[minute] ?? minute * 1.2) + 'px'
+            cells[2].append(marker)
+          }
+        }
+      }
+      tick()
+      if (timed.length) {
+        observers.push(fitTimedEvents(timeline, timed, nextScale => {
+          scale = nextScale
+          marker.style.top = scale.offsets[zone.minute()] + 'px'
+          timeline.scrollTop = scale.toPixels(scrollTop)
+        }))
+      }
+      clockTimer = setInterval(tick, 60000)
+      const restore = () => {
+        if (!timeline.isConnected) return
+        if (!scale) timeline.scrollTop = scrollTop
+        wrap.scrollLeft = scrollLeft
+      }
+      if (css.sheet) restore()
+      else css.addEventListener('load', restore, { once: true })
+      timeline.onscroll = () => {
+        if (!timeline.isConnected) return
+        const y = Math.max(0, timeline.scrollTop)
+        scrollTop = scale ? scale.fromPixels(y) : y
+      }
+      wrap.onscroll = () => { if (wrap.isConnected) scrollLeft = wrap.scrollLeft }
+    }
   }
   const bar = cls('div', 'bar'),
     q = field('input', 'search', wanted),
     res = cls('ul', 'results')
   q.placeholder = 'Search tasks'
   q.setAttribute('aria-label', 'Search tasks')
-  const task = button('Tasks', () => setTab('tasks')),
-    cal = button('Calendar', () => setTab('calendar'))
-  bar.append(q, task, cal, toolbar)
-  shell.append(node('h1', title), bar, res, app)
+  const currentDate = node('time')
+  const newTask = button('New Task', () => state.lists.length ? taskForm() : listForm(null, true), 'New Task')
+  newTask.prepend(icon('plus', 17))
+  const heading = node('h1')
+  const titleBar = append(cls('div', 'task-title'), append(node('div'), heading, currentDate), canWrite && newTask)
+  const panel = cls('div', 'task-panel')
+  const viewSlot = node('div')
+  const calendarControls = cls('div', 'bar calendar-controls')
+  const dateBox = field('input', 'date', date)
+  dateBox.setAttribute('aria-label', 'Calendar date')
+  let expanded = false
+  function navigate(next) {
+    date = next
+    scrollLeft = 0
+    render(false)
+  }
+  dateBox.onchange = () => {
+    if (dateBox.value && /^\d{4}-/.test(dateBox.value)) navigate(dateBox.value)
+  }
+  const month = button('', () => {
+    expanded = calendarControls.hidden
+    calendarControls.hidden = !expanded
+    month.setAttribute('aria-expanded', String(expanded))
+  })
+  month.className = 'month'
+  month.title = 'Choose date, search, filter or sort tasks'
+  const previous = button('‹', () => navigate(shiftDate(date, -count)), 'Previous')
+  const next = button('›', () => navigate(shiftDate(date, count)), 'Next')
+  const goToday = button('Today', () => {
+    scrollTop = 9 * 72
+    navigate(today(timeZone))
+  })
+  const day = button('Day', () => { count = 1; navigate(date) })
+  const three = button('3-day', () => { count = 3; navigate(date) })
+  const period = append(cls('div', 'period'), day, three)
+  let currentDay
+  function displayTab() {
+    const tasks = tab === 'tasks'
+    clearInterval(clockTimer)
+    container.setAttribute('data-task-view', '')
+    shell.classList.add('tasks-page')
+    shell.classList.toggle('calendar-page', !tasks)
+    heading.textContent = tasks ? 'Tasks' : 'Calendar'
+    const search = append(cls('div', 'search-field'), q)
+    if (tasks) {
+      bar.replaceChildren(search, toolbar)
+      panel.replaceChildren(bar, res, app)
+    } else {
+      bar.replaceChildren(goToday, previous, next, month, period, viewSlot)
+      calendarControls.replaceChildren(dateBox, search, toolbar, button('Tasks', () => setTab('tasks')))
+      panel.replaceChildren(bar, calendarControls, res, app)
+    }
+    shell.replaceChildren(titleBar, panel)
+  }
   let request = 0
   async function find() {
     const version = ++request
@@ -900,12 +1066,16 @@ export async function mountTasksCalendar(
 
   function render(requery = true) {
     if (dead) return
+    if (!shell.childElementCount || shell.classList.contains('calendar-page') !== (tab === 'calendar')) displayTab()
+    if (tab === 'tasks') {
+      currentDay = today(timeZone)
+      currentDate.dateTime = currentDay
+      currentDate.textContent = new Date().toLocaleDateString('en-GB', { dateStyle: 'full', timeZone })
+    }
     const focused = root.activeElement
     const focusedTask = focused?.closest('[data-task]')?.dataset.task
     disconnectRows()
     app.replaceChildren()
-    task.setAttribute('aria-selected', String(tab === 'tasks'))
-    cal.setAttribute('aria-selected', String(tab === 'calendar'))
     if (requery) {
       q.value = wanted
       clearTimeout(delay)
@@ -928,13 +1098,14 @@ export async function mountTasksCalendar(
   } else {
     await refresh()
   }
-  onTools?.({ tab, element: toolbar, update })
+  onTools?.({ tab, element: toolbar, viewSlot: tab === 'calendar' ? viewSlot : null, update })
   return {
     refresh,
     openTask,
     setTab,
     destroy() {
       dead = true
+      clearInterval(clockTimer)
       clearTimeout(delay)
       disconnectRows()
       rows.clear()

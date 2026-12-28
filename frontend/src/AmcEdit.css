@@ -1,0 +1,23 @@
+.amc-edit .ticket-section.amc-three:has(.ticket-time) > label:last-child input[readonly] {
+  background: var(--inset);
+}
+.amc-edit .ticket-section select:disabled {
+  color: var(--ink);
+  opacity: 1;
+  background-color: var(--inset);
+}
+.amc-edit .amc-product textarea {
+  min-height: 34px;
+  height: 34px;
+  resize: vertical;
+}
+.amc-edit .amc-edit-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--column-label-size);
+}
+.amc-edit .ticket-footer [role='alert'] {
+  margin-right: auto;
+  overflow-wrap: anywhere;
+}

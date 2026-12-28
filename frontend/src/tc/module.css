@@ -1,6 +1,12 @@
+@import './tasks.css';
+@import '../PageActions.css';
+@import './calendar.css';
+@import './taskEditor.css';
+@import './taskView.css';
+
 :host {
   display: block;
-  font: 15px system-ui;
+  font: calc(15px * var(--ui-text-scale)) system-ui;
   color: #17213b;
   --accent: #184abc;
   --line: #dce1eb;
@@ -10,15 +16,15 @@
   box-sizing: border-box;
 }
 h1 {
-  font-size: 1.35rem;
+  font-size: calc(1.35rem * var(--ui-text-scale));
   margin: 0 0 0.65rem;
 }
 h2 {
-  font-size: 1.15rem;
+  font-size: calc(1.15rem * var(--ui-text-scale));
   margin: 0.4rem 0;
 }
 h3 {
-  font-size: 1rem;
+  font-size: calc(1rem * var(--ui-text-scale));
   margin: 0.8rem 0 0.3rem;
 }
 button,
@@ -96,7 +102,7 @@ input[type='search'] {
   color: #505a6f;
 }
 .tiny {
-  font-size: 0.84rem;
+  font-size: calc(0.84rem * var(--ui-text-scale));
 }
 .status {
   min-height: 1.4rem;
@@ -190,7 +196,7 @@ summary {
   white-space: normal;
 }
 .event button {
-  font-size: 0.84rem;
+  font-size: calc(0.84rem * var(--ui-text-scale));
 }
 .all {
   border: 1px dashed var(--line);
@@ -213,6 +219,9 @@ summary {
 .form-grid {
   display: grid;
   gap: 0.55rem;
+}
+.form-grid[aria-label="New list"] > h2 {
+  font-size: var(--editor-title-size);
 }
 .form-grid label {
   display: grid;

@@ -8,7 +8,7 @@ export default function DeleteCustomer({ customer, onClose, onDeleted }) {
     <DeleteDialog
       kind="customer"
       onClose={onClose}
-      onDelete={() => deleteCustomer(customer.serial)}
+      onDelete={() => deleteCustomer(customer)}
       onDeleted={onDeleted}
     >
       This permanently removes <strong>{name}</strong> from Customer history

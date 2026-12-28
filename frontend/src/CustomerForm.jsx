@@ -3,9 +3,11 @@ import { Check, Pencil, UserPlus } from 'lucide-react'
 import CustomerDialog from './CustomerDialog.jsx'
 import { customerFields } from './customerWorkbook.js'
 import { editCustomer, saveCustomers } from './useRecords.js'
+import { useDiscardGuard } from './useDiscardGuard.js'
 
 export default function CustomerForm({ customer, onSaved, onClose }) {
   const editing = Boolean(customer)
+  const { close, markChanged } = useDiscardGuard(onClose)
   const [customerType, setCustomerType] = useState(customer?.type ?? 'Company')
   const hideGst = customerType === 'Individual'
   const [saving, setSaving] = useState(false)
@@ -25,7 +27,7 @@ export default function CustomerForm({ customer, onSaved, onClose }) {
     setError('')
     try {
       if (editing) {
-        await editCustomer(customer.serial, details)
+        await editCustomer(customer, details)
         onSaved('Customer updated.')
         return
       }
@@ -49,10 +51,11 @@ export default function CustomerForm({ customer, onSaved, onClose }) {
       icon={editing ? Pencil : UserPlus}
       className={editing ? 'edit-customer-dialog' : 'add-customer-dialog'}
       saving={saving}
-      onClose={onClose}
+      onClose={close}
     >
       <form
         className="customer-form"
+        onChangeCapture={markChanged}
         onSubmit={save}
       >
         <fieldset disabled={saving}>
@@ -94,7 +97,7 @@ export default function CustomerForm({ customer, onSaved, onClose }) {
           <button
             type="button"
             disabled={saving}
-            onClick={onClose}
+            onClick={close}
           >
             Cancel
           </button>

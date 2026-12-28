@@ -1,0 +1,383 @@
+.tickets .warranty-dialog,
+.tickets.warranty-remote {
+  width: min(92vw, 1400px);
+  max-width: 96vw;
+  background: var(--surface);
+  padding: 0;
+  border-radius: 16px;
+  overflow: hidden;
+  --warranty-line: color-mix(in srgb, var(--accent) 56%, var(--outline));
+}
+.tickets .warranty-dialog[open],
+.tickets.warranty-remote {
+  display: flex;
+  flex-direction: column;
+  max-height: 92dvh;
+  gap: 0;
+}
+.tickets.warranty-remote {
+  margin: 4dvh auto;
+}
+.warranty-remote > section {
+  padding: 22px;
+}
+.tickets .warranty-dialog > .line,
+.tickets.warranty-remote > h2 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 20px;
+  color: white;
+  background: #083e32;
+}
+.tickets .warranty-dialog h2,
+.tickets.warranty-remote h2 {
+  font-size: var(--editor-title-size);
+}
+.tickets .warranty-dialog h2 svg,
+.warranty-remote h2 svg {
+  width: 40px;
+  height: 40px;
+  padding: 8px;
+  border-radius: 50%;
+  background: #cef4df;
+  color: #07563e;
+}
+.tickets .warranty-dialog > .line button {
+  border-radius: 50%;
+  background: #ffffff1a;
+}
+.warranty-body {
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 15px;
+  padding: 16px 20px 0;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+  font-size: var(--ticket-value-size);
+}
+.warranty-body svg {
+  flex: none;
+  color: var(--accent);
+}
+.warranty-body :is(section, .warranty-summary, .warranty-list > div, .warranty-status) {
+  border: 1px solid var(--warranty-line);
+  border-radius: 9px;
+  min-width: 0;
+}
+.warranty-summary,
+.warranty-heading,
+.warranty-status,
+.warranty-footer,
+.warranty-backup,
+.warranty-body h3,
+.warranty-footer > div,
+.warranty-summary strong,
+.warranty-heading a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.warranty-summary {
+  padding: 7px 16px;
+  background: var(--selected);
+  flex-wrap: wrap;
+  font-weight: 700;
+}
+.warranty-summary span,
+.warranty-body h3 span,
+.warranty-list button span,
+.warranty-status span,
+.warranty-summary b {
+  border-radius: 7px;
+  padding: 5px 11px;
+  color: var(--accent);
+  background: var(--hover);
+  font-size: var(--column-label-size);
+  font-weight: 650;
+}
+.warranty-summary span {
+  border-radius: 50%;
+  padding: 10px;
+}
+.warranty-summary strong {
+  padding-inline: clamp(10px, 2vw, 36px);
+  border-left: 1px solid var(--warranty-line);
+}
+.warranty-summary b {
+  margin-left: auto;
+  border: 1px solid var(--accent);
+  background: var(--selected);
+}
+.warranty-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 39fr) minmax(0, 61fr);
+  gap: 16px;
+  min-height: 0;
+}
+.warranty-left {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow: auto;
+  min-width: 0;
+}
+.warranty-left section {
+  padding: 14px 18px;
+}
+.warranty-body h3 {
+  margin: 0;
+  flex-wrap: wrap;
+  font-size: var(--section-title-size);
+  line-height: 1.3;
+  letter-spacing: -0.3px;
+}
+.warranty-body :is(h3, .warranty-backup, .warranty-heading) > svg {
+  width: 40px;
+  height: 40px;
+  background: var(--selected);
+  border-radius: 9px;
+  padding: 8px;
+}
+.warranty-left dl {
+  margin: 6px 0 0;
+}
+.warranty-left dl div {
+  display: grid;
+  grid-template-columns: 40% 1fr;
+  gap: 8px;
+  padding: 7px 2px;
+  border-bottom: 1px solid var(--outline);
+}
+.warranty-left dd {
+  margin: 0;
+  font-weight: 650;
+  white-space: pre-wrap;
+}
+.warranty-left summary {
+  padding-top: 7px;
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 600;
+}
+.warranty-backup {
+  background: color-mix(in srgb, var(--selected) 60%, var(--surface));
+  align-items: flex-start;
+}
+.warranty-backup h3 {
+  margin-bottom: 4px;
+}
+.warranty-ack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.warranty-ack label {
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+  font-size: var(--column-label-size);
+}
+.warranty-ack label:first-of-type {
+  display: flex;
+  align-items: center;
+  font: inherit;
+  gap: 12px;
+}
+.warranty-ack input {
+  font: inherit;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--warranty-line);
+  border-radius: 7px;
+  background: var(--input);
+  color: var(--ink);
+}
+.warranty-ack input[type='checkbox'] {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  accent-color: var(--accent);
+}
+.warranty-status {
+  padding: 10px 12px;
+  font-weight: 650;
+}
+.warranty-status span {
+  margin-left: auto;
+  background: light-dark(#f4eaff, #372247);
+  color: light-dark(#6b2ba6, #e6ccff);
+  border: 1px solid currentColor;
+}
+.warranty-ack canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: white;
+  border: 1px solid var(--outline);
+  border-radius: 7px;
+  touch-action: none;
+  margin-block: 8px;
+}
+.warranty-ack .actions {
+  flex-wrap: wrap;
+}
+.warranty-clauses {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.warranty-heading {
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+.warranty-heading h3 {
+  margin-bottom: 3px;
+}
+.warranty-heading a,
+.tickets .warranty-body :is(.warranty-footer, .actions) button {
+  justify-content: center;
+  border: 1px solid var(--warranty-line);
+  border-radius: 8px;
+  padding: 8px 15px;
+  height: auto;
+  min-height: 38px;
+  font-size: var(--ticket-value-size);
+  font-weight: 600;
+  text-decoration: none;
+  color: var(--accent);
+}
+.warranty-heading a {
+  margin-left: auto;
+}
+.warranty-list {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 14px;
+}
+.warranty-list > div + div {
+  margin-top: 8px;
+}
+.warranty-list > div:has([aria-expanded='true']) {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.tickets .warranty-list button {
+  width: 100%;
+  text-align: left;
+  min-height: 40px;
+  height: auto;
+  padding: 6px 14px;
+  font-size: var(--ticket-value-size);
+  font-weight: 680;
+  gap: 14px;
+}
+.warranty-list button span {
+  flex: none;
+  min-width: 32px;
+  text-align: center;
+}
+.warranty-list button svg {
+  margin-left: auto;
+}
+.warranty-list button[aria-expanded='true'] {
+  background: var(--selected);
+  border-radius: 8px 8px 0 0;
+}
+.warranty-list button[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.tickets .warranty-list p {
+  font: inherit;
+  color: inherit;
+  padding: 10px 18px;
+}
+.warranty-footer {
+  margin-inline: -20px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--border);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.warranty-footer > div {
+  margin-right: auto;
+}
+.warranty-footer [role='alert'] {
+  width: 100%;
+  overflow-wrap: anywhere;
+  color: light-dark(#a12121, #ffaaaa);
+}
+.tickets .warranty-footer button.primary {
+  background: #07563e;
+  color: white;
+}
+.warranty-footer .primary svg {
+  color: white;
+}
+.warranty-body button:disabled {
+  opacity: 0.58;
+  cursor: default;
+}
+@media (max-width: 900px), (max-height: 570px) {
+  .tickets .warranty-dialog[open],
+  .tickets.warranty-remote {
+    width: 96vw;
+    max-height: 96dvh;
+  }
+  .tickets.warranty-remote {
+    margin: 2dvh auto;
+  }
+  .warranty-body {
+    overflow: auto;
+    padding: 10px;
+    gap: 10px;
+    display: block;
+  }
+  .warranty-columns {
+    grid-template-columns: minmax(0, 1fr);
+    margin-block: 10px;
+  }
+  .warranty-left {
+    display: contents;
+  }
+  .warranty-ack {
+    order: 1;
+  }
+  .warranty-list {
+    overflow: visible;
+  }
+  .warranty-left section,
+  .warranty-heading,
+  .warranty-list {
+    padding: 10px;
+  }
+  .warranty-footer {
+    margin: 0;
+    padding: 12px 0 0;
+    gap: 8px;
+  }
+  .warranty-summary {
+    padding: 9px;
+    gap: 8px;
+  }
+  .warranty-summary strong {
+    border: 0;
+    padding: 0;
+  }
+  .warranty-body h3 {
+    font-size: var(--page-text-size);
+  }
+  .warranty-heading a {
+    margin-left: 0;
+  }
+  .warranty-footer button {
+    flex: 1 1 auto;
+  }
+  .tickets .warranty-list button {
+    padding: 6px;
+    gap: 7px;
+  }
+}

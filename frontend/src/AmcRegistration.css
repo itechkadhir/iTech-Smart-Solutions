@@ -1,0 +1,212 @@
+.new-ticket.ticket-create.amc-registration {
+  width: min(980px, 96vw);
+  font-size: var(--ticket-value-size);
+}
+.amc-registration .ticket-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.amc-registration .amc-three,
+.amc-registration .amc-four,
+.amc-registration .amc-product {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px 16px;
+}
+.amc-registration .amc-four {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.amc-registration .amc-product {
+  grid-template-columns: minmax(0, 1fr);
+}
+.amc-registration .amc-product + .amc-product {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+.amc-registration .ticket-section h3 {
+  flex-wrap: wrap;
+}
+.amc-registration h3 :is(button, a) {
+  margin-left: auto;
+  color: var(--accent);
+  font-size: var(--ticket-value-size);
+  letter-spacing: normal;
+}
+.amc-registration .ticket-section h3 button svg {
+  padding: 0;
+  width: 16px;
+  height: 16px;
+  background: none;
+}
+.amc-registration .ticket-section input:read-only {
+  background: var(--inset);
+}
+.amc-registration .amc-summary {
+  padding: 12px;
+  border-radius: 9px;
+  background: var(--selected);
+  font-weight: 600;
+  font-size: var(--column-label-size);
+  overflow-wrap: anywhere;
+}
+.amc-summary div {
+  padding-inline: 10px;
+}
+.amc-summary div + div {
+  border-left: 1px solid var(--outline);
+}
+.amc-summary strong {
+  display: block;
+  font-size: var(--section-title-size);
+  margin-top: 5px;
+}
+.amc-summary div:last-child strong {
+  font-size: var(--editor-title-size);
+  color: var(--accent);
+}
+.amc-registration .amc-party {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  min-width: 0;
+}
+.amc-party label:first-child {
+  flex: 0 0 100%;
+}
+.amc-registration .ticket-section .amc-seal {
+  display: flex;
+  align-items: center;
+}
+.amc-registration .ticket-section .amc-seal input {
+  width: 16px;
+  height: 16px;
+}
+.amc-registration .ticket-section .ticket-time input {
+  padding: 0 2px;
+  min-width: 0;
+}
+.amc-registration .amc-product button {
+  justify-self: start;
+}
+.tickets .amc-registration .ticket-section button.secondary {
+  background: var(--surface);
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  height: 36px;
+}
+.tickets .amc-registration .ticket-section button.secondary:enabled:hover {
+  background: var(--selected);
+}
+.amc-registration
+  .ticket-section.amc-three
+  > label:nth-last-child(-n + 3)
+  input[inputmode='numeric'],
+.amc-registration
+  .ticket-section.amc-three:has(input[inputmode='numeric'])
+  > label:last-child
+  input[readonly] {
+  background: var(--selected);
+}
+@media (max-width: 800px) {
+  .amc-registration .amc-three,
+  .amc-registration .amc-four {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .amc-summary div:nth-child(3) {
+    border-left: 0;
+  }
+}
+@media (max-width: 620px) {
+  .amc-registration .ticket-section,
+  .amc-registration .amc-three {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .amc-registration .amc-summary {
+    gap: 10px 2px;
+    padding-inline: 4px;
+  }
+  .amc-registration h3 a {
+    margin-left: 0;
+  }
+}
+.amc-registration .amc-find {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+}
+.amc-registration .amc-find label {
+  flex: 1 1 240px;
+}
+.amc-registration .amc-find span {
+  position: relative;
+  display: block;
+}
+.amc-registration .amc-find span svg {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.amc-registration .ticket-section .amc-find input {
+  padding-left: 38px;
+}
+.amc-registration .amc-find strong {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 36px;
+  padding-inline: 16px;
+  border-radius: 8px;
+  color: var(--accent);
+  background: var(--selected);
+}
+.amc-registration .amc-three.amc-summary strong {
+  font-size: var(--editor-title-size);
+  color: var(--ink);
+}
+.amc-registration .ticket-section .full.amc-seal {
+  display: flex;
+  gap: 8px;
+}
+.amc-registration .full.amc-seal input {
+  flex: none;
+}
+.amc-registration .amc-find + [role='alert'] {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 620px) {
+  .amc-registration .amc-find label {
+    flex-basis: 100%;
+  }
+  .amc-registration .amc-three.amc-summary div {
+    border-left: 0;
+  }
+}
+
+.amc-registration .full.amc-seal input {
+  accent-color: var(--accent);
+}
+@media (forced-colors: none) {
+  .amc-registration label[data-display] {
+    position: relative;
+  }
+  .amc-registration label[data-display]:not([data-display='']):not(:focus-within) input {
+    color: transparent;
+  }
+  .amc-registration label[data-display]:not(:focus-within)::after {
+    content: attr(data-display);
+    position: absolute;
+    bottom: 0;
+    left: 11px;
+    line-height: 38px;
+    font-weight: 400;
+    font-size: var(--ticket-value-size);
+    color: var(--ink);
+    pointer-events: none;
+  }
+}

@@ -60,6 +60,7 @@ export function adapterFor(policy, revoke, signal) {
     }
   }
   return {
+    getToday: () => send('/today'),
     getState: () => send('/state'),
     openTask(id) {
       if (!/^[a-zA-Z0-9_-]{1,80}$/.test(id)) throw Error('Invalid reference')

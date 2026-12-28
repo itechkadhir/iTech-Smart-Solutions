@@ -4,6 +4,41 @@ import { reportAmounts } from '../src/reportAmounts.js'
 import { reportDefinition } from '../src/reportDefinition.js'
 import { newReportProduct, reportPricing, pricedAmounts, priceValue, selectTax, unitAmounts } from '../src/reportPricing.js'
 
+test('PDF separates address and contact information without a customer GST row', () => {
+  const report = { date: '2026-12-25', charges: '1200' }
+  for (const type of ['Individual', 'Company']) {
+    const contact = type === 'Company' ? 'Office contact' : ''
+    const ticket = { type, address: 'West Road', contact, email: 'test@example.com', gst: 'TEST-GST' }
+    const pdf = reportDefinition(ticket, report, pricedAmounts(report), '', [])
+    const rows = pdf.content[3].table.body
+    assert.deepEqual(rows.slice(1,6).map(row=>row[0].text), ['Address','Contact Person','Contact Number','WhatsApp Number','Email ID'])
+    assert.equal(rows[1][2].text, 'West Road')
+    assert.equal(rows[2][2].text, contact || '—')
+    assert.equal(rows[5][2].text, ticket.email)
+    assert.ok(!JSON.stringify(rows).includes(ticket.gst))
+  }
+})
+
+test('PDF omits category subtitles without changing saved names or custom lines', () => {
+  const line = { id: 1, product: 'Laptop', categoryName: 'Computers', brand: 'Dell', quantity: 1 }
+  const printer = { id: 2, product: 'Printer', categoryName: 'Peripherals', quantity: 1 }
+  const ticket = { products: [line, printer] }
+  const pricing = reportPricing({}, ticket.products)
+  pricing.products[0].name = 'Laptop Dell\nComputers'
+  pricing.extraProducts = [{ ...newReportProduct(1), name: 'Computers cable' }]
+  const product = 'Laptop\r\nComputers\nPrinter\nPeripherals\nKeep this note'
+  const report = { date: '2026-12-25', product, pricing }
+  const pdf = reportDefinition(ticket, report, pricedAmounts(report), '', [])
+  const details = pdf.content[3].table.body
+  const rows = pdf.content[4].table.body
+  const description = details.find(row => row[0].text === 'Service Product Description')
+  assert.equal(description[2].text, 'Laptop\nPrinter\nKeep this note')
+  assert.equal(rows[1][0].text, 'Laptop Dell')
+  assert.equal(rows[2][0].text, 'Printer')
+  assert.equal(rows[3][0].text, 'Computers cable')
+  assert.equal(pricing.products[0].name, 'Laptop Dell\nComputers')
+})
+
 test('GST is added to both totals only when selected', () => {
   assert.deepEqual(reportAmounts('1200', true), {
     base: '₹1,200.00',
@@ -73,8 +108,8 @@ test('report PDF keeps the total and shows the advance and signed balance separa
     ]))
   }
   const rows = fields('120.50')
-  assert.equal(rows["Service Engineer's Recommendation"], 'Check wiring')
-  assert.equal(rows['Total Amount'], '₹118.00')
+  assert.equal(rows["Engineer’s Recommendation"], 'Check wiring')
+  assert.ok(rows['Service Charges'].endsWith('= ₹118.00'))
   assert.equal(rows['Advance Amount'], '₹120.50')
   assert.equal(rows['Balance Amount'], '-₹2.50')
   assert.ok(!('Advance Amount' in fields(null)))
@@ -136,7 +171,7 @@ test('mixed products and service use their own rates, then subtract the advance 
   ])
   const labels = table.body.map(row => row[0].text)
   assert.deepEqual(labels, [
-    'Total Amount', 'Rupees in words', 'Advance Amount', 'Balance Amount', 'Service Engineer Name',
+    'Total Amount', 'Amount in Words', 'Advance Amount', 'Balance Amount', 'Service Engineer Name',
   ])
   assert.equal(table.body[1][2].text, amounts.words)
   const snapshot = reportDefinition({}, { date: '2026-12-21' }, amounts, '', [])
@@ -195,7 +230,7 @@ test('PDF shows each product once with quantity-adjusted taxes, even without a s
     ['Case', '1', '—', '—', '—', '—'],
   ])
   assert.equal(summary.body[0][0].text, 'Total Amount')
-  assert.equal(summary.body[1][0].text, 'Rupees in words')
+  assert.equal(summary.body[1][0].text, 'Amount in Words')
 })
 
 test('PDF includes a service-only charge with inclusive pricing or an explicit zero', () => {
@@ -204,35 +239,38 @@ test('PDF includes a service-only charge with inclusive pricing or an explicit z
   Object.assign(pricing.service, { inclusive: true, cgst: 18 })
   function serviceRow() {
     const pdf = reportDefinition({}, report, pricedAmounts(report), '', [])
-    const items = pdf.content.find(item => item.table?.headerRows).table
-    return productCells(items).at(-1)
+    const row = pdf.content[3].table.body.find(([key]) => key.text === 'Service Charges')
+    return row[2].text.map(part => part.text ?? part).join('')
   }
-  assert.deepEqual(serviceRow(), ['Service charge', '1', '₹100.00', '—', '18%  ₹18.00', '₹118.00'])
+  assert.equal(serviceRow(), '₹100.00 + 18% GST (₹18.00) = ₹118.00')
   Object.assign(pricing.service, { price: '0', cgst: 0 })
-  assert.deepEqual(serviceRow(), ['Service charge', '1', '₹0.00', '—', '—', '₹0.00'])
+  assert.equal(serviceRow(), '₹0.00')
 })
 
-test('PDF keeps feedback stars below the signature and omits missing feedback', () => {
-  const ink = { name: 'Test', signedAt: '12:00 UTC', strokes: [[[1, 2], [50, 18]]] }
-  function block(rating, signature) {
-    const report = { date: '2026-12-21', charges: '500', rating }
-    const pdf = reportDefinition({}, report, pricedAmounts(report), '', [], signature)
-    return pdf.content.find(node => node.columns?.[0]?.text === 'Signature & Seal')
-  }
-
-  for (const rating of [1, 2, 3, 4, 5]) {
-    const signed = block(rating, ink)
-    assert.equal(signed.unbreakable, true)
-    const [signature, feedback] = signed.columns[2].stack
-    assert.equal(signature.columns[0].canvas.length, 1)
-    const stars = feedback.columns[0].canvas
-    assert.equal(stars.length, 5)
-    assert.equal(stars.filter(star => star.color === 'black').length, rating)
-    assert.equal(feedback.columns[1].text, 'Customer feedback')
-    assert.deepEqual(block(rating).columns[2].stack[0].columns[0].canvas, stars)
-  }
-  for (const rating of [undefined, null, 0, 6, 2.5]) {
-    assert.equal(block(rating).columns.length, 2)
-    assert.equal(block(rating, ink).columns[2].canvas.length, 1)
+test('PDF shows feedback above separate signatures, applies only the chosen seal, and prints actual call status', () => {
+  const ink = { name: 'Test', signedAt: '2026-12-28 06:02:00 UTC', strokes: [[[1, 2], [50, 18]]] }
+  for (const rating of [1,2,3,4,5,undefined,0,6]) {
+    const report = { serial:'iTSS127', date:'2026-12-28', time:'11:30', charges:'500', rating, callStatus:'Completed' }
+    const ticket = {id:'iTSS2026-2027/0001SE'}
+    const pdf = reportDefinition(ticket, report, pricedAmounts(report), '', [], ink, {...ink,sealed:true})
+    assert.equal(pdf.defaultStyle.color,'black')
+    assert.ok(JSON.stringify(pdf.content[2]).includes(ticket.id))
+    assert.ok(JSON.stringify(pdf.content[2]).includes('11:30 AM'))
+    const rows = pdf.content[3].table.body
+    const status = rows.find(([label])=>label.text === 'Status of the Service Call')[2]
+    assert.equal(status.text,'Completed')
+    assert.equal(status.bold,true)
+    const feedback = rows.find(([label])=>label.text === 'Customer Feedback')
+    if (rating>=1 && rating<=5) {
+      const stars=feedback[2].stack[0].columns[0].canvas
+      assert.equal(stars.length,5)
+      assert.equal(stars.filter(s=>s.color==='black').length,rating)
+    } else assert.equal(feedback,undefined)
+    const block=pdf.content.find(node=>node.id==='signature-block')
+    assert.equal(block.unbreakable,true)
+    const [customer,engineer]=block.stack[0].columns
+    assert.ok(!customer.stack[1].svg.includes('<circle'))
+    assert.ok(engineer.stack[1].svg.includes('<circle'))
+    assert.ok(customer.stack[3].text.includes('11:32 AM'))
   }
 })

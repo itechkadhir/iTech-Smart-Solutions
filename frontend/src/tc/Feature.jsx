@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import RecordTools, { useView } from '../RecordTools.jsx'
+import RecordTools, { useView, ViewToggle } from '../RecordTools.jsx'
 import toolStyles from '../RecordTools.css?inline'
 import { adapterFor, availability } from './adapter.js'
 
-export function useFeature() {
+export function useFeature(active) {
   // Undefined while checking access, null when the host falls back to tickets.
   const [policy, setPolicy] = useState()
   const [suspended, setSuspended] = useState(document.hidden)
   const revoke = useCallback(() => setPolicy(null), [])
   useEffect(() => {
+    const interval = active ? 15000 : 60000
     let alive = true,
       version = 0,
       timer
@@ -29,13 +30,13 @@ export function useFeature() {
               : next,
           )
           setSuspended(false)
-          timer = setTimeout(check, 15000)
+          timer = setTimeout(check, interval)
         }
       } catch (error) {
         if (alive && request === version) {
           revoke()
           setSuspended(false)
-          if (error?.status !== 404) timer = setTimeout(check, 15000)
+          if (error?.status !== 404) timer = setTimeout(check, interval)
         }
       }
     }
@@ -58,7 +59,7 @@ export function useFeature() {
       document.removeEventListener('visibilitychange', visibilityChanged)
       window.removeEventListener('focus', focus)
     }
-  }, [revoke])
+  }, [revoke, active])
   return { policy, revoke, suspended }
 }
 
@@ -75,10 +76,14 @@ function BoardTools({ slot }) {
       <style>{toolStyles}</style>
       <RecordTools
         module={slot.tab}
-        layout={layout}
+        layout={slot.viewSlot ? null : layout}
         options={options}
         onChange={setOptions}
       />
+      {slot.viewSlot && createPortal(
+        <div className="record-tools"><ViewToggle {...layout} listFirst /></div>,
+        slot.viewSlot,
+      )}
     </>,
     slot.element,
   )

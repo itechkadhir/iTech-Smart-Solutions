@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { request } from './useRecords.js'
 
 // Only the open history entry or edit dialog needs contact, feedback and product fields.
-export default function TicketDetail({ ticket, children, onCancel, history = false }) {
+export default function TicketDetail({ ticket, children, onCancel, history = false, onResolved }) {
   const [detail, setDetail] = useState(null)
   const [error, setError] = useState('')
   const complete =
@@ -15,13 +15,15 @@ export default function TicketDetail({ ticket, children, onCancel, history = fal
     const view = history ? '?view=history' : ''
     request('/tickets/' + encodeURIComponent(id) + view, { signal })
       .then((row) => {
-        if (!signal.aborted) setDetail(row)
+        if (signal.aborted) return
+        setDetail(row)
+        onResolved?.(row)
       })
       .catch((err) => {
         if (!signal.aborted) setError(err.message)
       })
     return () => controller.abort()
-  }, [id, complete, error, history])
+  }, [id, complete, error, history, onResolved])
 
   if (complete) return children(ticket)
   if (error)
@@ -33,6 +35,9 @@ export default function TicketDetail({ ticket, children, onCancel, history = fal
       </div>
     )
   if (detail?.id !== id) return <p role="status">Loading...</p>
-  const { creationSignature, ...fields } = detail
-  return children({ ...fields, ...ticket }, creationSignature)
+  const { creationSignature, creationSignedAt, ...fields } = detail
+  // A summary can be older than the detail. Never pair stale form values with a fresh version.
+  const current = history && ticket.editVersion ? { ...fields, ...ticket } : { ...ticket, ...fields }
+  current.date = new Date(fields.date)
+  return children(current, creationSignature, creationSignedAt)
 }

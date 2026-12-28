@@ -49,7 +49,7 @@ export function useTicketAgreement() {
   async function sendEmail(session) {
     if (session !== current.current || session.sending) return
     session.sending = true
-    setState({ waiting: true, sending: true, message: 'Sending agreement email…' })
+    setState({ waiting: true, sending: true, message: 'Sending acknowledgement email…' })
     let error
     try {
       await staff(
@@ -67,7 +67,7 @@ export function useTicketAgreement() {
     setState(previous => previous.sending ? {
       waiting: true,
       resend: () => sendEmail(session),
-      message: 'Email accepted by the mail server. Waiting for customer agreement.',
+      message: 'Email accepted by the mail server. Waiting for customer acknowledgement.',
       error,
     } : previous)
   }
@@ -94,12 +94,18 @@ export function useTicketAgreement() {
       if (changed) reset()
     })
     session.observer.observe(form, { subtree: true, attributes: true, attributeFilter: ['value'] })
-    setState({ waiting: true, message: 'Preparing the agreement…' })
+    setState({ waiting: true, message: 'Preparing the acknowledgement…' })
 
     try {
       const body = device ? { draft, device: true } : { draft, recipient: email }
       await receiveStream('agreement', body, signal, async (event) => {
         if (session !== current.current) return true
+        if (event.type === 'notified') {
+          session.observer.disconnect()
+          current.current = null
+          setState({ message: 'Email accepted by the mail server. Select Sign on Device to collect the customer’s signature.' })
+          return true
+        }
         if (event.type === 'ready') {
           session.id = event.id
           if (device) {
@@ -139,7 +145,7 @@ export function useTicketAgreement() {
           })
         } else {
           session.id = null
-          reset(event.type === 'used' ? '' : 'Agreement ended. Request a new signature.')
+          reset(event.type === 'used' ? '' : 'Acknowledgement ended. Request a new signature.')
           return true
         }
       })
@@ -172,9 +178,9 @@ export default function TicketAgreement({ agreement, email, ticketData }) {
 
   return (
     <section className="ticket-section ticket-agreement" aria-labelledby="agreement-title">
-      <h3 className="full" id="agreement-title"><Mail size={18} /> Customer agreement</h3>
+      <h3 className="full" id="agreement-title"><Mail size={18} /> Customer acknowledgement</h3>
       <label>
-        Agreement email
+        Acknowledge email
         <input
           type="email"
           autoComplete="off"
@@ -198,7 +204,7 @@ export default function TicketAgreement({ agreement, email, ticketData }) {
                 Resend email
               </button>
             )}
-            <button type="button" onClick={() => agreement.reset('Agreement cancelled.')}>
+            <button type="button" onClick={() => agreement.reset('Acknowledgement cancelled.')}>
               Cancel request
             </button>
           </>
@@ -224,7 +230,7 @@ export default function TicketAgreement({ agreement, email, ticketData }) {
       </div>
       <small className="full" role={agreement.error ? 'alert' : 'status'}>
         {agreement.error || agreement.message ||
-          'Use the customer email or enter another address for this request only. A signature is required to create the ticket.'}
+          'A signature is required to create the ticket.'}
         {agreement.waiting && ' Keep this form open.'}
       </small>
     </section>

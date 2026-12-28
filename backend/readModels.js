@@ -1,6 +1,6 @@
 import { legacyTicketMatch } from './customerLookup.js'
-import { recordPageSize } from '../shared/recordOptions.mjs'
-import { orderBy, seekAfter, ticketFilters, ticketOrder } from './recordOrder.js'
+import { customerActivitySize, recordPageSize } from '../shared/recordOptions.mjs'
+import { orderBy, seekAfter, ticketFilters, ticketOrder, ticketStatusSql } from './recordOrder.js'
 
 const pageSize = 64
 
@@ -16,9 +16,9 @@ export async function dashboardRows(db, zone) {
         ? 'DATE(date)'
         : "IF(YEAR(date) BETWEEN 1971 AND 2037, DATE(CONVERT_TZ(date, '+00:00', ?)), NULL)"
   const [rows] = await db.execute(
-    `SELECT MIN(date) AS date, status, COUNT(*) AS weight
-       FROM tickets
-      GROUP BY status, COALESCE(${local}, DATE_FORMAT(date, '%Y-%m-%d %H:%i'))`,
+    `SELECT MIN(date) AS date, ${ticketStatusSql} AS status, COUNT(*) AS weight
+       FROM tickets t
+      GROUP BY ${ticketStatusSql}, COALESCE(${local}, DATE_FORMAT(date, '%Y-%m-%d %H:%i'))`,
     local.includes('?') ? [zone] : [],
   )
   return rows.map((row) => ({ ...row, date: ticketTimestamp(row.date) }))
@@ -28,7 +28,7 @@ export async function dashboardRows(db, zone) {
 export async function ticketRows(db, view, format) {
   if (view === 'summary') {
     // Keep UTC timestamps so fiscal, custom and month boundaries use the browser's zone.
-    const [rows] = await db.query('SELECT date, status FROM tickets')
+    const [rows] = await db.query(`SELECT date, ${ticketStatusSql} AS status FROM tickets t`)
     return rows.map(({ date, status }) => ({ date: ticketTimestamp(date), status }))
   }
   const fields =
@@ -79,10 +79,26 @@ export async function customerActivity(db, serial, paged, cursor, options = {}) 
   const fields = ticketOrder(options.sort, true)
   const tests = ticketFilters(options, bind)
   if (cursor) tests.push(seekAfter(fields, cursor, bind))
+  if (options.batch) {
+    const limit = customerActivitySize
+    const order = orderBy(fields)
+    const [rows] = await db.execute(
+      `SELECT t.id AS reference, t.date AS occurred, t.issue AS description, ${ticketStatusSql} AS status, p.matches
+       FROM (SELECT t.id AS job, COUNT(*) OVER () AS matches
+         ${matchCustomer} ${tests.map(test => 'AND ' + test).join(' ')}
+         ORDER BY ${order} LIMIT ${limit} OFFSET ${(options.batch - 1) * limit}
+       ) p JOIN tickets t ON t.id = p.job ORDER BY ${order}`, params)
+    return {
+      total: rows[0]?.matches ?? 0,
+      rows: rows.map(({ reference, occurred, description, status }) => ({
+        reference, occurred: occurred.replace(' ', 'T') + 'Z', description, status,
+      })),
+    }
+  }
   const keys = fields.map(([column], i) => `(${column}) AS k${i}`)
   const [data] = await db.execute(
     `SELECT t.id AS reference, t.date AS occurred, t.issue AS description,
-            t.status, ${keys.join(', ')}
+            ${ticketStatusSql} AS status, ${keys.join(', ')}
        ${matchCustomer} ${tests.map(test => 'AND ' + test).join(' ')}
        ORDER BY ${paged ? orderBy(fields) : 't.date DESC, t.createdAt DESC'}
        ${paged ? 'LIMIT ' + (size + 1) : ''}`,

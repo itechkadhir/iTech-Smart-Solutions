@@ -1,4 +1,5 @@
 .signing-page {
+  font-size: var(--ticket-value-size);
   max-width: 800px;
   padding: clamp(10px, 3vw, 28px);
   line-height: 1.5;
@@ -12,7 +13,22 @@
 }
 
 .signing-page h1 {
+  font-size: var(--editor-title-size);
   margin: 18px 0 8px;
+}
+
+.tickets.signing-page h2 {
+  font-size: var(--section-title-size);
+}
+
+.tickets.signing-page :is(p, button, input, textarea) {
+  font-size: var(--ticket-value-size);
+}
+
+@media (pointer: coarse) {
+  .tickets.signing-page :is(input, textarea):focus {
+    font-size: 16px;
+  }
 }
 
 .signing-page dl > div {
@@ -24,6 +40,7 @@
 }
 
 .signing-page dt {
+  font-size: var(--column-label-size);
   color: var(--muted);
 }
 
@@ -34,7 +51,6 @@
 
 .signing-page ol {
   padding-left: 22px;
-  font-size: 14px;
 }
 
 .signing-page li + li {
@@ -52,10 +68,10 @@
   border-top: 1px solid var(--border);
 }
 
-.signing-page label {
+.tickets.signing-page label {
   display: grid;
   gap: 6px;
-  font-size: 14px;
+  font-size: var(--column-label-size);
 }
 
 .signing-page textarea {
@@ -106,13 +122,12 @@
 
   .signing-page input,
   .signing-page textarea {
-    font-size: 16px;
     width: 100%;
   }
 }
 
 .signing-page .service-rating {
-  font-size: 14px;
+  font-size: var(--column-label-size);
 }
 
 .signing-page .service-rating > div {
@@ -143,4 +158,136 @@
 .signing-page .service-rating input:focus-visible + svg {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
+}
+
+.signing-page .review-panel {
+  --review-border: color-mix(in srgb, var(--accent) 62%, var(--outline));
+  --review-pad: clamp(10px, 3vw, 18px);
+  padding: var(--review-pad);
+  border-color: var(--review-border);
+  border-radius: 12px;
+}
+.review-panel :is(h1, h2, .review-identity, .review-identity strong, .review-terms) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.review-panel svg {
+  flex: none;
+}
+.review-panel h1 {
+  margin: calc(-1 * var(--review-pad)) calc(-1 * var(--review-pad)) var(--review-pad);
+  padding: 13px var(--review-pad);
+  background: #083e32;
+  color: white;
+  border-radius: 11px 11px 0 0;
+}
+.review-panel :is(.review-identity, .review-card, .review-terms) {
+  border: 1px solid var(--review-border);
+  border-radius: 9px;
+  padding: 12px;
+  margin-block: 14px;
+}
+.review-panel .review-identity {
+  flex-wrap: wrap;
+  background: var(--selected);
+  margin-top: 0;
+  padding-block: 8px;
+  font-weight: 700;
+}
+.review-identity strong {
+  border-left: 1px solid var(--review-border);
+  padding-left: 14px;
+}
+.review-identity span {
+  padding: 8px;
+  border-radius: 50%;
+  background: var(--hover);
+  color: var(--accent);
+}
+.review-panel h2 svg,
+.review-terms svg:first-child {
+  width: 36px;
+  height: 36px;
+  padding: 7px;
+  border-radius: 8px;
+  background: var(--selected);
+  color: var(--accent);
+}
+.review-panel dl {
+  margin: 6px 0 0;
+}
+.review-panel dl > div {
+  padding-block: 6px;
+  grid-template-columns: minmax(0, 38fr) minmax(0, 62fr);
+}
+.review-panel dl > div:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+.review-panel dt {
+  color: inherit;
+}
+.review-panel dd {
+  font-weight: 630;
+}
+.review-panel .review-terms {
+  background: var(--selected);
+  color: var(--accent);
+  font-weight: 680;
+  text-underline-offset: 3px;
+  padding-block: 9px;
+}
+.review-panel .review-terms:hover,
+.review-terms svg:first-child {
+  background: var(--hover);
+}
+.review-terms svg:last-child {
+  margin-left: auto;
+}
+.review-panel fieldset.review-card {
+  gap: 11px;
+}
+.review-panel fieldset:enabled canvas:not(:active):has(+ .actions button:first-child:disabled) {
+  background: white center no-repeat
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='34' height='34' viewBox='0 0 24 24' fill='none' stroke='%2397bfaf' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20h9M16 4a3 3 0 0 1 4 4L8 20l-5 1 1-5Z'/%3E%3C/svg%3E");
+}
+.tickets.signing-page .review-card :is(input[type='text'], input[name='fullName'], textarea, canvas) {
+  border-color: var(--review-border);
+}
+.tickets.signing-page .review-card textarea {
+  padding: 8px 12px;
+  height: 58px;
+}
+.tickets.signing-page .review-actions {
+  margin: 0;
+}
+.tickets.signing-page .review-actions button {
+  border: 1px solid var(--accent);
+  height: auto;
+  min-height: 42px;
+  padding: 8px 10px;
+  font-weight: 650;
+  flex: 1 1 155px;
+}
+.review-panel .review-actions .secondary {
+  background: var(--surface);
+}
+.review-panel .review-actions .secondary:hover {
+  background: var(--selected);
+}
+.review-panel .review-actions .primary {
+  background: #07563e;
+}
+@media (max-width: 380px) {
+  .review-panel dl > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .review-panel .review-terms {
+    gap: 7px;
+    padding-inline: 7px;
+  }
+  .tickets.signing-page .review-card .actions button {
+    padding-inline: 8px;
+  }
 }

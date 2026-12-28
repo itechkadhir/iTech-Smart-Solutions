@@ -2,7 +2,7 @@ export { customerKey } from '../../shared/customerKey.mjs'
 
 export function ticketGroupFilter(group, today = new Date()) {
   if (!group) return {}
-  if (group === 'New tickets') return { groupStatus: 'New' }
+  if (group === 'Completed tickets') return { groupStatus: 'Completed' }
   if (group === 'Pending tickets') return { groupStatus: 'Pending' }
   const month = today.getMonth()
   const quarter = group === 'Last quarter'
@@ -10,6 +10,22 @@ export function ticketGroupFilter(group, today = new Date()) {
   const boundary = (index) =>
     new Date(today.getFullYear(), index, 1).toISOString().slice(0, 16)
   return { from: boundary(end - (quarter ? 3 : 1)), until: boundary(end) }
+}
+
+// Convert local calendar boundaries to the UTC minutes accepted by ticket search.
+export function ticketPeriodFilter(group, period) {
+  const range = ticketGroupFilter(group)
+  if (!/^\d{4}-\d{2}(-\d{2})?$/.test(period)) return range
+  const [year, month, day] = period.split('-').map(Number)
+  const start = new Date(year, month - 1, day ?? 1)
+  const end = day ? new Date(year, month - 1, day + 1) : new Date(year, month, 1)
+  const from = start.toISOString().slice(0, 16)
+  const until = end.toISOString().slice(0, 16)
+  return {
+    ...range,
+    from: range.from > from ? range.from : from,
+    until: range.until < until ? range.until : until,
+  }
 }
 
 export function countTickets(rows) {
@@ -29,7 +45,7 @@ export function ticketGroups(tickets) {
   }
 
   return {
-    'New tickets': tickets.filter((ticket) => ticket.status === 'New'),
+    'Completed tickets': tickets.filter((ticket) => ticket.status === 'Completed'),
     'Pending tickets': tickets.filter((ticket) => ticket.status === 'Pending'),
     'Last month': previousPeriod(month, 1),
     'Last quarter': previousPeriod(quarter, 3),

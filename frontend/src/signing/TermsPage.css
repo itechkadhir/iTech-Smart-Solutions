@@ -1,0 +1,116 @@
+.tickets.signing-terms {
+  --terms-border: color-mix(in srgb, var(--accent) 62%, var(--outline));
+  width: min(680px, 96vw);
+  max-height: 96dvh;
+  margin: 2dvh auto;
+  padding: 0;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  overflow: hidden;
+  border: 1px solid var(--terms-border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--ticket-value-size);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.signing-terms :is(.terms-title, .terms-company, .terms-back) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+}
+.signing-terms .terms-title {
+  background: #083e32;
+  color: white;
+  padding-block: 6px;
+}
+.signing-terms h1 {
+  margin: 0;
+  font-size: var(--editor-title-size);
+  line-height: 1.25;
+}
+.signing-terms svg {
+  flex: none;
+}
+.tickets.signing-terms button {
+  font-size: inherit;
+  font-weight: 650;
+  height: auto;
+  min-height: 40px;
+  padding: 7px 12px;
+}
+.signing-terms .terms-title button {
+  margin-left: auto;
+}
+.signing-terms .terms-company {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--outline);
+  font-weight: 650;
+}
+.signing-terms span {
+  flex: none;
+  background: var(--hover);
+  color: var(--accent);
+  border-radius: 6px;
+  padding: 4px 10px;
+  min-width: 32px;
+  text-align: center;
+  font-size: var(--column-label-size);
+}
+.signing-terms ol {
+  padding: 12px clamp(8px, 2vw, 16px);
+  margin: 0;
+  overflow: auto;
+  list-style: none;
+}
+.signing-terms li {
+  border: 1px solid var(--terms-border);
+  border-radius: 8px;
+}
+.signing-terms li + li {
+  margin-top: 8px;
+}
+.tickets.signing-terms li button {
+  width: 100%;
+  text-align: left;
+  gap: 14px;
+  padding-block: 6px;
+}
+.signing-terms li svg {
+  margin-left: auto;
+  color: var(--accent);
+}
+.signing-terms li:has([aria-expanded='true']) {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.signing-terms [aria-expanded='true'] {
+  background: var(--selected);
+  border-radius: 8px 8px 0 0;
+}
+.signing-terms [aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.tickets.signing-terms li p {
+  padding: 10px 16px;
+  font: inherit;
+  color: inherit;
+}
+.signing-terms .terms-back {
+  flex-wrap: wrap;
+  border-top: 1px solid var(--border);
+}
+.signing-terms .terms-back button {
+  border: 1px solid var(--terms-border);
+  color: var(--accent);
+}
+@media (max-height: 450px) {
+  .tickets.signing-terms {
+    display: block;
+    max-height: none;
+  }
+}

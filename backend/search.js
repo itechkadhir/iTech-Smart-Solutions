@@ -1,13 +1,12 @@
-import { recordPageSize, serviceCallTypes } from '../shared/recordOptions.mjs'
+import { customerRegisterBatchSize, recordPageSize, serviceCallTypes, ticketBatchSize, ticketHistorySize } from '../shared/recordOptions.mjs'
 import { customerKey } from '../shared/customerKey.mjs'
-import { orderBy, seekAfter, ticketFilters, ticketOrder } from './recordOrder.js'
+import { orderBy, seekAfter, ticketFilters, ticketOrder, ticketStatusSql } from './recordOrder.js'
 
 const customerFields =
   'c.serial, c.customer, c.type, c.name, c.contact, c.mobile, c.email, c.gst, c.address, c.whatsapp'
 const ticketFields =
   'id, customer, name, mobile, email, historyKey, department, priority, requestType, issue, date, status'
 const directorySize = 64
-const ticketSize = 60
 
 // All identifiers here are constants. Search text is bound as data, including
 // literal %, _ and backslashes. Binary comparison keeps accents significant.
@@ -35,6 +34,7 @@ function predicates({ term, mobile, name }) {
   }
   function quick(alias) {
     const columns = ['customer', 'name', 'email', 'mobile']
+    if (alias === 't') columns.push('id')
     if (alias === 'c') columns.push('contact', 'whatsapp', 'address', 'gst')
     const any = columns.map((key) => contains(alias + '.' + key, term))
     const digits = /^[+()\d\s.-]+$/.test(term) && term.replace(/\D/g, '')
@@ -49,7 +49,7 @@ function predicates({ term, mobile, name }) {
 
 export async function searchCustomers(db, search, before, history) {
   const { advanced, quick, bind, values } = predicates(search)
-  const size = search.paged ? recordPageSize : directorySize
+  const size = search.paged ? recordPageSize : search.register ? customerRegisterBatchSize : directorySize
   const tests = advanced('c')
   if (search.term) tests.push(quick('c'))
   if (history) tests.push('c.hiddenFromHistory = 0')
@@ -72,7 +72,7 @@ export async function searchCustomers(db, search, before, history) {
   const [rows] = await db.execute(
     `SELECT ${customerFields}, p.matches, ${nameKey} AS nameKey FROM (
        SELECT c.serial, ${count} AS matches FROM customers c ${where}
-       ORDER BY ${order} LIMIT ${size + 1}
+       ORDER BY ${order} LIMIT ${size + 1} OFFSET ${((search.batch ?? 1) - 1) * size}
      ) p JOIN customers c ON c.serial = p.serial ORDER BY ${order}`,
     values,
   )
@@ -105,6 +105,13 @@ export async function ticketPage(db, ids, format) {
   return ids.map((id) => byId.get(id)).filter(Boolean)
 }
 
+export async function recentTickets(db, format) {
+  const [rows] = await db.query(
+    `SELECT ${ticketFields} FROM tickets ORDER BY createdAt DESC, id DESC LIMIT 4`,
+  )
+  return rows.map(format)
+}
+
 export async function searchTickets(db, search, format) {
   const { values, advanced, quick, bind } = predicates(search)
   const tests = advanced('t')
@@ -117,9 +124,13 @@ export async function searchTickets(db, search, format) {
       (SELECT c.customer FROM customers c WHERE ${customer.join(' AND ')}))`)
   }
   tests.push(...ticketFilters(search, bind))
-  for (const key of ['status', 'department']) {
-    if (search[key]) tests.push(`BINARY t.${key} = ${bind(search[key])}`)
+  if (search.requestTypes?.length) {
+    const types = [...search.requestTypes]
+    if (types.includes('Service request')) types.push('Service request / Calls')
+    tests.push('BINARY t.requestType IN (' + types.map(bind).join(',') + ')')
   }
+  if (search.status) tests.push(`BINARY (${ticketStatusSql}) = ${bind(search.status)}`)
+  if (search.department) tests.push('BINARY t.department = ' + bind(search.department))
   if (serviceCallTypes.includes(search.requestType)) {
     tests.push(`EXISTS (
       SELECT 1 FROM service_reports r WHERE r.ticketId = t.id
@@ -131,7 +142,7 @@ export async function searchTickets(db, search, format) {
     if (search.requestType === 'Service request') types.push('Service request / Calls')
     tests.push(`BINARY t.requestType IN (${types.map(bind).join(',')})`)
   }
-  if (search.groupStatus) tests.push('t.status = ' + bind(search.groupStatus))
+  if (search.groupStatus) tests.push(`${ticketStatusSql} = ${bind(search.groupStatus)}`)
   if (search.from) tests.push('t.date >= ' + bind(search.from))
   if (search.until) tests.push('t.date < ' + bind(search.until))
   const where = tests.length ? 'WHERE ' + tests.join(' AND ') : ''
@@ -147,9 +158,11 @@ export async function searchTickets(db, search, format) {
     const [keys] = await db.execute('SELECT t.id ' + ordered, values)
     return keys.map((row) => row.id)
   }
+  const size = search.requestTypes ? recordPageSize : ticketBatchSize
   const [rows] = await db.execute(
     `SELECT ${ticketFields}, p.matches FROM (
-       SELECT t.id AS job, COUNT(*) OVER () AS matches ${ordered} LIMIT ${ticketSize}
+       SELECT t.id AS job, COUNT(*) OVER () AS matches ${ordered} LIMIT ${size}
+       OFFSET ${((search.batch ?? 1) - 1) * size}
      ) p JOIN tickets t ON t.id = p.job ORDER BY ${order}`,
     values,
   )
@@ -166,8 +179,26 @@ export async function ticketHistory(db, key, options = {}) {
     values.push(value)
     return '?'
   })
+  if (options.batch) {
+    const size = ticketHistorySize
+    const offset = (options.batch - 1) * size
+    if (!customer) {
+      // Legacy customer names need the original JS matching rules.
+      const all = await ticketHistory(db, key, { ...options, batch: undefined })
+      return { rows: all.slice(offset, offset + size), total: all.length }
+    }
+    const [rows] = await db.execute(
+      `SELECT id, date, priority, ${ticketStatusSql} AS status, COUNT(*) OVER () AS matches
+       FROM tickets t WHERE (customer = BINARY ? OR (customer = '' AND historyKey = BINARY ?))
+       ${filters.map(condition => 'AND ' + condition).join(' ')}
+       ORDER BY ${orderBy(ticketOrder(options.sort))} LIMIT ${size} OFFSET ${offset}`,
+      values,
+    )
+    return { rows: rows.map(({ id, date, priority, status }) => ({ id, date, priority, status })),
+      total: rows[0]?.matches ?? 0 }
+  }
   if (options.paged) {
-    const columns = 'id, date, priority, status'
+    const columns = `id, date, priority, ${ticketStatusSql} AS status`
     if (customer) {
       const linked = "(customer = BINARY ? OR (customer = '' AND historyKey = BINARY ?))"
       return readTicketPage(db, options, [linked, ...filters], values, columns)
@@ -186,7 +217,7 @@ export async function ticketHistory(db, key, options = {}) {
     )
   }
   const [rows] = await db.execute(
-    `SELECT id, customer, name, email, mobile, historyKey, date, priority, status
+    `SELECT id, customer, name, email, mobile, historyKey, date, priority, ${ticketStatusSql} AS status
        FROM tickets t
       WHERE (customer = BINARY ? OR (customer = '' AND historyKey = BINARY ?))
         ${filters.map((condition) => 'AND ' + condition).join(' ')}

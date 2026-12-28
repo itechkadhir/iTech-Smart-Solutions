@@ -2,6 +2,8 @@ import { createRoot } from 'react-dom/client'
 import '../index.css'
 import '../tickets.css'
 import SigningPage from './SigningPage.jsx'
+import TermsPage from './TermsPage.jsx'
+import { WarrantyLink } from '../WarrantyTerms.jsx'
 
 const container = document.getElementById('root')
 const instructions = container.firstElementChild
@@ -19,7 +21,7 @@ async function submit(action, fields) {
   })
   const data = await response.json()
   if (!response.ok) throw new Error(data.error)
-  if (action !== 'review') token = ''
+  if (action !== 'review' && action !== 'warranty/review') token = ''
   return data
 }
 
@@ -39,6 +41,12 @@ function openLink() {
   // Remove the token from history without sending it in the request URL.
   history.replaceState(null, '', location.pathname)
   const agreement = fragment.startsWith('ticket.')
+  if (/^warranty\.[\w-]{1,512}\.[\w-]{43}$/.test(fragment)) {
+    token = fragment.slice('warranty.'.length)
+    root = createRoot(container)
+    root.render(<WarrantyLink submit={(action, fields) => submit('warranty/' + action, fields)} />)
+    return
+  }
   const value = agreement ? fragment.slice('ticket.'.length) : fragment
   if (!/^[\w-]{43}$/.test(value)) return
   token = value
@@ -46,7 +54,11 @@ function openLink() {
   root.render(<SigningPage submit={submit} agreement={agreement} />)
 }
 
-window.addEventListener('pagehide', clearPage)
-// A mail app can reuse a tab and navigate only to a new URL fragment.
-window.addEventListener('hashchange', openLink)
-openLink()
+if (['?terms=service', '?terms=warranty', '?terms=amc'].includes(location.search)) {
+  createRoot(container).render(<TermsPage warranty={location.search === '?terms=warranty'} amc={location.search === '?terms=amc'} />)
+} else {
+  window.addEventListener('pagehide', clearPage)
+  // A mail app can reuse a tab and navigate only to a new URL fragment.
+  window.addEventListener('hashchange', openLink)
+  openLink()
+}

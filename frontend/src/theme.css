@@ -39,7 +39,7 @@
   border: 1px solid var(--outline);
   border-radius: 9px;
   color: var(--accent);
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-text-scale));
   font-weight: 550;
   letter-spacing: normal;
 }

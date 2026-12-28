@@ -1,6 +1,7 @@
 import express from 'express'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
+import { sendTerms } from '../termsPdf.js'
 import { check, fields, handleError, validateSubmission } from './validation.js'
 
 const site = fileURLToPath(new URL('../../frontend/tmp/signing/', import.meta.url))
@@ -49,6 +50,19 @@ export function publicSite(transfers, config, root = site) {
     next()
   })
   app.get('/sign', (req, res) => res.sendFile(join(root, 'sign.html')))
+  if (config.warranty) {
+    app.get('/sign/warranty-terms.pdf', (_, res) =>
+      sendTerms(res, new URL('../warrantyTerms.pdf', import.meta.url)))
+    app.post('/sign/warranty/:action', limit(), (req, res, next) => {
+      check(req.get('origin') === config.origin && req.is('application/json') &&
+        ['review', 'sign'].includes(req.params.action), 'Invalid request.', 403)
+      next()
+    }, express.json({ limit: '96kb', inflate: false }), async (req, res) => {
+      fields(req.body, req.params.action === 'review' ? ['token'] : ['token', 'name', 'consent', 'strokes', 'warrantyVersion'])
+      check(config.warranty.customer)
+      res.json(await config.warranty.customer(req.params.action, req.body))
+    })
+  }
   app.use(
     '/assets',
     express.static(join(root, 'assets'), { index: false, redirect: false }),

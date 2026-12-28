@@ -2,6 +2,11 @@
   width: min(760px, 94vw);
 }
 
+.service-report .customer-dialog.option-popup {
+  max-width: calc(100% - 48px);
+  max-height: calc(90dvh - 16px);
+}
+
 .service-report[open] {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -12,7 +17,7 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: clamp(16px, 4vw, 26px);
-  font-size: 14px;
+  font-size: var(--ticket-value-size);
   overflow-wrap: anywhere;
 }
 
@@ -20,7 +25,6 @@
   margin: 22px 0 14px;
   padding-top: 18px;
   border-top: 1px solid var(--border);
-  font-size: 15px;
   color: var(--accent);
 }
 
@@ -32,6 +36,7 @@
   gap: 16px;
 }
 
+.report-editor[data-customer-type="Individual"] [data-field="email"]:nth-child(odd),
 .report-editor [data-field="issue"],
 .report-editor [data-field="address"],
 .report-wide,
@@ -42,7 +47,6 @@
 
 .report-editor dt {
   color: var(--muted);
-  font-size: 12px;
 }
 
 .report-editor dd {
@@ -58,7 +62,6 @@
 .report-grid select {
   font: inherit;
   font-weight: 420;
-  font-size: 14px;
   background: var(--input);
   color: inherit;
   border: 1px solid var(--outline);
@@ -117,7 +120,7 @@
 }
 
 .report-total strong {
-  font-size: 18px;
+  font-size: var(--section-title-size);
   color: var(--accent);
 }
 

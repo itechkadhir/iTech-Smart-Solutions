@@ -1,12 +1,14 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
+  ArrowRight,
+  Plus,
   CalendarDays,
   CalendarRange,
   Check,
   ChevronDown,
   ChevronRight,
   Clock3,
-  TicketPlus,
+  TicketCheck,
 } from 'lucide-react'
 import {
   completionSummary,
@@ -17,9 +19,13 @@ import {
 } from './tickets.js'
 import LayoutGrip, { useLayoutOrder } from './LayoutGrip.jsx'
 import './tickets.css'
+import { TicketActions } from './TicketActions.jsx'
+import { adapterFor } from './tc/adapter.js'
+import { requestLabel } from '../../shared/recordOptions.mjs'
+import './Dashboard.css'
 
 const icons = {
-  'New tickets': TicketPlus,
+  'Completed tickets': TicketCheck,
   'Pending tickets': Clock3,
   'Last month': CalendarDays,
   'Last quarter': CalendarRange,
@@ -30,10 +36,10 @@ function TicketOverview({ tickets, onOpenGroup, onMove }) {
   const shortcuts = useLayoutOrder('shortcuts', Object.keys(groups))
 
   return (
-    <section className="panel" data-layout-item="overview">
-      <div className="line">
+    <section className="dash-counts" data-layout-item="overview">
+      <div className="dash-handle">
         <LayoutGrip label="Ticket overview" onMove={onMove} />
-        <h2>Ticket overview</h2>
+        <h2 className="dash-sr">Ticket overview</h2>
       </div>
       {shortcuts.order.map(label => {
         const Icon = icons[label]
@@ -45,9 +51,8 @@ function TicketOverview({ tickets, onOpenGroup, onMove }) {
               className="metric"
               onClick={() => onOpenGroup(label)}
             >
-              <Icon size={18} aria-hidden="true" />
-              {label}
-              <strong>{countTickets(groups[label])}</strong>
+              <Icon size={40} aria-hidden="true" />
+              <span>{label}<strong>{countTickets(groups[label])}</strong></span>
               <ChevronRight size={16} aria-hidden="true" />
             </button>
           </div>
@@ -154,7 +159,7 @@ function OverallCompletion({ tickets, onMove }) {
   const summary = valid ? completionSummary(tickets, start, end) : null
 
   return (
-    <section className="panel" data-layout-item="completion">
+    <section className="panel dash-progress">
       <div className="line">
         <LayoutGrip label="Overall completion" onMove={onMove} />
         <h2>Overall completion</h2>
@@ -196,13 +201,13 @@ function OverallCompletion({ tickets, onMove }) {
               className="ring"
               style={{ '--progress': summary.percent + '%' }}
             >
-              <strong>{summary.percent}%</strong>
+              <strong>{summary.percent}%<small>Completed</small></strong>
             </div>
-            <span>
-              {summary.total
-                ? `${summary.completed} of ${summary.total} completed`
-                : 'No tickets for this period'}
-            </span>
+            <dl>
+              <div><dt>Total tickets</dt><dd>{summary.total}</dd></div>
+              <div><dt>Completed</dt><dd>{summary.completed}</dd></div>
+              <div><dt>Open tickets</dt><dd>{summary.total - summary.completed}</dd></div>
+            </dl>
           </>
         ) : (
           <p>End date must be on or after the start date.</p>
@@ -212,12 +217,103 @@ function OverallCompletion({ tickets, onMove }) {
   )
 }
 
-export default function Dashboard({ tickets, onOpenGroup }) {
+function ScheduleItems({ policy, revoke }) {
+  const [items, setItems] = useState()
+  useEffect(() => {
+    const controller = new AbortController()
+    const timer = setTimeout(async () => {
+      try {
+        const rows = await adapterFor(policy, revoke, controller.signal).getToday()
+        if (!controller.signal.aborted) setItems(rows)
+      } catch {
+        if (!controller.signal.aborted) setItems(null)
+      }
+    }, 0)
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [policy, revoke])
+
+  if (items === undefined) return <p role="status">Loading schedule…</p>
+  if (!items) return <p role="alert">Could not load today’s schedule.</p>
+  if (!items.length) return <p>No open tasks scheduled for today.</p>
+  return items.map(({ id, title, list, start }) => (
+    <a key={id} className="dash-task" href={'#tasks/' + id}>
+      <small>{start === null ? 'All day' :
+        new Date(2000, 0, 1, 0, start).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</small>
+      <span title={title}>{title}<small>{list || 'Tasks'}</small></span>
+      <ChevronRight size={14} />
+    </a>
+  ))
+}
+
+function Schedule({ policy, revoke }) {
+  return (
+    <section className="panel dash-schedule">
+      <div className="line">
+        <h2>Today’s schedule</h2>
+        {policy && <a href="#calendar">View calendar <ArrowRight size={15} /></a>}
+      </div>
+      {policy ? <ScheduleItems key={policy.binding} policy={policy} revoke={revoke} />
+        : <p>{policy === undefined ? 'Loading schedule…' : 'Calendar unavailable.'}</p>}
+    </section>
+  )
+}
+
+function RecentTickets({ rows, onOpenGroup }) {
+  function view(ticket) {
+    onOpenGroup('', { mode: 'view', ticket })
+  }
+  return (
+    <section className="panel dash-recent">
+      <div className="line">
+        <h2>Recent tickets</h2>
+        <button onClick={() => onOpenGroup('')}>View all tickets <ArrowRight size={15} /></button>
+      </div>
+      {!rows?.length ? <p>{rows ? 'No tickets yet.' : 'Recent tickets unavailable.'}</p> : (
+        <table aria-label="Recent tickets">
+          <thead><tr>
+            <th>Ticket Number</th><th>Customer</th><th>Request</th><th>Priority</th><th>Status</th>
+            <th><span className="dash-sr">Actions</span></th>
+          </tr></thead>
+          <tbody>
+            {rows.map(row => {
+              const ticket = { ...row, date: new Date(row.date) }
+              const issue = ticket.issue || requestLabel(ticket.requestType)
+              return (
+                <tr key={ticket.id}>
+                  <td><button onClick={() => view(ticket)} title={ticket.id}>
+                    {String(ticket.id).startsWith('#') ? ticket.id : '#' + ticket.id}
+                  </button></td>
+                  <td title={ticket.name}>{ticket.name || 'Unnamed customer'}</td>
+                  <td title={issue}>{issue}</td>
+                  <td>{ticket.priority || '—'}</td>
+                  <td><span data-state={ticket.status}>{ticket.status}</span></td>
+                  <td><TicketActions ticket={ticket} onViewTickets={view}
+                    onAction={action => onOpenGroup('', action)} /></td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      )}
+    </section>
+  )
+}
+
+export default function Dashboard({ tickets, recent, onOpenGroup, policy, revoke }) {
   const panels = useLayoutOrder('dashboard', ['overview', 'completion'])
 
   return (
-    <div className="tickets">
-      <h1>Dashboard</h1>
+    <div className="tickets dashboard-home">
+      <div className="line dash-title">
+        <div>
+          <h1>Dashboard</h1>
+          <p>{new Date().toLocaleDateString('en-GB', { dateStyle: 'full', timeZone: policy?.zone })}</p>
+        </div>
+        <a href="#new-ticket"><Plus size={17} /> New Ticket</a>
+      </div>
       <div className="overview">
         {panels.order.map(id => id === 'overview' ? (
           <TicketOverview
@@ -227,9 +323,13 @@ export default function Dashboard({ tickets, onOpenGroup }) {
             onMove={panels.move}
           />
         ) : (
-          <OverallCompletion key={id} tickets={tickets} onMove={panels.move} />
+          <div key={id} className="dash-middle" data-layout-item="completion">
+            <OverallCompletion tickets={tickets} onMove={panels.move} />
+            <Schedule policy={policy} revoke={revoke} />
+          </div>
         ))}
       </div>
+      <RecentTickets rows={recent} onOpenGroup={onOpenGroup} />
     </div>
   )
 }

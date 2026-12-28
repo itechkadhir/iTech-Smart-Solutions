@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { check, consent, digest, invalid, tokenHash } from './validation.js'
 import { snapshotOf } from './snapshot.js'
 import { serviceTerms } from '../../frontend/src/serviceTerms.js'
+import { amcConsent } from '../../frontend/src/amcCoverage.js'
 
 function write(stream, event) {
   stream.write(JSON.stringify(event) + '\n')
@@ -18,7 +19,7 @@ async function readReport(db, id) {
   return { ...snapshotOf(row), created: String(row.createdAt) }
 }
 
-// Report signatures remain transient. Ticket signatures wait here until the
+// Staff save report signatures before acknowledging receipt. Ticket signatures wait here until the
 // approved draft is consumed, cancelled, disconnected or expired.
 const ticketConsent = {
   version: 2,
@@ -65,12 +66,12 @@ export function liveTransfers(db, config) {
     return snapshot
   }
 
-  async function open(ticketId, stream) {
+  async function open(ticketId, stream, notifyOnly = false) {
     const { snapshot, hash, created } = await readReport(db, ticketId)
     if (stream.destroyed) return
     const previous = byTicket.get(snapshot.ticket.id)
     if (previous) close(previous, 'replaced')
-    begin({ ticketId: snapshot.ticket.id, hash, created }, stream, snapshot)
+    begin({ ticketId: snapshot.ticket.id, hash, created, notifyOnly }, stream, snapshot)
   }
 
   function agreementOrigin() {
@@ -79,9 +80,9 @@ export function liveTransfers(db, config) {
 
   function openAgreement(draft, values, lines, stream, recipient, device = false) {
     if (stream.destroyed) return
-    const { name, contact, requestType, serviceCategory, issue } = values
+    const { name, contact, requestType, issue } = values
     const summary = {
-      name, contact, requestType, serviceCategory, issue,
+      name, contact, requestType, issue,
       terms: serviceTerms,
       promisedAt: draft.promisedAt || null,
       approximateServiceCharge: values.approximateServiceCharge,
@@ -138,6 +139,7 @@ export function liveTransfers(db, config) {
       origin: session.origin || config.origin,
       preview: session.summary ? !session.origin : config.preview,
       smtp: config.smtp,
+      ...(session.notifyOnly && { notifyOnly: true }),
       snapshot,
     })
   }
@@ -180,7 +182,7 @@ export function liveTransfers(db, config) {
       if (!session.viewed) write(session.stream, { type: 'viewed' })
       session.viewed = true
       if (session.summary) return ticketReview(session)
-      return { snapshot, consent, expiresAt: session.expiresAt }
+      return { snapshot, consent: snapshot.report.amc ? amcConsent : consent, expiresAt: session.expiresAt }
     }
     check(session.viewed, session.summary ? 'Review the ticket first.' : 'Review the report before continuing.')
     return submit(session, action, input)

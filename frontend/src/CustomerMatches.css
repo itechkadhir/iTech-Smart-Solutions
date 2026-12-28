@@ -6,7 +6,7 @@
 
 .customer-matches h3 {
   margin: 0 0 6px;
-  font-size: 16px;
+  font-size: calc(16px * var(--ui-text-scale));
   letter-spacing: -0.3px;
 }
 
@@ -17,7 +17,7 @@
   gap: 12px;
   padding: 14px 0;
   overflow-wrap: anywhere;
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-text-scale));
 }
 
 .customer-match + .customer-match {
@@ -38,4 +38,25 @@
   .tickets .customer-match button {
     width: 100%;
   }
+}
+
+.ticket-customer-lookup .directory-search {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.ticket-customer-lookup .directory-search input[type="search"] {
+  padding-left: 38px;
+}
+
+.ticket-customer-lookup .customer-matches {
+  max-height: min(36dvh, 320px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px 4px;
+  margin-top: 6px;
+}
+
+.ticket-customer-lookup .customer-match > div {
+  min-width: 0;
 }

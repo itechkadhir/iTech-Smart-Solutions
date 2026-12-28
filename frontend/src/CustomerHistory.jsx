@@ -1,39 +1,102 @@
 import { useState } from 'react'
-import RecordTools from './RecordTools.jsx'
-import { Eye } from 'lucide-react'
+import { FileText, History, Mail, MapPin, Phone, UserRound } from 'lucide-react'
 import CustomerDialog from './CustomerDialog.jsx'
+import CustomerPages from './CustomerPages.jsx'
+import RecordTools from './RecordTools.jsx'
 import { customerFields } from './customerWorkbook.js'
-import { useRecordPage } from './usePages.js'
-import Pagination from './Pagination.jsx'
+import { useBatchedList } from './usePages.js'
+import { customerActivitySize as pageSize } from '../../shared/recordOptions.mjs'
+import './CustomerHistory.css'
 
-const dateFormat = new Intl.DateTimeFormat('en-IN', {
-  dateStyle: 'medium',
-  timeStyle: 'short',
+const icons = { contact: UserRound, mobile: Phone, email: Mail, gst: FileText, address: MapPin }
+const dateFormat = new Intl.DateTimeFormat('en-GB', {
+  day: '2-digit', month: 'short', year: 'numeric',
+})
+const timeFormat = new Intl.DateTimeFormat('en-US', {
+  hour: '2-digit', minute: '2-digit', hour12: true,
 })
 
-function Activity({ serial, options }) {
-  const filtered = options.sort || options.statuses?.length || options.priorities?.length
-  const { records, loading, error, retry, pagination } = useRecordPage(
-    `/customers/${serial}/history`,
-    { params: options },
-  )
-  if (error)
-    return (
-      <div
-        role="alert"
-        className="line"
-      >
-        {error}
-        <button onClick={retry}>Retry</button>
-      </div>
-    )
+function Profile({ customer }) {
+  const name = customer.name || customer.contact || 'Unnamed customer'
+  const initials = name.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toUpperCase()
   return (
     <>
-      <Pagination label="Customer ticket history pages" pagination={pagination} />
-      {loading ? (
+      <div className="history-identity">
+        <span aria-hidden="true">{initials}</span>
+        <h3>{name}</h3>
+        <b data-type={customer.type}>{customer.type}</b>
+      </div>
+      <dl>
+        {customerFields.map(({ key, label }) => {
+          if (key === 'name' || (key === 'gst' && customer.type === 'Individual')) return null
+          const Icon = icons[key]
+          const value = key === 'mobile'
+            ? customer.mobile?.replace(/^(\d{5})(\d{5})$/, '$1 $2')
+            : customer[key]
+          return (
+            <div key={key}>
+              <Icon aria-hidden="true" strokeWidth={1.7} />
+              <dt>{label}</dt>
+              <dd>{value || '—'}</dd>
+            </div>
+          )
+        })}
+      </dl>
+    </>
+  )
+}
+
+function ActivityRows({ records }) {
+  return (
+    <table className="customer-activity">
+      <thead>
+        <tr><th>Ticket Number</th><th>Issue</th><th>Date &amp; time</th><th>Status</th></tr>
+      </thead>
+      <tbody>
+        {records.map(({ reference, description, occurred, status }) => {
+          const date = new Date(occurred)
+          return (
+            <tr key={reference}>
+              <th scope="row">{/^\d+$/.test(reference) ? '#' : ''}{reference}</th>
+              <td>{description || '—'}</td>
+              <td><time dateTime={occurred}>{dateFormat.format(date)}, {timeFormat.format(date)}</time></td>
+              <td><span data-status={status}>{status}</span></td>
+            </tr>
+          )
+        })}
+      </tbody>
+    </table>
+  )
+}
+
+function Activity({ serial }) {
+  const [options, setOptions] = useState({})
+  const list = useBatchedList(`/customers/${serial}/history`, { params: options, size: pageSize })
+  const { rows: records, loading, total, error, retry } = list
+  const filtered = options.statuses?.length || options.priorities?.length
+  return (
+    <>
+      <div className="line activity-toolbar">
+        <h3>Ticket history <span>{loading || error ? '…' : total}</span></h3>
+        <RecordTools
+          module="activity"
+          defaultLabel="Newest first"
+          options={options}
+          onChange={setOptions}
+        />
+      </div>
+      {error ? (
+        <div role="alert" className="line">
+          {error}
+          <button onClick={retry}>Retry</button>
+        </div>
+      ) : loading ? (
         <p role="status">Loading history…</p>
       ) : records.length ? (
-        <ActivityRows records={records} />
+        <>
+          <ActivityRows records={records} />
+          <CustomerPages directory={list} size={pageSize} item="ticket" label="Customer ticket history pages" />
+        </>
       ) : (
         <p>{filtered ? 'No matching tickets' : 'No tickets yet.'}</p>
       )}
@@ -41,50 +104,12 @@ function Activity({ serial, options }) {
   )
 }
 
-function ActivityRows({ records }) {
-  return (
-    <ol className="customer-activity">
-      {records.map(({ reference, description, occurred, status }) => (
-        <li key={reference}>
-          <div className="line">
-            <strong>Ticket · {reference}</strong>
-            <time dateTime={occurred}>
-              {dateFormat.format(new Date(occurred))}
-            </time>
-          </div>
-          <p>
-            {status}
-            {description && ' · ' + description}
-          </p>
-        </li>
-      ))}
-    </ol>
-  )
-}
-
 export default function CustomerHistory({ customer, onClose }) {
-  const [options, setOptions] = useState({})
   return (
-    <CustomerDialog
-      title="Customer details"
-      icon={Eye}
-      className="customer-view"
-      onClose={onClose}
-    >
+    <CustomerDialog title="Customer history" icon={History} className="customer-view" onClose={onClose}>
       <div className="customer-record">
-        <dl>
-          {customerFields.map(({ key, label }) => (
-            <div key={key}>
-              <dt>{label}</dt>
-              <dd>{customer[key] || '—'}</dd>
-            </div>
-          ))}
-        </dl>
-        <div className="line activity-toolbar">
-          <h3>Ticket history</h3>
-          <RecordTools module="activity" options={options} onChange={setOptions} />
-        </div>
-        <Activity serial={customer.serial} options={options} />
+        <Profile customer={customer} />
+        <Activity serial={customer.serial} />
       </div>
     </CustomerDialog>
   )

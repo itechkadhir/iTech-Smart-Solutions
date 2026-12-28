@@ -1,7 +1,8 @@
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
-import { PDFDocument, StandardFonts } from 'pdf-lib'
+import { PDFDocument, StandardFonts, rgb } from 'pdf-lib'
 import { reportDefinition } from '../../frontend/src/reportDefinition.js'
+import { appendAmcPages } from '../../frontend/src/amcPdfPages.js'
 
 const frontend = createRequire(new URL('../../frontend/package.json', import.meta.url))
 const pdfMake = frontend('pdfmake')
@@ -20,24 +21,25 @@ pdfMake.addFonts({
   Currency: { normal: currency, bold: currency },
 })
 
+export async function renderReceipt(definition) {
+  const { amcVersion, ...body } = definition
+  const bytes = await pdfMake.createPdf({ ...body, images: { logo } }).getBuffer()
+  if (!amcVersion) return bytes
+  const terms = readFileSync(new URL('../amcTerms.pdf', import.meta.url))
+  return Buffer.from(await appendAmcPages({ PDFDocument, rgb }, bytes, terms, amcVersion))
+}
+
 export async function preparePdf({ ticket, report, amounts, terms }) {
   const definition = reportDefinition(ticket, report, amounts, logo, terms)
-  const signature = definition.content.find(
-    (node) => node.columns?.[0]?.text === 'Signature & Seal',
-  )
-  signature.id = 'signature-block'
-  signature.columns[0].id = 'signature-space'
   let anchor
   definition.pageBreakBefore = (node) => {
-    // Keep the ink and its caption together above the original footer.
-    if (node.id === 'signature-block') return node.startPosition.top > 720
     if (node.id === 'signature-space') {
       const { pageNumber, top, left } = node.startPosition
-      anchor = { page: pageNumber - 1, top, left: left + 207 }
+      anchor = { page: pageNumber - 1, top, left, layout: 'customer-left' }
     }
     return false
   }
-  const pdf = await pdfMake.createPdf(definition).getBuffer()
+  const pdf = await renderReceipt(definition)
   if (!anchor || anchor.top < 42 || anchor.top > 720)
     throw Error('Invalid signature bounds')
   return { pdf, anchor }
@@ -77,16 +79,17 @@ export async function stampPdf(original, anchor, input, reference, now) {
   const label = [...name].every((c) => font.getCharacterSet().includes(c.codePointAt(0)))
     ? name
     : ''
+  const stacked = anchor.layout === 'customer-left'
   const lines = [
-    'Electronic acknowledgement',
+    ...(!stacked ? ['Electronic acknowledgement'] : []),
     label,
-    now.slice(0, 19) + ' UTC',
+    (stacked ? 'Signed at: ' : '') + now.slice(0, 19) + ' UTC',
     'Ref. ' + reference,
   ]
   lines.forEach((text, index) => {
     if (!text) return
     const size = Math.min(8, (165 * 8) / font.widthOfTextAtSize(text, 8))
-    page.drawText(text, { font, x: anchor.left + 136, y: y - 8 - index * 11, size })
+    page.drawText(text, { font, x: anchor.left + (stacked ? 0 : 136), y: y - (stacked ? 56 : 8) - index * 11, size })
   })
   return Buffer.from(await doc.save())
 }

@@ -1,6 +1,10 @@
 import { useRef, useState } from 'react'
-import { Star } from 'lucide-react'
-import { ticketAmountFields } from '../../../shared/recordOptions.mjs'
+import { ExternalLink, FileText, Package, PenLine, Star, Ticket } from 'lucide-react'
+import { requestLabel, serviceLabel, ticketAmountFields } from '../../../shared/recordOptions.mjs'
+import { serviceTerms } from '../serviceTerms.js'
+import { warrantyTerms } from '../warrantyTerms.js'
+import { amcTerms } from '../amcTerms.js'
+import { coverageNote, amcConsent } from '../amcCoverage.js'
 import logo from '../assets/itech-smart.png'
 import SignaturePad from './SignaturePad.jsx'
 import './customer.css'
@@ -11,7 +15,7 @@ function ServiceRating() {
     <div role="radiogroup" aria-label="Service rating" className="service-rating">
       <span>Service rating (optional)</span>
       <div>
-        {[1, 2, 3, 4, 5].map(value => (
+        {[1, 2, 3, 4, 5].map((value) => (
           <label key={value}>
             <input
               type="radio"
@@ -25,7 +29,9 @@ function ServiceRating() {
           </label>
         ))}
         {rating > 0 && (
-          <button type="button" onClick={() => setRating(0)}>Clear rating</button>
+          <button type="button" onClick={() => setRating(0)}>
+            Clear rating
+          </button>
         )}
       </div>
     </div>
@@ -35,20 +41,25 @@ function ServiceRating() {
 function Report({ data }) {
   const { ticket, report, amounts, terms } = data.snapshot
   const rows = [
-    ['Ticket ID', ticket.id],
+    ['Service type', serviceLabel(report.serviceType)],
+    ['Product', report.product],
+    ['Issue', ticket.issue],
+    ['Action taken', report.action],
     ['Service report number', report.serial],
+    ...(report.amc ? [
+      ['AMC number', report.amc.number || 'Not recorded'],
+      ['AMC coverage', coverageNote(report.amc, report.date)],
+    ] : []),
     ['Service date', report.date],
-    ['Company name', ticket.name],
+    ['Report time', report.time],
     ['Contact person', ticket.contact],
     ['Address', ticket.address],
     ['Mobile', ticket.mobile],
+    ['WhatsApp number', report.whatsapp],
     ['Email', ticket.email],
-    ['Service product description', report.product],
-    ['Problem reported by the customer', ticket.issue],
-    ['Type of service call', report.serviceType],
-    ['Action taken by the service engineer', report.action],
     ["Service engineer's recommendation", report.recommendation],
-    ...(amounts.lines ?? []).map(line => [
+    ['Status of the service call', report.callStatus],
+    ...(amounts.lines ?? []).map((line) => [
       line.name,
       line.quantity + ' × ' + line.unit + (line.rates ? ' + ' + line.rates : '') + ' = ' + line.total,
     ]),
@@ -62,73 +73,136 @@ function Report({ data }) {
   ]
   return (
     <>
+      <div className="review-card">
+        <h2>
+          <Package />
+          Service Report
+        </h2>
+        <dl>
+          {rows
+            .filter(([, value]) => value)
+            .map(([label, value], index) => (
+              <div key={index}>
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+        </dl>
+      </div>
       <p>
-        This temporary signature goes to the technician's open report. Only a printed or
-        downloaded copy keeps it.
+        Your signature will be saved with this service report and visible to staff who can view it.
         {data.expiresAt &&
-          ' Link expires ' +
-            data.expiresAt.slice(0, 16) +
-            ' UTC or when the report closes.'}
+          ' Link expires ' + data.expiresAt.slice(0, 16) + ' UTC or when the report closes.'}
       </p>
-      <dl>
-        {rows
-          .filter(([, value]) => value)
-          .map(([label, value], index) => (
-            <div key={index}>
-              <dt>{label}</dt>
-              <dd>{value}</dd>
-            </div>
-          ))}
-      </dl>
-      <ServiceTerms terms={terms} />
+      <ServiceTerms terms={terms} warranty={report.warrantyVersion} amc={report.amc} />
     </>
   )
 }
 
-function ServiceTerms({ terms }) {
+function ServiceTerms({ terms, warranty, amc }) {
+  // The tab only loads bundled clauses. If the server and browser versions
+  // differ, keep the reviewed snapshot on screen instead of substituting text.
+  const bundled = amc ? amcTerms : warranty ? warrantyTerms : serviceTerms
+  const label = amc ? 'Click here to read AMC Terms and Conditions' : 'Click Here to Read Terms and Conditions'
+  if (
+    terms.length !== bundled.length ||
+    terms.some(
+      ({ title, description }, index) =>
+        title !== bundled[index].title || description !== bundled[index].description,
+    )
+  ) {
+    return (
+      <details className="review-card">
+        <summary>{label}</summary>
+        <ol>
+          {terms.map(({ title, description }) => (
+            <li key={title}>
+              <strong>{title}: </strong>
+              {description}
+            </li>
+          ))}
+        </ol>
+      </details>
+    )
+  }
   return (
-    <>
-      <h2>Service Terms and Conditions</h2>
-      <ol>
-        {terms.map(({ title, description }) => (
-          <li key={title}>
-            <strong>{title}: </strong>
-            {description}
-          </li>
-        ))}
-      </ol>
-    </>
+    <a
+      className="review-terms"
+      href={amc ? '?terms=amc' : warranty ? '?terms=warranty' : '?terms=service'}
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      <FileText />
+      {label}
+      <ExternalLink size={19} />
+    </a>
+  )
+}
+
+function Identity({ customer, number }) {
+  const initials = customer
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((word) => word[0])
+    .join('')
+    .toUpperCase()
+  return (
+    <div className="review-identity">
+      <span>{initials}</span>
+      {customer}
+      {number && (
+        <strong>
+          <Ticket size={18} />
+          {number}
+        </strong>
+      )}
+    </div>
   )
 }
 
 function TicketSummary({ summary }) {
   const rows = [
-    ['Customer', summary.name],
-    ['Request type', summary.requestType],
-    ['Type', summary.serviceCategory],
+    ['Request type', requestLabel(summary.requestType)],
+    ['Service type', serviceLabel(summary.requestType)],
     ...summary.products.map((line, index) => [
       'Product ' + (index + 1),
       [line.product + ' × ' + line.quantity, line.brand, line.model, line.problem]
-        .filter(Boolean).join(' · '),
+        .filter(Boolean)
+        .join(' · '),
     ]),
     ['Problem or service needed', summary.issue],
-    ['Promised date and time', summary.promisedAt && new Date(summary.promisedAt)
-      .toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'long' })],
+    [
+      'Requested date and time',
+      summary.promisedAt &&
+        new Date(summary.promisedAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'long' }),
+    ],
     ...ticketAmountFields.map(([key, label]) => [label, summary[key]]),
   ]
   return (
     <>
       <p>Hello {summary.contact || summary.name || 'there'}, please review your request.</p>
-      <dl>
-        {rows.filter(([, value]) => value).map(([label, value]) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-      </dl>
+      <div className="review-card">
+        <h2>
+          <Ticket />
+          Customer acknowledgement
+        </h2>
+        <dl>
+          {rows
+            .filter(([, value]) => value)
+            .map(([label, value]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+        </dl>
+      </div>
+      <p>
+        If iTech creates this ticket, your signature will be saved with it and visible to staff who can
+        view the ticket.
+      </p>
       <ServiceTerms terms={summary.terms} />
-      <p>If iTech creates this ticket, your signature will be saved with it and visible to staff who can view the ticket.</p>
     </>
   )
 }
@@ -223,10 +297,27 @@ export default function SigningPage({ initialData = null, submit, agreement = fa
 
   return (
     <div className="tickets signing-page">
-      <section className="panel">
-        <img src={logo} alt="iTech Smart Solutions India (P) Ltd." />
-        <p>iTech Smart Solutions India (P) Ltd.</p>
-        <h1>{agreement ? 'Ticket agreement' : 'Service Report'}</h1>
+      <section className={data ? 'panel review-panel' : 'panel'}>
+        {data ? (
+          <>
+            {!initialData && (
+              <h1>
+                <PenLine />
+                Review and Sign
+              </h1>
+            )}
+            <Identity
+              customer={data.summary?.name || data.snapshot?.ticket.name || 'Customer'}
+              number={data.snapshot?.ticket.id}
+            />
+          </>
+        ) : (
+          <>
+            <img src={logo} alt="iTech Smart Solutions India (P) Ltd." />
+            <p>iTech Smart Solutions India (P) Ltd.</p>
+            <h1>{agreement ? 'Customer acknowledgement' : 'Service Report'}</h1>
+          </>
+        )}
         {result ? (
           <>
             <p role="status">{result}</p>
@@ -234,15 +325,12 @@ export default function SigningPage({ initialData = null, submit, agreement = fa
           </>
         ) : !data ? (
           <>
-            <p>{agreement
-              ? 'Review your request before iTech creates your ticket.'
-              : 'Open your private report to check the service details, charges and terms.'}</p>
-            <button
-              type="button"
-              className="primary"
-              disabled={busy}
-              onClick={() => send('review')}
-            >
+            <p>
+              {agreement
+                ? 'Review your request before iTech creates your ticket.'
+                : 'Open your private report to check the service details, charges and terms.'}
+            </p>
+            <button type="button" className="primary" disabled={busy} onClick={() => send('review')}>
               {busy ? 'Opening…' : agreement ? 'Review ticket' : 'Review Service Report'}
             </button>
           </>
@@ -250,14 +338,18 @@ export default function SigningPage({ initialData = null, submit, agreement = fa
           <>
             {data.summary ? <TicketSummary summary={data.summary} /> : <Report data={data} />}
             <form autoComplete="off" onSubmit={sign} hidden={correcting}>
-              <fieldset disabled={busy || confirming}>
+              <fieldset className="review-card" disabled={busy || confirming}>
+                <h2>
+                  <PenLine />
+                  Customer E-Signature
+                </h2>
                 <label>
                   Customer full name
                   <input name="fullName" autoComplete="off" required maxLength={120} />
                 </label>
                 {!data.summary && (
                   <label>
-                    Remarks (optional)
+                    Customer feedback (optional)
                     <textarea name="remarks" maxLength={2000} />
                   </label>
                 )}
@@ -265,30 +357,23 @@ export default function SigningPage({ initialData = null, submit, agreement = fa
                 <SignaturePad strokes={strokes} disabled={busy || confirming} />
                 <label className="sign-consent">
                   <input type="checkbox" name="consent" required />
-                  {data.consent}
+                  {data.snapshot?.report.amc ? amcConsent : data.consent}
+                  {data.snapshot && !data.snapshot.report.amc &&
+                    (data.snapshot.report.warrantyVersion
+                      ? ' I have read and understood the warranty terms and conditions.'
+                      : ' I have read and agree to the service terms and conditions.')}
                 </label>
               </fieldset>
               {confirming && (
                 <p role="status">
                   {data.summary
                     ? 'Confirm that iTech may create this ticket?'
-                    : 'Send this temporary signature to the open service report?'}
+                    : 'Save this service report with your signature?'}
                 </p>
               )}
-              <div className="actions">
-                <button className="primary" type="submit" disabled={busy}>
-                  {busy
-                    ? 'Submitting…'
-                    : confirming
-                      ? 'Confirm signature'
-                      : 'Submit Signature'}
-                </button>
+              <div className="actions review-actions">
                 {confirming ? (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => setConfirming(false)}
-                  >
+                  <button type="button" disabled={busy} onClick={() => setConfirming(false)}>
                     Go back
                   </button>
                 ) : (
@@ -296,6 +381,9 @@ export default function SigningPage({ initialData = null, submit, agreement = fa
                     Request Correction
                   </button>
                 )}
+                <button className="primary" type="submit" disabled={busy}>
+                  {busy ? 'Submitting…' : confirming ? 'Confirm signature' : 'Submit Signature'}
+                </button>
               </div>
             </form>
             {correcting && (

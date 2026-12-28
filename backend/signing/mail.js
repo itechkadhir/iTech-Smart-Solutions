@@ -1,4 +1,24 @@
-import { check } from './validation.js'
+import { readFileSync } from 'node:fs'
+import { borderedTerms } from '../termsPdf.js'
+import { serviceLabel } from '../../shared/recordOptions.mjs'
+import { check, digest } from './validation.js'
+import { coverageNote } from '../../frontend/src/amcCoverage.js'
+
+function amcReview(report) {
+  const content = readFileSync(new URL('../amcTerms.pdf', import.meta.url))
+  check(digest(content).toString('hex') === report.amc.version, 'AMC terms changed. Reopen the report.', 409)
+  const text = [
+    'AMC number: ' + (report.amc.number || 'Not recorded'),
+    coverageNote(report.amc, report.date),
+    'Please read the attached AMC Terms and Conditions. Your signature acknowledges the service performed and does not create or renew a contract.',
+  ].join(' ')
+  return { text, html: '<p>' + html(text) + '</p>',
+    attachments: [{ filename: 'AMC-Terms-and-Conditions.pdf', content, contentType: 'application/pdf' }] }
+}
+
+function warrantyAttachment(content = readFileSync(new URL('../warrantyTerms.pdf', import.meta.url))) {
+  return { filename: 'Warranty-Terms-and-Conditions.pdf', content, contentType: 'application/pdf' }
+}
 
 const address = (value) =>
   typeof value === 'string' &&
@@ -31,6 +51,45 @@ export function agreementRecipient(value) {
   return email
 }
 
+const chargeTitle = 'Minimum service charge'
+const chargeNotice = 'A minimum charge applies to every service visit. The amount varies by product. We will confirm the final charge after inspection.'
+const chargeText = chargeTitle + '\n' + chargeNotice
+const chargeCard = `<table role="presentation" width="100%" cellspacing="0" cellpadding="0"
+  style="margin:16px 0;border:2px solid #07563e;border-radius:9px;background:#e3f5ed;color:#172f29;font:14px/1.5 Arial,sans-serif">
+  <tr>
+    <td valign="top" width="36" style="padding:16px 0 16px 12px">
+      <span style="display:block;border-radius:7px;background:#ccebdc;color:#07563e;text-align:center;font-size:21px;font-weight:bold">₹</span>
+    </td>
+    <td style="padding:14px 12px"><strong style="font-size:17px">${chargeTitle}</strong><br>${chargeNotice}</td>
+  </tr></table>`
+
+function onCallReport(ticket, report) {
+  if (serviceLabel(report?.serviceType) !== 'On-Call Service') return null
+  const rows = [['Ticket Number', ticket.id], ['Service type', 'On-Call Service'], ['Product', report.product]]
+    .filter(([, value]) => value)
+  return {
+    text: rows.map(([label, value]) => label + ': ' + value).join('\n') + '\n\n' + chargeText,
+    html: `<table role="presentation" width="100%" cellspacing="0" cellpadding="0"
+      style="border:1px solid #598b7c;border-radius:8px;table-layout:fixed;font:14px/1.5 Arial,sans-serif">
+      ${rows.map(([label, value], i) => {
+        const style = 'padding:9px 10px;overflow-wrap:anywhere;word-break:break-word;' + (i ? 'border-top:1px solid #cedbd5' : '')
+        return `<tr><td width="40%" style="${style}">${label}</td><td style="${style}"><strong>${html(value)}</strong></td></tr>`
+      }).join('')}</table>${chargeCard}`,
+  }
+}
+
+function reportCard(title, body) {
+  return `<div style="max-width:530px;margin:auto;background:white;border:1px solid #07563e;border-radius:10px;color:#172f29;font:14px/1.5 Arial,sans-serif;overflow-wrap:anywhere">
+    <div style="padding:13px 18px;border-radius:9px 9px 0 0;background:#083e32;color:white;font-weight:bold;font-size:19px">&#9993;&nbsp; Customer email</div>
+    <div style="padding:18px">
+      <div style="padding-bottom:13px;border-bottom:1px solid #cedbd5"><strong style="font-size:20px;color:#07563e">iTech</strong>
+        <span style="margin-left:10px;border-left:1px solid #598b7c;padding-left:10px">iTech Smart Solutions India (P) Ltd.</span></div>
+      <h1 style="font-size:19px;line-height:1.3">${title}</h1>
+      ${body}
+      <p>Regards,<br>iTech Smart Solutions India (P) Ltd.</p>
+    </div></div>`
+}
+
 function agreementMessage({ recipient, name, contact }, expiresAt, url, from) {
   const greeting = 'Hello ' + (contact || name || 'there').replace(/[\r\n]+/g, ' ') + ','
   const intro = 'Thank you for contacting iTech. Please review your request and sign so we can create your service ticket.'
@@ -46,7 +105,7 @@ function agreementMessage({ recipient, name, contact }, expiresAt, url, from) {
     to: agreementRecipient(recipient),
     subject: 'iTech Smart Solutions | Review your service request',
     text: [
-      greeting, intro, network, 'Review and sign', url, correction, expiry, privacy,
+      greeting, intro, chargeText, network, 'Review and sign', url, correction, expiry, privacy,
       'Thank you,\niTech Smart Solutions',
     ].filter(Boolean).join('\n\n'),
     html: `<!doctype html>
@@ -69,6 +128,7 @@ function agreementMessage({ recipient, name, contact }, expiresAt, url, from) {
           <h1 style="margin:0 0 20px;font-size:24px;line-height:1.25;color:#083e32">Review your service request</h1>
           <p style="margin:0 0 8px;overflow-wrap:anywhere"><strong>${html(greeting)}</strong></p>
           <p style="margin:0 0 18px">${intro}</p>
+          ${chargeCard}
           ${network ? `<p style="margin:0 0 18px;padding:12px 14px;background:#e2f5ed;color:#083e32;border-radius:8px;font-size:15px">${network}</p>` : ''}
           <table role="presentation" cellspacing="0" cellpadding="0">
             <tr><td bgcolor="#09664b" style="border-radius:8px">
@@ -92,15 +152,70 @@ function agreementMessage({ recipient, name, contact }, expiresAt, url, from) {
   }
 }
 
-export function message({ ticket, report, expiresAt, agreement }, url, from) {
+function notificationMessage({ recipient, name, contact }, from, report = false, details) {
+  const paragraphs = [
+    'Hello ' + (contact || name || 'there') + ',',
+    report ? 'Your iTech service report is ready for review.'
+      : 'Thank you for contacting iTech Smart Solutions. We received your on-call service request.',
+    report ? 'Please review the service details and charges with our technician and sign on their device. You can also rate the service.'
+      : 'Please review the request with our technician and sign on their device to complete ticket creation. You do not need to reply to this email.',
+    'If you did not request this service, please contact iTech Smart Solutions.',
+  ]
+  const notice = report ? details : { text: chargeText, html: chargeCard }
+  const body = paragraphs.map((line, i) => '<p>' + html(line) + '</p>' + (i === 1 && notice ? notice.html : '')).join('')
+  if (notice) paragraphs.splice(2, 0, notice.text)
+  return {
+    from,
+    to: agreementRecipient(recipient),
+    subject: report ? 'iTech Smart Solutions | Service report ready for review' : 'iTech Smart Solutions | Service request received',
+    text: paragraphs.join('\n\n'),
+    html: details ? reportCard('Your service report is ready for review', body) :
+      '<div style="max-width:560px;margin:auto;font:16px/1.55 Arial,sans-serif;color:#172f29">' +
+      '<h2 style="color:#07563e">iTech Smart Solutions</h2>' +
+      body + '</div>',
+  }
+}
+
+export function message({ ticket, report, expiresAt, agreement, notification, reportNotification }, url, from) {
+  if (reportNotification) {
+    const { email, name, contact } = reportNotification
+    const amc = report?.amc && amcReview(report)
+    const data = notificationMessage({ recipient: email, name, contact }, from, true, amc || onCallReport(reportNotification, report))
+    if (amc) data.attachments = amc.attachments
+    if (report?.warrantyVersion) data.attachments = [warrantyAttachment()]
+    return data
+  }
+  if (notification) return notificationMessage(notification, from)
   if (agreement) return agreementMessage(agreement, expiresAt, url, from)
   check(address(ticket.email), 'Save a valid customer email address first.')
   const title = ticket.id.replace(/[\r\n]+/g, ' ')
+  const details = onCallReport(ticket, report)
+  if (details) {
+    const greeting = 'Dear ' + (ticket.contact || ticket.name || 'customer') + ','
+    const intro = 'Your service report is ready. Please review the details and charges before signing.'
+    const expiry = 'Please sign while the technician has this report open. The link expires by ' +
+      expiresAt.slice(0, 16) + ' UTC. You can also rate the service from 1 to 5 stars.'
+    const privacy = 'This link is private. Please do not forward it.'
+    return {
+      from, to: ticket.email, subject: 'iTech - Service Report Ready for Signature | ' + title,
+      text: [greeting, intro, details.text, report.date && 'Service date: ' + report.date, 'Review and Sign: ' + url,
+        privacy, expiry, 'Regards,\niTech Smart Solutions India (P) Ltd.'].filter(Boolean).join('\n\n'),
+      html: reportCard('Review and sign your service report', `
+        <p>${html(greeting)}</p><p>${intro}</p>${details.html}
+        <a style="display:block;text-align:center;background:#07563e;color:white;padding:12px;border-radius:8px;font-size:16px;font-weight:bold;text-decoration:none"
+          href="${html(url)}">&#9998;&nbsp; Review and Sign</a>
+        <p>${privacy}</p>
+        <p style="color:#576d66;font-size:13px">${report.date ? 'Service date: ' + html(report.date) + '<br>' : ''}${html(expiry)}</p>`),
+    }
+  }
+  const amc = report.amc && amcReview(report)
   const intro = [
     'Hello ' + (ticket.contact || ticket.name || 'there') + ',',
     'Your iTech service report is ready for review.',
-    'Ticket ID: ' + title,
+    amc?.text,
+    'Ticket Number: ' + title,
     report.date && 'Service date: ' + report.date,
+    report.warrantyVersion && 'Please read the attached Warranty Terms & Conditions.',
     'Please review the details and charges before signing. You can also rate the service from 1 to 5 stars.',
     'Please sign while the technician has this report open. This private link expires by ' +
       expiresAt.slice(0, 16) +
@@ -109,6 +224,8 @@ export function message({ ticket, report, expiresAt, agreement }, url, from) {
   return {
     from,
     to: ticket.email,
+    ...(report.warrantyVersion && { attachments: [warrantyAttachment()] }),
+    ...(amc && { attachments: amc.attachments }),
     subject: 'iTech - Service Report Ready for Signature | ' + title,
     text: [...intro, 'Review and Sign: ' + url, 'Thank you,\niTech'].join('\n\n'),
     html:
@@ -128,6 +245,82 @@ export async function sendEmail(env, target, url) {
     409,
   )
   const data = message(target, url, env.SMTP_FROM)
+  // Apply the display border after the original attachment's version check.
+  if (data.attachments?.length) {
+    const file = target.report?.amc ? '../amcTerms.pdf' : '../warrantyTerms.pdf'
+    const attachment = data.attachments[0]
+    attachment.content = await borderedTerms(new URL(file, import.meta.url), attachment.content)
+  }
+  await deliver(env, data)
+}
+
+export function receiptAttachment(number) {
+  return {
+    subject: 'Signed Product Receipt – ' + number,
+    filename: 'Product-Receipt-' + number.replaceAll('/', '-') + '.pdf',
+  }
+}
+
+export function receiptMessage(receipt) {
+  const exception = receipt.amcException
+  return 'Your signed product receipt for ticket ' + receipt.ticketId +
+    ' is attached, including the ' + (receipt.warrantyVersion ? 'warranty' : 'service') +
+    ' terms. Please keep it for product collection.' +
+    (exception ? '\n\n' + [exception.reference, exception.note, exception.terms].join('\n') : '') +
+    '\n\niTech Smart Solutions India (P) Ltd.'
+}
+
+export async function sendReceipt(receipt, content) {
+  const settings = agreementSettings(process.env)
+  check(emailReady(settings), 'Receipt email is unavailable. Check the local email settings.', 409)
+  const to = agreementRecipient(receipt.customer.email)
+  const {subject,filename} = receiptAttachment(receipt.number)
+  await deliver(settings, {
+    from: settings.SMTP_FROM,
+    to,
+    subject,
+    text: receiptMessage(receipt),
+    attachments: [{ filename, content, contentType: 'application/pdf' }],
+  })
+}
+
+export async function sendWarrantyRequest(receipt, url, expiresAt, content, transport = deliver) {
+  const settings = agreementSettings(process.env)
+  check(emailReady(settings), 'Check the local email settings or use Sign on Device.', 409)
+  const lines = [
+    'Hello ' + receipt.customer.contact + ',',
+    'Please review your Product Receipt Note ' + receipt.number + ' for ticket ' + receipt.ticketId +
+      ' and sign the attached Warranty Terms & Conditions using the link below.',
+    'Please back up your data before service. Your device may be erased, formatted or reset.',
+    'This private link expires at ' + new Date(expiresAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) +
+      ' IST. Please do not forward it. Contact us if any details need correction.',
+  ]
+  await transport(settings, {
+    from: settings.SMTP_FROM, to: agreementRecipient(receipt.customer.email),
+    subject: 'iTech | Review and sign warranty terms – ' + receipt.number,
+    text: [...lines, 'Review and Sign: ' + url, 'iTech Smart Solutions India (P) Ltd.'].join('\n\n'),
+    html: '<div style="max-width:560px;margin:auto;font:16px/1.55 Arial;color:#172f29">' +
+      '<h2 style="color:#07563e">iTech · Warranty Terms &amp; Conditions</h2>' +
+      lines.map(line => '<p>' + html(line) + '</p>').join('') +
+      '<a style="display:inline-block;background:#09664b;color:white;padding:12px 18px;border-radius:8px" href="' +
+      html(url) + '">Review and Sign</a><p>iTech Smart Solutions India (P) Ltd.</p></div>',
+    attachments: [warrantyAttachment(await borderedTerms(new URL('../warrantyTerms.pdf', import.meta.url), content))],
+  })
+}
+
+export async function sendDocument({ to, cc, subject, text, filename, content }, transport = deliver, label) {
+  const settings = agreementSettings(process.env)
+  check(emailReady(settings), label + ' email is unavailable. Check the email settings.', 409)
+  const result = await transport(settings, {
+    from: settings.SMTP_FROM, to, ...(cc && { cc }), subject, text,
+    attachments: [{ filename, content, contentType: 'application/pdf' }],
+  })
+  const accepted = email => result.accepted.some(value => value.toLowerCase() === email.toLowerCase())
+  check(accepted(to), 'The mail server rejected the customer address. Check any CC recipient before retrying.', 502)
+  return { ccRejected: Boolean(cc && !accepted(cc)) }
+}
+
+async function deliver(env, data) {
   const { default: nodemailer } = await import('nodemailer')
   const port = Number(env.SMTP_PORT || 587)
   const transport = nodemailer.createTransport({
@@ -145,6 +338,7 @@ export async function sendEmail(env, target, url) {
   try {
     const result = await transport.sendMail(data)
     check(result.accepted?.length, 'SMTP did not accept the message.', 502)
+    return result
   } catch {
     check(false, 'Could not send email. Check SMTP settings and try again.', 502)
   } finally {

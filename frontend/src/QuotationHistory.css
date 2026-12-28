@@ -1,0 +1,48 @@
+.quote-history > [role="status"] { color: var(--accent); font-weight: 600; }
+.quote-history .results .ticket-rows {
+  --columns: 17fr 23fr 18fr 17fr 15fr 10fr;
+}
+.quote-history .results:where([data-view="grid"]) article { row-gap: 6px; padding-block: 12px; }
+.quote-history .row-meta { font-size: .9em; }
+.quote-history .ticket-person > div { min-width: 0; }
+.quote-history .ticket-person p { margin-top: 4px; }
+.quote-history .quote-row-action { justify-self: center; }
+.quote-history .customer-options { width: 190px; }
+.quote-history .quotation-delete { width: min(440px, 92vw); }
+.quote-history .quotation-delete .actions { margin-top: 20px; justify-content: flex-end; }
+.quote-history .customer-dialog > section { padding: 20px; overflow-wrap: anywhere; }
+.quotation-view .history-list { padding-bottom: 3cqw; }
+.quotation-view .history-list summary { grid-template-columns: 35fr 26fr 39fr auto; }
+.quotation-view .history-chevron { grid-column: -2; }
+.quotation-view .history-info [data-field="description"] { grid-column: 1 / -1; border-left: 0; }
+.quotation-view .history-info .quotation-amounts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.quotation-view .quotation-amounts > div:nth-child(3n+1) { border-left: 0; }
+.quotation-view .quotation-amounts > div:last-child { color: var(--accent); }
+@container (max-width: 760px) {
+  .quotation-view .history-list summary { grid-template-columns: 1fr auto; }
+  .quotation-view .job-heading time { grid-area: auto / 1; }
+  .quotation-view .history-chevron { grid-area: 1 / 2; }
+  .quotation-view .history-info .quotation-amounts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .quotation-view .quotation-amounts > div:nth-child(even) { border-left: 1px solid var(--outline); }
+  .quotation-view .quotation-amounts > div:nth-child(odd) { border-left: 0; }
+}
+.quote-history .quote-value { font-variant-numeric: tabular-nums; }
+.quote-history .results[data-view="grid"] article {
+  grid-template-areas: "person actions" "id id" "issue issue" "date amount";
+}
+.quote-history .results[data-view="grid"] time span { display: block; color: var(--muted); }
+.quote-history .results[data-view="grid"] .ticket-person { grid-area: person; }
+.quote-history .results[data-view="grid"] .row-meta { grid-area: id; }
+.quote-history .results[data-view="grid"] .ticket-issue { grid-area: issue; }
+.quote-history .results[data-view="grid"] .quote-value { grid-area: amount; }
+.quote-history .results[data-view="grid"] .quote-row-action { grid-area: actions; }
+.quote-history .results[data-view="grid"] time { grid-area: date; }
+
+@container (max-width: 910px) {
+  .quote-history .results[data-view="list"] article {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "person actions" "id amount" "issue issue" "date date";
+  }
+  .quote-history .results[data-view="list"] .quote-value { grid-area: amount; }
+  .quote-history .results[data-view="list"] .quote-row-action { grid-area: actions; }
+}

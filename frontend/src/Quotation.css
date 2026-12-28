@@ -1,0 +1,77 @@
+.quotation .quote-item,
+.quotation .quote-description {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-width: 0;
+  gap: 12px;
+}
+
+.quotation .quote-item {
+  grid-template-columns: minmax(0, .7fr) minmax(0, 1.5fr) repeat(3, minmax(0, 1fr));
+}
+
+.quotation .quote-item + .quote-item {
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.quotation .quote-item > .line button { padding: 0 8px; height: 34px; color: var(--muted); }
+.quotation .quote-amount { font-weight: 600; font-size: calc(14px * var(--ui-text-scale)); }
+.quotation .quote-amount input:not([type="radio"]) {
+  width: 48%;
+  text-align: right;
+  color: var(--accent);
+  font-weight: inherit;
+}
+.quotation .quote-calc p { margin-top: 8px; font-size: calc(13px * var(--ui-text-scale)); color: var(--muted); line-height: 1.5; }
+.quotation .quote-calc .quote-words { text-align: right; margin: 0; font-style: italic; }
+.quotation .quote-summary > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  justify-content: space-between;
+  padding: 6px 10px;
+  font-size: var(--ticket-value-size);
+  border-bottom: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.quotation .quote-summary > div:last-child { background: #07563e; color: white; border-radius: 6px; }
+.quotation .ticket-footer { flex-wrap: wrap; }
+.quotation .quote-outputs { display: flex; gap: 8px; margin-right: auto; }
+.quotation [role="alert"] { flex-basis: 100%; color: var(--ink); }
+
+@media (min-width: 621px) {
+  .quotation .quote-dates { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .quotation .quote-calc { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+}
+
+@media (min-width: 1080px) {
+  .quotation .ticket-section.quote-dates {
+    grid-template-columns: 1.15fr 1.05fr 1fr 1fr;
+    align-items: center;
+    padding-block: 13px;
+  }
+  .quotation .quote-dates h3.full { grid-column: auto; border-right: 1px solid var(--border); }
+  .quotation .quote-dates h3 svg { width: 46px; height: 46px; padding: 10px; }
+  .quotation .create-body .create-column { align-self: start; grid-template-rows: auto; }
+}
+
+@media (max-width: 900px) {
+  .quotation .quote-outputs { flex-basis: 100%; }
+  .quotation .quote-outputs button { flex: 1; }
+}
+
+@media (min-width: 621px) and (max-width: 1050px) {
+  .quotation .quote-item { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 620px) {
+  .quotation .quote-item { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .quotation .quote-description { grid-template-columns: minmax(0, 1fr); }
+  .quotation .quote-outputs { gap: 4px; }
+  .quotation .ticket-footer .quote-outputs button { padding: 0 3px; gap: 4px; flex: auto; }
+  .quotation .product-details .secondary { padding-inline: 6px; }
+}
+@media (max-width: 400px) {
+  .quotation .quote-outputs svg { display: none; }
+}

@@ -1,36 +1,46 @@
-.product-master > .line {
-  margin-bottom: 14px;
+.product-master .results .ticket-rows { --columns: 10fr 48fr 33fr 9fr; }
+.product-master .results[data-view="grid"] .master-record { min-height: clamp(56px, 5.45cqw, 72px); }
+.product-master .row-avatar { border-radius: 10px; color: var(--accent); width: clamp(38px, 4.6cqw, 56px); }
+.product-master .row-avatar svg { width: 62%; height: 62%; stroke-width: 1.8; }
+.product-master .ticket-person { gap: 1.8cqw; min-width: 0; }
+.product-master .ticket-person h3 { min-width: 0; }
+.product-master .results[data-view="grid"] article {
+  grid-template-areas: "person actions" "code code" "number number";
 }
-
-.product-master h2 {
-  margin-right: auto;
-}
-
-.product-master .record-tools {
-  min-width: 0;
-}
-
-.master-record {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 0;
-  font-size: 14px;
-  overflow-wrap: anywhere;
-  border-top: 1px solid var(--border);
-}
-
-.master-record p {
-  color: var(--muted);
-}
-
-@container (max-width: 600px) {
-  .master-record > div:first-child {
-    grid-column: 1 / -1;
+.product-master .results[data-view="grid"] .master-number { grid-area: number; color: var(--muted); font-size: calc(13px * var(--ui-text-scale)); }
+.product-master .results[data-view="grid"] .master-number::before { content: "S. No. "; }
+.product-master .results[data-view="grid"] .ticket-person { grid-area: person; }
+.product-master .results[data-view="grid"] .customer-menu { grid-area: actions; justify-self: end; }
+.product-master .results[data-view="grid"] .master-code { grid-area: code; }
+.product-master .master-code { min-width: 0; }
+@container (max-width: 910px) {
+  .product-master .results[data-view="list"] article {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: "number person actions" "number code actions";
+    gap: 8px;
   }
+  .product-master .results[data-view="list"] .master-number { grid-area: number; color: var(--muted); }
+  .product-master .results[data-view="list"] .master-code { grid-area: code; }
+  .product-master .results[data-view="list"] .customer-menu { justify-self: end; }
+}
 
-  .master-record > .customer-menu {
-    grid-column: 2;
-  }
+.new-ticket.ticket-create.master-dialog { width: min(760px, 95vw); }
+.master-dialog .ticket-section { margin: 0; }
+.master-dialog [role="alert"] { margin-top: 12px; overflow-wrap: anywhere; }
+
+.product-view .history-list { padding-bottom: 3cqw; }
+.product-view .customer-initials { color: var(--accent); }
+.product-view .customer-initials svg { width: 58%; height: 58%; }
+.product-view .history-list summary { grid-template-columns: minmax(0, 1fr) auto; gap: 12px; }
+.product-view .history-chevron { grid-area: 1 / 2; }
+.product-view .history-info { padding-block: max(12px, 1.8cqw); }
+.product-view .history-info dl { margin-top: 0; }
+.product-view .history-info dl + dl > div { grid-column: 1 / -1; }
+
+@container (max-width: 430px) {
+  .product-view .history-person { display: flex; }
+}
+
+@media (min-width: 621px) {
+  .master-dialog .ticket-section { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
 }

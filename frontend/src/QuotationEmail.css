@@ -1,0 +1,190 @@
+.new-ticket.ticket-create.quotation-email {
+  width: min(1400px, 96vw);
+  max-height: 97dvh;
+  font-size: var(--ticket-value-size);
+}
+.quotation-email .email-banner,
+.quotation-email .email-banner :is(strong, b),
+.quotation-email .email-file :is(strong, span, div),
+.quotation-email .ticket-footer p,
+.quotation-email .email-pages > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.quotation-email .email-banner {
+  background: var(--selected);
+  border-radius: 10px;
+  padding: 8px 12px;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.quotation-email :is(.email-banner, .email-file, p) {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.quotation-email :is(.email-banner, .email-file, .ticket-footer) svg {
+  flex: none;
+  color: var(--accent);
+}
+.quotation-email .email-banner > span:first-child {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-radius: 50%;
+  font-weight: 700;
+  color: var(--accent);
+}
+.quotation-email .email-banner > span + strong {
+  font-size: var(--section-title-size);
+}
+.quotation-email .email-banner > strong + span {
+  padding: 2px 24px;
+  margin-inline: 10px;
+  border-inline: 1px solid var(--outline);
+}
+.quotation-email .email-banner > strong:last-of-type:not(:first-of-type) {
+  color: var(--accent);
+}
+.quotation-email .email-banner b {
+  margin-left: auto;
+  color: white;
+  background: var(--accent);
+  padding: 8px 12px;
+  border-radius: 7px;
+}
+.quotation-email .email-banner b svg,
+.quotation-email .ticket-footer .primary svg {
+  color: inherit;
+}
+.quotation-email .email-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 16px;
+}
+.quotation-email.ticket-create .ticket-section {
+  grid-template-columns: minmax(0, 1fr);
+}
+.quotation-email .email-compose {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 1fr auto;
+  gap: 16px;
+}
+.quotation-email .email-compose .ticket-section + .ticket-section {
+  margin-top: 0;
+}
+.quotation-email .email-compose textarea[name='message'] {
+  height: clamp(166px, 21dvh, 220px);
+}
+.quotation-email .email-file {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+.quotation-email .email-file div {
+  grid-column: 1/-1;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  font-size: var(--column-label-size);
+}
+.quotation-email .ticket-section button {
+  color: var(--accent);
+  border: 1px solid var(--outline);
+  background: var(--surface);
+  padding: 0 12px;
+  height: 36px;
+  font-size: var(--ticket-value-size);
+  font-weight: 600;
+  border-radius: 8px;
+}
+.quotation-email .ticket-section button:hover:enabled {
+  background: var(--selected);
+}
+.quotation-email .ticket-section button:disabled {
+  opacity: 0.5;
+}
+.quotation-email .email-preview {
+  grid-template-rows: auto minmax(0, 1fr);
+  align-items: stretch;
+  row-gap: 6px;
+  padding-inline: 14px;
+}
+.quotation-email .email-preview h3 button {
+  margin-left: auto;
+  padding: 0 9px;
+}
+.quotation-email .email-preview h3 button svg {
+  width: 17px;
+  height: 17px;
+  background: none;
+  padding: 0;
+  border-radius: 0;
+}
+.quotation-email .email-pages {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  place-items: center;
+  gap: 10px;
+  background: color-mix(in srgb, var(--ink) 10%, var(--surface));
+  border-radius: 10px;
+  padding: 12px;
+}
+.quotation-email .email-pages canvas {
+  height: clamp(390px, 58dvh, 608px);
+  max-width: 100%;
+  object-fit: contain;
+}
+.quotation-email .email-pages > div {
+  gap: 24px;
+}
+.quotation-email .email-pages button {
+  padding: 0;
+  width: 32px;
+  height: 32px;
+}
+.quotation-email p {
+  margin: 0;
+}
+.quotation-email .ticket-footer p {
+  flex: 1;
+  gap: 12px;
+}
+@media (max-width: 980px) {
+  .quotation-email .email-file {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .quotation-email .email-file button {
+    justify-self: start;
+  }
+}
+@media (max-width: 850px) {
+  .quotation-email .email-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .quotation-email .email-pages canvas {
+    height: auto;
+    width: 100%;
+    max-height: 65dvh;
+  }
+  .quotation-email .email-banner > strong + span {
+    border: 0;
+    margin: 0;
+    padding: 0;
+  }
+}
+@media (max-width: 620px) {
+  .quotation-email .ticket-footer p {
+    flex-basis: 100%;
+  }
+  .quotation-email .email-pages > div {
+    gap: 12px;
+  }
+}

@@ -1,31 +1,11 @@
+import { serviceLabel } from '../../shared/recordOptions.mjs'
 import { currency } from './reportAmounts.js'
-import { reportPricing, unitAmounts } from './reportPricing.js'
+import { productIdentity, reportPricing, unitAmounts } from './reportPricing.js'
 
-function pageFrame(page, { width, height }) {
-  function border(inset, lineWidth) {
-    return {
-      type: 'rect',
-      x: inset,
-      y: inset,
-      w: width - 2 * inset,
-      h: height - 2 * inset,
-      lineWidth,
-      lineColor: 'black',
-    }
-  }
+import { frame, mark } from './documentMarks.js'
+import { coverageNote } from './amcCoverage.js'
 
-  return [
-    { canvas: [border(26, 2.25), border(29, 0.8)] },
-    {
-      image: 'logo',
-      width: 380,
-      opacity: 0.12,
-      absolutePosition: { x: (width - 380) / 2, y: height / 2 - 72 },
-    },
-  ]
-}
-
-function letterhead() {
+export function letterhead() {
   return {
     columns: [
       { image: 'logo', width: 208 },
@@ -58,31 +38,29 @@ function heading(text) {
 }
 
 // The rupee glyph is supplied by the extended Latin font subset.
-function money(amount) {
+export function money(amount) {
   if (!amount) return []
   const [sign, digits] = amount.split('₹')
   return [sign, { text: '₹', font: 'Currency' }, digits]
 }
 
-function productRow(product) {
+function productRow(product, codePattern) {
   const { name, quantity, sgst, cgst } = product
   const unit = unitAmounts(product)
   const missing = () => ({ text: '—', alignment: 'right' })
 
   function price(paise, rate) {
     const value = currency.format(paise / 100)
-    const prefix = rate ? [rate + '%  '] : []
-    return {
-      text: [...prefix, ...money(value)],
-      alignment: 'right',
-      fontSize: Math.min(9, 100 / value.length),
-    }
+    const amount = { text: money(value), alignment: 'right', noWrap: true }
+    if (!rate) return amount
+    // Large GST values keep the normal table type size and their full precision.
+    if (value.length > 13) return { stack: [{ text: rate + '%', alignment: 'right' }, amount] }
+    return { ...amount, text: [rate + '%  ', ...amount.text] }
   }
 
-  // Allow long model codes to wrap within the product column.
-  const label = name.replace(/(\S{16})(?=\S)/gu, '$1\u200b')
+  const label = product.tax118 && unit ? name + '\nTax (1.18%)' : name
   const row = [
-    { text: product.tax118 && unit ? label + '\nTax (1.18%)' : label },
+    { text: wrapIdentifiers(label, codePattern) },
     { text: String(quantity), alignment: 'center' },
   ]
   if (!unit) return [...row, missing(), missing(), missing(), missing()]
@@ -98,16 +76,20 @@ function productRow(product) {
 }
 
 function productTable(products) {
+  const numeric = width => ({ width, elasticWidth: true })
+  // Seven-digit prices can widen the numeric columns for every row.
+  const wide = products.some(item => Number(item.price) * item.quantity >= 1_000_000)
+  const codePattern = wide ? /(\S{8,})/u : /(\S{16,})/u
   const headers = ['Product Name', 'Quantity', 'Unit Price', 'SGST', 'CGST', 'Total Amount']
   return {
     table: {
-      widths: ['*', 44, 59, 70, 70, 67],
+      widths: ['*', numeric(44), numeric(59), numeric(70), numeric(70), numeric(67)],
       headerRows: 1,
       keepWithHeaderRows: 1,
       dontBreakRows: true,
       body: [
         headers.map(text => ({ text, alignment: 'center' })),
-        ...products.map(productRow),
+        ...products.map(product => productRow(product, codePattern)),
       ],
     },
     fontSize: 9,
@@ -123,13 +105,35 @@ function productTable(products) {
   }
 }
 
-function serviceDetails(ticket, report, amounts) {
+// Remove only a standalone category subtitle paired with its own product.
+function withoutCategorySubtitle(text, line) {
+  if (!line?.categoryName || !text?.includes('\n')) return text
+  const names = [line.product, productIdentity(line).name]
+  const rows = text.split(/\r?\n/)
+  const visible = rows.filter((row, index) =>
+    !index || row.trim() !== line.categoryName || !names.includes(rows[index - 1].trim()),
+  )
+  return visible.length === rows.length ? text : visible.join('\n')
+}
+
+function serviceDetails(ticket, report, amounts, signature) {
   const engineer = report.engineer === 'other'
     ? report.otherEngineer
     : report.engineer
   const { service, products, extraProducts = [] } = reportPricing(report, ticket.products)
-  const items = [...products, ...extraProducts]
-  if (service.price) items.push({ ...service, name: 'Service charge', quantity: 1 })
+  const lines = ticket.products ?? [ticket]
+  const ticketLines = new Map(lines.map(line => [line.id, line]))
+  const description = lines.reduce(withoutCategorySubtitle, report.product)
+  const items = products.map(item => ({
+    ...item,
+    name: withoutCategorySubtitle(item.name, ticketLines.get(item.id)),
+  }))
+  items.push(...extraProducts)
+  // Keep separately billed items and additional products itemized.
+  const inline = !extraProducts.length && !products.some(p => p.price !== '') &&
+    products.length <= 1 && (!products.length || (products[0].quantity === 1 && description?.includes(items[0].name)))
+  if (inline) items.length = 0
+  if (items.length && service.price) items.push({ ...service, name: 'Service charge', quantity: 1 })
   // Older snapshots can contain formatted lines without the original pricing fields.
   const chargeLines = items.length ? [] : amounts.lines ?? []
   const charges = chargeLines.map(line => [
@@ -140,74 +144,102 @@ function serviceDetails(ticket, report, amounts) {
       ' = ', ...money(line.total),
     ],
   ])
-  if (!items.length) {
-    charges.push([amounts.lines ? 'Before Tax' : 'Charges', money(amounts.base)])
+  if (chargeLines.length) {
+    charges.push(['Before Tax', money(amounts.base)])
   }
-  if (!items.length && amounts.taxes?.length) {
+  if (chargeLines.length && amounts.taxes?.length) {
     const taxes = amounts.taxes.flatMap(([label, amount], index) => [
       (index ? '   ' : '') + label + ' ', ...money(amount),
     ])
     charges.push(['Tax', taxes])
   }
 
+  const phone = value => value?.replace(/^(\d{5})(\d{5})$/, '$1 $2')
   const rows = [
-    ['Company Name', ticket.name],
-    ['Address & Contact', [ticket.address, ticket.contact].filter(Boolean).join('\n')],
+    [ticket.type === 'Individual' ? 'Customer Name' : 'Company Name', ticket.name],
+    ['Address', ticket.address],
+    ['Contact Person', ticket.contact || ticket.name],
+    ['Contact Number', phone(ticket.mobile)],
+    ['WhatsApp Number', phone(report.whatsapp)],
     ['Email ID', ticket.email],
-    ['Mobile & WhatsApp Number', ticket.mobile],
-    ['Service Product Description', report.product],
-    ['Problem reported by the customer', ticket.issue],
-    ['Type of service call', report.serviceType],
-    ['Action Taken by the Service Engineer', report.action],
-    ["Service Engineer's Recommendation", report.recommendation],
+    ['Service Product Description', description],
+    ['Problem Reported by Customer', ticket.issue],
+    ['Type of Service Call', serviceLabel(report.serviceType)],
+    ...(report.amc ? [
+      ['AMC Number', report.amc.number || 'Not recorded'],
+      ['AMC Coverage', coverageNote(report.amc, report.date)],
+    ] : []),
+    ['Action Taken by Service Engineer', report.action],
+    ['Engineer’s Recommendation', report.recommendation],
+    ['Status of the Service Call', report.callStatus, true],
   ]
-  const summary = [
-    ...charges,
-    ['Total Amount', money(amounts.total)],
-    ['Rupees in words', amounts.words],
+  const summary = []
+  if (!items.length && !chargeLines.length) {
+    const rate = service.tax118 ? 1.18 : service.sgst + service.cgst
+    const total = money(amounts.total)
+    const breakdown = amounts.gst ? [
+      ...money(amounts.base), ' + ' + (rate ? rate + '% GST' : 'Tax') + ' (', ...money(amounts.gst), ') = ',
+    ] : []
+    summary.push(['Service Charges', total.length ? [...breakdown, ...total.map(part =>
+      typeof part === 'string' ? { text: part, bold: true } : { ...part, bold: true })] : '—'])
+  } else {
+    summary.push(...charges, ['Total Amount', money(amounts.total), true])
+  }
+  summary.push(
+    ['Amount in Words', amounts.words],
     ...(amounts.advance ? [['Advance Amount', money(amounts.advance)]] : []),
     ...(amounts.balance ? [['Balance Amount', money(amounts.balance)]] : []),
     ['Service Engineer Name', engineer],
-  ]
-
-  if (!items.length) return [detailsTable([...rows, ...summary])]
-  return [
-    detailsTable(rows),
-    productTable(items),
-    // Keep the amounts together below the table and reserve room for the signature.
-    detailsTable(summary, summary.length - 1),
-  ]
+  )
+  const rating = report.rating
+  const rated = Number.isInteger(rating) && rating >= 1 && rating <= 5
+  const feedback = signature?.remarks?.trim()
+  if (rated || feedback) {
+    summary.push(['Customer Feedback', { stack: [
+      ...(rated ? [{ columns: [
+        { canvas: feedbackStars(rating), width: 93 },
+        { text: ['', 'Poor', 'Fair', 'Good', 'Very Good', 'Excellent'][rating] },
+      ] }] : []),
+      ...(feedback ? [{ text: wrapIdentifiers(feedback), marginTop: rated ? 3 : 0 }] : []),
+    ] }])
+  }
+  if (!items.length) return [detailsTable([...rows, ...summary], report.amc || summary.length > 4)]
+  return [detailsTable(rows, true, report.amc), productTable(items), detailsTable(summary, true, report.amc)]
 }
 
-function detailsTable(rows, compactRows = 0) {
-  const pricePadding = index => index < compactRows ? 1 : 5
+// Let pdfmake split long identifiers without changing word spacing in the
+// surrounding prose or inserting hidden characters into copied text.
+export function wrapIdentifiers(value, pattern = /(\S{16,})/u) {
+  if (typeof value !== 'string') return value ?? ''
+  const parts = value.split(pattern)
+  if (parts.length === 1) return value
+  return parts.map((text, index) => index % 2 ? { text, wordBreak: 'break-all' } : text)
+}
 
+function detailsTable(rows, compact = false, amc = false) {
+  const padding = amc ? 0.5 : compact ? 1 : 2.5
   return {
     table: {
-      widths: [190, 8, '*'],
-      body: rows.map(([label, value]) => [
-        { text: label, fontSize: 9.4 },
-        ':',
-        { text: value ?? '' },
+      widths: [178, 22, '*'],
+      body: rows.map(([label, value, bold = false]) => [
+        { text: wrapIdentifiers(label), bold },
+        { text: ':', bold },
+        value?.stack ? value : { text: wrapIdentifiers(value || '—', /(\S{24,})/u), bold },
       ]),
     },
     layout: {
-      hLineWidth: () => 0,
-      vLineWidth: () => 0,
-      paddingLeft: () => 0,
-      paddingRight: () => 4,
-      paddingTop: pricePadding,
-      paddingBottom: pricePadding,
+      hLineWidth: () => 0, vLineWidth: () => 0,
+      paddingLeft: () => 0, paddingRight: () => 4,
+      paddingTop: () => padding, paddingBottom: () => padding,
     },
-    lineHeight: 1.2,
   }
 }
 
-function termsPage(serviceTerms) {
+export function termsPage(serviceTerms, warranty = false) {
   return {
     pageBreak: 'before',
     stack: [
-      heading('Service Terms and Conditions'),
+      heading(warranty ? 'Warranty Terms and Conditions' : 'Service Terms and Conditions'),
       {
         ol: serviceTerms.map(({ title, description }) => ({
           text: [{ text: title + ': ', bold: true }, description],
@@ -223,27 +255,21 @@ function termsPage(serviceTerms) {
   }
 }
 
-function acknowledgement({ strokes, name, signedAt }) {
+export function signatureDrawing(strokes) {
   const points = strokes.flat()
   const xs = points.map(([x]) => x)
   const ys = points.map(([, y]) => y)
   const left = Math.min(...xs)
   const top = Math.min(...ys)
   const scale = Math.min(0.5, 125 / (Math.max(...xs) - left), 38 / (Math.max(...ys) - top))
-  return [
-    {
-      width: 136,
-      canvas: strokes.map(stroke => ({
-        type: 'polyline',
-        lineWidth: 1.2,
-        points: stroke.map(([x, y]) => ({ x: 1 + (x - left) * scale, y: 1 + (y - top) * scale })),
-      })),
-    },
-    {
-      fontSize: 8,
-      stack: ['Electronic acknowledgement', name, signedAt],
-    },
-  ]
+  return {
+    width: 136,
+    canvas: strokes.map(stroke => ({
+      type: 'polyline',
+      lineWidth: 1.2,
+      points: stroke.map(([x, y]) => ({ x: 1 + (x - left) * scale, y: 1 + (y - top) * scale })),
+    })),
+  }
 }
 
 function feedbackStars(rating) {
@@ -262,59 +288,66 @@ function feedbackStars(rating) {
   }))
 }
 
-function signatureBlock(signature, rating) {
-  const rated = Number.isInteger(rating) && rating >= 1 && rating <= 5
-  const content = signature ? acknowledgement(signature) : []
-  const columns = [{ text: 'Signature & Seal', width: 194 }, { text: ':', width: 13 }]
-  if (rated) {
-    columns.push({
-      stack: [
-        ...(signature ? [{ columns: content }] : []),
-        {
-          marginTop: signature ? 5 : 44,
-          columns: [
-            { canvas: feedbackStars(rating), width: 136 },
-            { text: 'Customer feedback', fontSize: 8 },
-          ],
-        },
-      ],
-    })
-  } else {
-    columns.push(...content)
-  }
+function signedTime(value) {
+  const at = new Date(value?.replace(' UTC', 'Z').replace(' ', 'T'))
+  if (!Number.isFinite(at.getTime())) return value || ''
+  return at.toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata' }) + ', ' +
+    at.toLocaleTimeString('en-US', { hour:'2-digit', minute:'2-digit', timeZone:'Asia/Kolkata' })
+}
+
+function signatureColumn(ink, engineer) {
+  const headings = engineer ? ['For iTech Smart Solutions India (P) Ltd.,', 'Service Engineer Signature & Seal']
+    : ['Customer Name & Signature']
   return {
-    unbreakable: true,
-    columns,
-    margin: [0, 5, 0, signature || rated ? 4 : 42],
+    stack: [
+      { stack: headings, alignment: engineer ? 'center' : 'left', bold: true, fontSize: 11, marginBottom: engineer ? 3 : 18 },
+      ...(ink ? [
+        { ...mark(ink), alignment: engineer ? 'center' : 'left' },
+        { text: wrapIdentifiers(ink.name), bold: true },
+        { text: 'Signed at: ' + signedTime(ink.signedAt), fontSize: 9.5 },
+      ] : [{ text: ' ', id: engineer ? 'engineer-space' : 'signature-space', marginBottom: 119 }]),
+    ],
   }
 }
 
-export function reportDefinition(ticket, report, amounts, logo, terms, signature) {
+function signatureBlock(customer, engineer, report) {
   return {
-    info: { title: 'Service Report ' + report.serial },
-    pageSize: 'A4',
-    pageMargins: [43, 42, 43, 76],
+    id: 'signature-block', unbreakable: true, marginTop: 15,
+    stack: [
+      { columns: [signatureColumn(customer, false), signatureColumn(engineer, true)], columnGap: 20 },
+      { text: report.amc ? '(Refer to the AMC Terms and Conditions on the following pages.)' :
+          report.warrantyVersion ? '(Refer to the Warranty Terms and Conditions on the following pages.)' :
+          '(Refer to the Service Terms and Conditions on the following page.)',
+        alignment: 'center', fontSize: 9, marginTop: 15 },
+    ],
+  }
+}
+
+export function reportDefinition(ticket, report, amounts, logo, terms, signature, engineerSignature) {
+  const [hour, minute] = (report.time || '').split(':')
+  const clock = hour ? String(Number(hour) % 12 || 12).padStart(2,'0') + ':' + minute +
+    (Number(hour) < 12 ? ' AM' : ' PM') : '—'
+  return {
+    info: { title: 'Service Report ' + (report.serial || ticket.id || '') },
+    pageSize: 'A4', pageMargins: [45, 42, 45, 42],
+    ...(report.amc && { amcVersion: report.amc.version }),
     images: { logo },
-    defaultStyle: { font: 'Serif', fontSize: 10, bold: true },
-    background: pageFrame,
-    footer: {
-      text: 'Refer to the Service Terms and Conditions on the last page.',
-      alignment: 'center',
-      fontSize: 9,
-      marginTop: 14,
-    },
+    defaultStyle: { font: 'Serif', fontSize: 10.5, color: 'black' },
+    background: frame,
     content: [
-      letterhead(),
-      heading('Service Report'),
+      { ...letterhead(), bold: true },
+      { ...heading('Service Report'), fontSize: 17, margin: [0,10,0,8] },
       {
-        text: 'Date: ' + report.date.split('-').reverse().join('/') +
-          '      S.No: ' + report.serial,
-        alignment: 'right',
-        marginBottom: 7,
+        stack: [
+          'Date: ' + (report.date?.split('-').reverse().join('/') || '—') + '      Time: ' + clock,
+          { text: wrapIdentifiers('Service Report No: ' + (report.serial || '—')) },
+          { text: wrapIdentifiers('Ticket Number: ' + (ticket.id || '—')) },
+        ],
+        alignment: 'right', bold: true, marginBottom: 10,
       },
-      ...serviceDetails(ticket, report, amounts),
-      signatureBlock(signature, report.rating),
-      termsPage(terms),
+      ...serviceDetails(ticket, report, amounts, signature),
+      signatureBlock(signature, engineerSignature, report),
+      ...(report.amc ? [] : [termsPage(terms, report.warrantyVersion)]),
     ],
   }
 }

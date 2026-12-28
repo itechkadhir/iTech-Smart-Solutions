@@ -1,3 +1,5 @@
+const addressLabel = 'Address details'
+
 export const customerFields = [
   {
     key: 'name',
@@ -54,7 +56,7 @@ export const customerFields = [
   },
   {
     key: 'address',
-    label: 'Contact details',
+    label: addressLabel,
     input: 'textarea',
     max: 12000,
     aliases: [
@@ -103,9 +105,24 @@ function normalize(text) {
   return text.toLowerCase().replace(/[^a-z0-9]/g, '')
 }
 
+// Older workbooks used the contact field as the prefix for the address heading.
+// Only translate headings, never the underlying spreadsheet cell values.
+function isLegacyAddress(normalized) {
+  return normalized.match(/^(.+)details$/)?.[1] === 'contact'
+}
+
+export function displayHeading(title) {
+  return isLegacyAddress(normalize(title)) ? addressLabel : title
+}
+
 export function matchColumns(headers) {
   const mapping = {}
   const normalized = headers.map(normalize)
+  const address = normalize(addressLabel)
+  if (!normalized.includes(address)) {
+    const legacy = normalized.findIndex(isLegacyAddress)
+    if (legacy !== -1) normalized[legacy] = address
+  }
   // Prefer an exact field label over an earlier, less specific alias.
   for (const { key, label, aliases } of columns) {
     for (const title of [label, ...aliases]) {

@@ -1,14 +1,12 @@
-import { defineConfig, loadEnv } from 'vite'
+import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import { apiProxy, apiTarget } from './apiTarget.mjs'
 
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), '')
+  const proxy = apiProxy(apiTarget(mode))
   return {
     plugins: [react()],
-    server: {
-      proxy: {
-        '/api': { target: env.API_TARGET, changeOrigin: true },
-      },
-    },
+    server: { proxy },
+    preview: { proxy },
   }
 })

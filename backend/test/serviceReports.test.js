@@ -15,6 +15,20 @@ const report = {
   otherEngineer: '',
 }
 
+test('report time, WhatsApp number and call status are optional and validated', () => {
+  assert.equal(validateReport({...report, time:'11:30', whatsapp:'9876543210', callStatus:'Completed'}),null)
+  for (const change of [{time:'24:30'},{callStatus:'Unknown'},{whatsapp:123}]) {
+    assert.ok(validateReport({...report,...change}))
+  }
+})
+
+test('staff notes for cancelled and escalated calls are bounded and optional', () => {
+  for (const key of ['cancellationReason', 'escalationReason', 'nextSteps']) {
+    assert.equal(validateReport({ ...report, [key]: 'Sample note' }), null)
+    for (const value of [true, null, 'x'.repeat(4001)]) assert.ok(validateReport({ ...report, [key]: value }))
+  }
+})
+
 test('optional fields may be blank or filled', () => {
   assert.equal(validateReport(report), null)
   assert.equal(validateReport({

@@ -1,11 +1,15 @@
+// Existing installations can still have the original status on older records.
+// Project it on reads without rewriting signed tickets or their version keys.
+export const ticketStatusSql = "CASE t.status WHEN 'New' THEN 'Pending' ELSE t.status END"
+
 // Only static SQL expressions enter ORDER BY. Every client value is a parameter.
 export function ticketFilters({ statuses, priorities }, bind) {
   const tests = []
   for (const [field, selected] of [
-    ['status', statuses],
-    ['priority', priorities],
+    [ticketStatusSql, statuses],
+    ['t.priority', priorities],
   ]) {
-    if (selected?.length) tests.push(`t.${field} IN (${selected.map(bind).join(',')})`)
+    if (selected?.length) tests.push(`${field} IN (${selected.map(bind).join(',')})`)
   }
   return tests
 }
@@ -19,11 +23,7 @@ export function ticketOrder(sort, activity = false) {
   }
   if (sort === 'priority')
     add("CASE t.priority WHEN 'High' THEN 0 WHEN 'Normal' THEN 1 ELSE 2 END", 'ASC')
-  if (sort === 'status')
-    add(
-      "CASE t.status WHEN 'New' THEN 0 WHEN 'Pending' THEN 1 WHEN 'Completed' THEN 2 ELSE 3 END",
-      'ASC',
-    )
+  if (sort === 'status') add("CASE t.status WHEN 'Completed' THEN 2 ELSE 1 END", 'ASC')
   if (sort !== 'latest' && sort !== 'oldest')
     add('t.date', sort === 'dateAsc' ? 'ASC' : 'DESC')
   if (sort === 'oldest') add('t.createdAt IS NULL', 'ASC')

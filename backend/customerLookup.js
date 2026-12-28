@@ -1,3 +1,62 @@
+import { randomBytes } from 'node:crypto'
+
+const directoryLock = "CONCAT('itech.customers:', DATABASE())"
+
+export async function lockCustomers(connection) {
+  const [[lock]] = await connection.query('SELECT GET_LOCK(' + directoryLock + ', 5) AS held')
+  if (lock.held !== 1) throw Object.assign(new Error('Customer directory busy'), { code: 'DB_BUSY' })
+}
+
+// Named locks survive COMMIT and ROLLBACK. Never pool a connection still holding one.
+export async function releaseCustomers(connection) {
+  try {
+    await connection.query('SELECT RELEASE_LOCK(' + directoryLock + ')')
+    connection.release()
+  } catch {
+    connection.destroy()
+  }
+}
+
+// Tickets have no WhatsApp field and only show GST for companies.
+export function ticketProfile(values, directoryCustomer) {
+  const { name, type, contact, mobile, email, address, gst = '' } = values
+  if (![name, contact, mobile, email, address, gst].some(Boolean)) return null
+  return directoryCustomer({ name, type, contact, mobile, email, address, gst }, 0)
+}
+
+export async function registerTicketCustomer(connection, profile, check) {
+  // Imported and renamed customers may have IDs unrelated to their current details.
+  const exact = `name = ? AND BINARY name = ? AND type = ? AND BINARY contact = ?
+    AND BINARY mobile = ? AND BINARY email = ? AND BINARY address = ?
+    AND (type = 'Individual' OR BINARY gst = ?)`
+  const params = [
+    profile.name, profile.name, profile.type, profile.contact, profile.mobile,
+    profile.email, profile.address, profile.gst,
+  ]
+  const [matches] = await connection.execute(
+    `SELECT customer FROM customers WHERE ${exact} LIMIT 2`, params,
+  )
+  check(matches.length < 2, 'Multiple customers match. Select a saved customer in New Ticket.', 409)
+  if (matches.length) {
+    // Lock only the matching profile and recheck it in case of a concurrent edit or deletion.
+    const [[current]] = await connection.execute(
+      `SELECT customer FROM customers WHERE customer = ? AND ${exact} FOR UPDATE`,
+      [matches[0].customer, ...params],
+    )
+    check(current, 'Customer changed. Search for the customer and try again.', 409)
+    return current.customer
+  }
+
+  // The original ID may still belong to a renamed profile or a different type.
+  const [[reserved]] = await connection.execute(
+    'SELECT customer FROM customers WHERE customer = ?', [profile.customer],
+  )
+  if (reserved) profile.customer = 'CUST-' + randomBytes(10).toString('hex').toUpperCase()
+  const inserted = await insertCustomers(connection, [profile], new Set())
+  check(inserted === 1, 'Customer details changed. Search for the customer and try again.', 409)
+  return profile.customer
+}
+
 // Leave room below the local 1 MiB packet limit, including protocol overhead.
 const lookupBudget = 512 * 1024
 const lookupSql = `SELECT customer, name, contact, mobile, email, address, whatsapp, gst

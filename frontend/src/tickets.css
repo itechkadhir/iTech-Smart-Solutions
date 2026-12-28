@@ -7,6 +7,31 @@
   color: var(--ink);
 }
 
+.customer-page > .line,
+.ticket-page .ticket-search-bar {
+  /* Match the Dashboard title and date block without adding a subtitle. */
+  min-height: 56px;
+}
+
+.tickets:is(.dashboard-home, .customer-page, .ticket-page) {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+  margin: 0;
+}
+
+.dashboard-home > .dash-recent,
+.customer-page > .customer-directory,
+.ticket-page > .results {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+:is(.customer-directory, .ticket-page > .results) > .customer-pages {
+  margin-top: auto;
+}
+
 .tickets .line,
 .tickets .actions,
 .tickets button {
@@ -21,7 +46,7 @@
 }
 
 .tickets h2 {
-  font-size: 18px;
+  font-size: calc(18px * var(--ui-text-scale));
   letter-spacing: -0.45px;
   margin: 0;
 }
@@ -29,7 +54,7 @@
 .tickets small,
 .tickets p {
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-text-scale));
   margin: 0;
 }
 
@@ -46,7 +71,7 @@
   width: auto;
   padding: 0 16px;
   font: inherit;
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-text-scale));
   font-weight: 560;
   justify-content: center;
   transition: background 150ms;
@@ -86,7 +111,7 @@
 
 .metric strong {
   margin-left: auto;
-  font-size: 17px;
+  font-size: calc(17px * var(--ui-text-scale));
 }
 
 .tickets .secondary {
@@ -102,7 +127,7 @@
   background: var(--surface);
   color: var(--accent);
   font: inherit;
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-text-scale));
   font-weight: 560;
   cursor: pointer;
 }
@@ -147,7 +172,7 @@
   height: 80%;
   border-radius: 50%;
   background: var(--surface);
-  font-size: clamp(24px, 2.4vw, 34px);
+  font-size: calc(clamp(24px, 2.4vw, 34px) * var(--ui-text-scale));
   letter-spacing: -1px;
 }
 
@@ -156,23 +181,15 @@
 }
 
 .completion span {
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-text-scale));
   color: var(--accent);
   font-weight: 590;
-}
-
-.search-panel form {
-  display: grid;
-  grid-template-columns: 1.2fr 1fr 1.3fr;
-  align-items: end;
-  margin-top: 20px;
-  gap: 20px 16px;
 }
 
 .tickets label {
   display: grid;
   gap: 9px;
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-text-scale));
   font-weight: 560;
 }
 
@@ -181,7 +198,7 @@
   font: inherit;
   background: var(--input);
   font-weight: 420;
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-text-scale));
   min-width: 0;
   border: 1px solid var(--outline);
   border-radius: 8px;
@@ -227,18 +244,6 @@
   background: var(--hover);
 }
 
-@media (max-width: 1200px) {
-  .tickets .search-panel form {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 680px) {
-  .tickets .search-panel form {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
 @media (max-width: 580px) {
   .panel {
     padding: 16px;
@@ -247,52 +252,6 @@
   .completion {
     flex-wrap: wrap;
     padding: 22px 0 10px;
-  }
-}
-
-.ticket-search-bar .search-toggle {
-  margin-right: auto;
-}
-
-@container (max-width: 740px) {
-  .tickets .ticket-search-bar .directory-search {
-    width: 100%;
-  }
-}
-
-@container (max-width: 410px) {
-  .tickets .ticket-search-bar button {
-    flex: 1 0 auto;
-    padding: 0 9px;
-    gap: 5px;
-  }
-}
-
-.search-toggle[aria-expanded="true"] svg:last-child {
-  transform: rotate(180deg);
-}
-
-.search-options {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  margin-top: 20px;
-}
-
-.tickets .name-toggle {
-  color: var(--accent);
-  padding: 0 10px;
-  font-size: 13px;
-}
-
-.name-toggle[aria-expanded="true"] {
-  background: var(--selected);
-}
-
-@media (min-width: 1201px) {
-  #ticket-search form:has(#name-search) {
-    grid-template-columns: 1.1fr 1fr 1fr 1.3fr;
   }
 }
 
@@ -323,7 +282,7 @@
     min-height: 44px;
     border: 1px solid var(--outline);
     border-radius: 8px;
-    font-size: 14px;
+    font-size: calc(14px * var(--ui-text-scale));
     font-weight: 560;
     cursor: pointer;
     list-style: none;
@@ -351,7 +310,7 @@
   .mobile-period button {
     padding: 0 5px;
     gap: 4px;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui-text-scale));
     background: var(--inset);
   }
 

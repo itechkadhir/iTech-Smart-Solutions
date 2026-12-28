@@ -1,16 +1,17 @@
 import { useState } from 'react'
-import { ChevronDown, FileSpreadsheet, ListFilter, UserPlus } from 'lucide-react'
+import { FileText, Plus } from 'lucide-react'
 import DirectorySearch from './DirectorySearch.jsx'
-import RecordTools, { useView } from './RecordTools.jsx'
+import RecordTools, { CustomerTypeFilter, useView } from './RecordTools.jsx'
 import CustomerForm from './CustomerForm.jsx'
 import CustomerRow from './CustomerRow.jsx'
 import CustomerImport from './CustomerImport.jsx'
 import CustomerHistory from './CustomerHistory.jsx'
 import DeleteCustomer from './DeleteCustomer.jsx'
 import { setCustomerHidden } from './useRecords.js'
-import Pagination from './Pagination.jsx'
-import { useRecordPage } from './usePages.js'
+import CustomerPages from './CustomerPages.jsx'
+import useCustomerRegister from './useCustomerRegister.js'
 import './CustomerDirectory.css'
+import './CustomerRegister.css'
 
 export default function CustomerDirectory({ onDeleted }) {
   const [dialog, setDialog] = useState(null)
@@ -19,11 +20,8 @@ export default function CustomerDirectory({ onDeleted }) {
   const [options, setOptions] = useState({})
   const layout = useView('customers')
   const term = query.trim().toLowerCase()
-  const directory = useRecordPage('/customers/search', {
-    params: { term, history: true, ...options },
-    delay: term ? 110 : 0,
-  })
-  const { records: results, loading, error, retry, total: count } = directory
+  const directory = useCustomerRegister(term, options)
+  const { records: results, loading, error, retry } = directory
   const [lastHidden, setLastHidden] = useState(null)
   const [updating, setUpdating] = useState(false)
   const [actionError, setActionError] = useState('')
@@ -72,14 +70,14 @@ export default function CustomerDirectory({ onDeleted }) {
   return (
     <div className="tickets customer-page">
       <div className="line">
-        <h1>Add Customer</h1>
+        <h1>Customer Register</h1>
         <div className="customer-actions">
           <button
             className="secondary"
             aria-haspopup="dialog"
             onClick={() => openDialog('import')}
           >
-            <FileSpreadsheet size={17} />
+            <FileText size={24} />
             Import Excel
           </button>
           <button
@@ -87,39 +85,31 @@ export default function CustomerDirectory({ onDeleted }) {
             aria-haspopup="dialog"
             onClick={() => openDialog('add')}
           >
-            <UserPlus size={17} />
+            <Plus size={24} />
             Add Customer
           </button>
         </div>
       </div>
       <section className="panel customer-directory">
         <div className="line directory-bar">
-          <h2>Customer history ({count})</h2>
+          <h2>Customer history</h2>
           <DirectorySearch
             label="Search customer history"
+            placeholder="Search customers"
             value={query}
             onChange={setQuery}
           />
           <RecordTools
+            register
             module="customers"
             options={options}
             layout={layout}
             onChange={setOptions}
           >
-            <label className="record-sort" title="Filter by customer type">
-              <ListFilter size={15} aria-hidden="true" />
-              <b>{options.customerType || 'All'}</b>
-              <ChevronDown size={14} aria-hidden="true" />
-              <select
-                aria-label="Filter by customer type"
-                value={options.customerType ?? ''}
-                onChange={(event) => setOptions({ ...options, customerType: event.target.value })}
-              >
-                <option value="">All</option>
-                <option>Company</option>
-                <option>Individual</option>
-              </select>
-            </label>
+            <CustomerTypeFilter
+              value={options.customerType ?? ''}
+              onChange={customerType => setOptions({ ...options, customerType })}
+            />
           </RecordTools>
         </div>
         {message && <p role="status">{message}</p>}
@@ -139,7 +129,6 @@ export default function CustomerDirectory({ onDeleted }) {
           </div>
         )}
         {actionError && <p role="alert">{actionError}</p>}
-        <Pagination label="Customer history pages" pagination={directory.pagination} />
         {loading && <p role="status">Loading customers…</p>}
         {error && (
           <div
@@ -157,7 +146,13 @@ export default function CustomerDirectory({ onDeleted }) {
               : 'No customers to show.'}
           </p>
         )}
-        <div className={layout.view === 'grid' ? 'customer-cards' : undefined}>
+        <div className={layout.view === 'grid' ? 'customer-cards' : 'customer-list'}>
+          {layout.view === 'list' && results.length > 0 && (
+            <div className="customer-columns" aria-hidden="true">
+              <span>Customer</span><span>Type</span><span>Contact number</span>
+              <span>Email ID</span><span>Address</span><span>Actions</span>
+            </div>
+          )}
           {results.map((customer) => (
             <CustomerRow
               key={customer.customer}
@@ -169,6 +164,7 @@ export default function CustomerDirectory({ onDeleted }) {
             />
           ))}
         </div>
+        <CustomerPages directory={directory} />
       </section>
       {dialog?.mode === 'view' && (
         <CustomerHistory

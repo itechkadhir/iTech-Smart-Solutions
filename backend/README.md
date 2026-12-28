@@ -25,20 +25,36 @@ if (!(Test-Path .env)) { Copy-Item .env.example .env }
 npm.cmd run dev
 ```
 
+## Product storage
+
+Product names are unique across the catalog. Ticket lines reference a product by ID and keep the saved product name, brand, model, quantity and unit serial numbers. Manual products have a null product ID.
+
+Fresh installations use the products table. Older installations must migrate the catalog and transfer its table permissions before setup. Stop writers, back up MariaDB and restore the backup into a separate database for testing. Use the offline upgrade tools archived with the matching release. MariaDB commits schema changes immediately.
+
+Compare product IDs, names, classification codes and all ticket lines with the backup before applying the same migration to the offline installation. Preserve the original application files and grants for rollback. Restart the matching API and frontend together. If the upgrade fails, restore the pre-upgrade database, grants and application version before resuming writes.
+
 ## Regular startup
 
-For the integrated local application, start MySQL in XAMPP, then run `npm.cmd start` from `tc-review/` and open [iTech](http://127.0.0.1:5173/#tasks). This launcher uses the existing `itech_service` database via `backend/.env` and a private API port separate from the proxy. Closing the launcher leaves the database and saved records in place.
+For the integrated local application, start MySQL in XAMPP, then run `npm.cmd start` from `tools/` and open [iTech](http://127.0.0.1:5173/#tasks). This starts the folder's own API on 127.0.0.1:3101 and signing preview on 127.0.0.1:3112. The portal waits for its own child process and stops if the API port is occupied. It supports on-device signing and local previews. Public signing links require a separately configured deployment.
+
+The local launcher reads database settings from `backend/.env`. The installed service also uses this file and the same `itech_service` database. Changes to records or schema affect both applications. Keep the file in place and coordinate migrations with all database users.
+
+### Local acknowledgement and service report email
+
+Ticket acknowledgements and saved service reports share the local sender in `backend/.env.mail.local`. A separate Git-ignored file, `backend/.env.signing.local`, controls both signing links. With `AGREEMENT_PUBLIC_URL=` blank, Send Email sends a notification and the customer signs on the device. Keep the relevant ticket or report open during remote signing.
+
+To enable remote signing, route a dedicated HTTPS hostname to `http://127.0.0.1:3113` on this PC. Set `AGREEMENT_PUBLIC_URL=https://sign.example.com` using the actual origin without a path, credentials or token. Restart the local app and verify that the public `/sign/` page opens before sending requests. Keep the tunnel and ticket form open until signing is complete. If the tunnel URL changes, update the file and restart before sending new requests. To return to notification-only mode, clear the value and restart. Leave the staff portal, database, local preview and other installation's routes private.
 
 With Node 24.4 or later, `npm.cmd start` builds optimized assets in a temporary directory on each startup. Restart it to see source changes. For automatic reload while editing, run `npm.cmd run dev` from the same directory. Both commands use the same private API and local address.
 
 On a new local XAMPP installation, run `npm.cmd run setup:tasks` from `backend/` once after the base schema exists. The task setup is specific to the local development instance at `127.0.0.1:3306`. It checks for naming collisions, adds the five `tc_*` tables, creates a restricted local account and saves its connection settings in the ignored backend environment file. An existing matching installation can be checked again without replacing its data. No task schema setup runs on normal startup.
 
-The calendar reads the schedule stored on each task in `tc_tasks`. The list, due date, notes, completion and schedule persist across restarts. Personal stars are scoped to browser sessions. Only automated tests under `tc-review/test/` create disposable databases.
+The calendar reads the schedule stored on each task in `tc_tasks`. The list, due date, notes, completion and schedule persist across restarts. Personal stars are scoped to browser sessions. Only automated tests under `tools/test/` create disposable databases.
 
 ### Separate frontend and backend processes
 
 Start MySQL in XAMPP. Run `npm.cmd start` in backend and `npm.cmd run dev` in frontend in separate terminals.
-Open http://localhost:5173. The Vite development server forwards /api requests to http://127.0.0.1:3001.
+Open http://127.0.0.1:5173. The Vite development server forwards /api requests to http://127.0.0.1:3101.
 
 ## Storage and API
 
@@ -56,12 +72,29 @@ Open http://localhost:5173. The Vite development server forwards /api requests t
 - The application account has no schema administration permissions. Both .env files are ignored by Git. Never put database credentials in VITE_ variables.
 - This local development API has no user authentication. Keep it on loopback. A production deployment needs authentication, access controls and a separate API proxy.
 
+## Concurrent edits
+
+Ticket details, customer register rows and master product rows include an opaque `editVersion`. Send it back in `X-Record-Version` when editing or deleting one of these records or changing ticket status. A stale write returns HTTP 409. Reload the record and reconcile the proposed change before trying again. Successful versioned status changes return the new version. Older clients that omit the header retain their existing behavior.
+
 ## Paged reads
 
-The original collection endpoints remain available. Search requests use JSON POST bodies to keep customer text out of URLs. These four routes only read records.
+The original collection endpoints remain available. Search requests use JSON POST bodies to keep customer text out of URLs. The staff app requests numbered batches with a positive, one-based `batch` instead of a cursor. Responses include `rows` and `total`.
+
+| Numbered search | Rows per batch |
+| --- | ---: |
+| Customer register with `register` and `history` enabled | 60 |
+| Ticket list | 60 |
+| Tickets filtered by `requestTypes` | 10 |
+| `/api/customers/:serial/history` | 5 |
+| `/api/tickets/history` | 3 |
+| `/api/products/search` with lowercase `term` and boolean `descending` | 10 |
+
+Quotation history accepts `includeCounts: false` to skip the unused validity totals. Run `npm.cmd --prefix tools run test:p5` from the project root for isolated conflict and paging checks.
+
+The earlier read modes remain available.
 
 - `/api/customers/search` accepts `term`, `mobile`, `name`, `history` and a serial cursor called `before`. The first page includes the total. Each page includes up to 64 matches. A request with `presence: true` checks whether to display the picker.
-- `/api/tickets/search` returns the total and at most 60 ticket summaries. It accepts the customer search fields plus `status`, `department`, `requestType`, `groupStatus` and UTC minute boundaries `from` and `until` (exclusive). With `expanded: true` it returns only ordered job numbers.
+- `/api/tickets/search` returns the total and at most 60 ticket summaries. The search `term` matches all or part of a ticket number or customer details, ignoring case. It accepts the customer search fields plus `status`, `department`, `requestType`, `groupStatus` and UTC minute boundaries `from` and `until` (exclusive). With `expanded: true` it returns only ordered ticket numbers.
 - `/api/tickets/page` accepts an `ids` array of up to 60 job numbers and returns matching summaries in that order.
 - `/api/tickets/history` accepts a customer grouping `key` and reads the complete matching history independently of ticket filters. The client loads full details when a history entry opens.
 

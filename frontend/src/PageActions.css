@@ -1,0 +1,27 @@
+/* Shared by the app shell and the Tasks / Calendar shadow root. */
+.tickets .dash-title > a,
+.tickets .customer-actions button,
+.tickets .ticket-search-bar button.primary,
+main.tasks-page .task-title button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  height: 38px;
+  min-height: 38px;
+  padding: 0 16px;
+  gap: 10px;
+  border-radius: 8px;
+  font-size: var(--page-text-size);
+
+  & svg {
+    width: 17px;
+    height: 17px;
+    flex: none;
+  }
+
+  @container (max-width: 475px) {
+    padding-inline: 10px;
+    gap: 4px;
+  }
+}

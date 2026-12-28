@@ -1,3 +1,7 @@
+import { serviceCallStatuses } from '../shared/recordOptions.mjs'
+import { warrantyVersion } from '../frontend/src/warrantyTerms.js'
+import { amcVersion } from '../frontend/src/amcTerms.js'
+import { isAmc } from '../frontend/src/amcCoverage.js'
 import { parsePrice } from '../frontend/src/reportAmounts.js'
 import { pricedAmounts, priceValue, productIdentity, validReportProduct } from '../frontend/src/reportPricing.js'
 
@@ -12,6 +16,9 @@ const textLimits = {
   engineer: 255,
   otherEngineer: 255,
 }
+
+// Staff-only notes stay with the call when it progresses to a different status.
+const callNotes = ['cancellationReason', 'escalationReason', 'nextSteps']
 
 function validLine(line, product = false) {
   if (!line || typeof line !== 'object' || Array.isArray(line)) return false
@@ -40,7 +47,27 @@ export function sameReportProducts(prices, products) {
 export function validateReport(report) {
   const { rating, pricing: prices } = report ?? {}
   if (rating !== undefined && ![1, 2, 3, 4, 5].includes(rating)) return 'Choose 1 to 5 stars.'
-  const optional = Number(prices !== undefined) + Number(rating !== undefined)
+  if (report?.callStatus !== undefined && report.callStatus !== '' && !serviceCallStatuses.includes(report.callStatus)) {
+    return 'Choose a valid service call status.'
+  }
+  if (report?.time !== undefined && (typeof report.time !== 'string' || (report.time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(report.time)))) {
+    return 'Enter a valid report time.'
+  }
+  if (report?.whatsapp !== undefined && (typeof report.whatsapp !== 'string' || report.whatsapp.length > 50 || !report.whatsapp.isWellFormed())) {
+    return 'Check the WhatsApp number.'
+  }
+  for (const key of callNotes) {
+    const note = report?.[key]
+    if (note !== undefined && (typeof note !== 'string' || note.length > 4000 || !note.isWellFormed())) {
+      return 'Check the service call notes (maximum 4000 characters per field).'
+    }
+  }
+  if (report?.warrantyVersion !== undefined && (report.serviceType !== 'Warranty' || report.warrantyVersion !== warrantyVersion)) {
+    return 'Check the warranty terms and reopen the report.'
+  }
+  if (report?.amc !== undefined && (!isAmc(report.serviceType) || report.amc?.version !== amcVersion))
+    return 'Check the AMC terms and reopen the report.'
+  const optional = ['pricing','rating','time','whatsapp','callStatus','warrantyVersion','amc', ...callNotes].filter(key => report?.[key] !== undefined).length
   if (
     typeof report?.includeGST !== 'boolean' ||
     Object.keys(report).length !== Object.keys(textLimits).length + 1 + optional

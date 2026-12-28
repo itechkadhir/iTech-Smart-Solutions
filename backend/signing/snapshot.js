@@ -5,7 +5,8 @@ import { check, decode, digest } from './validation.js'
 
 export function snapshotOf(row) {
   check(row?.details, 'Save the service report first.', 409)
-  const report = decode(row.details)
+  const report = { ...decode(row.details) }
+  delete report.signatures
   check(!validateReport(report), 'Check and save the service report first.', 409)
   const amounts = pricedAmounts(report, row.advanceAmount)
   const snapshot = reportView(row, report, amounts)

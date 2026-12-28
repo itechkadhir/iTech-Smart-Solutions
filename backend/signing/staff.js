@@ -29,6 +29,21 @@ export function staffRoutes(transfers, env, mail = sendEmail) {
   const config = signingConfig(env)
   const sent = new Map()
   const agreementSends = new Map()
+  const reportNotification = () => config.preview && env.REPORT_EMAIL_ENABLED === 'true' &&
+    env.REPORT_NOTIFY_FALLBACK === 'true' && !transfers.agreementOrigin()
+  async function sendAgreement(target, url) {
+    const settings = agreementSettings(env)
+    check(emailReady(settings), 'Acknowledge email is not configured. Check SMTP settings.', 409)
+    const { recipient } = target.notification ?? target.agreement
+    const key = digest(recipient.toLowerCase()).toString('hex')
+    const now = Date.now()
+    for (const [address, until] of agreementSends) {
+      if (until <= now) agreementSends.delete(address)
+    }
+    check(!agreementSends.has(key) && agreementSends.size < 30, 'Please wait a minute before resending.', 429)
+    agreementSends.set(key, now + 60000)
+    await mail(settings, target, url)
+  }
   router.use((req, res, next) => {
     res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' })
     res.locals.actor = staff(req, env)
@@ -41,6 +56,14 @@ export function staffRoutes(transfers, env, mail = sendEmail) {
     check(typeof device === 'boolean')
     try {
       const { values, lines } = await req.app.locals.prepareAgreement(req.body.draft)
+      const notifyOnly = env.AGREEMENT_NOTIFY_ONLY === 'true' ||
+        (env.AGREEMENT_NOTIFY_FALLBACK === 'true' && !transfers.agreementOrigin())
+      if (!device && config.preview && notifyOnly) {
+        const recipient = agreementRecipient(req.body.recipient)
+        await sendAgreement({ notification: { name: values.name, contact: values.contact, recipient } })
+        // A notification issues neither a signing link nor a ticket creation proof.
+        return res.type('application/x-ndjson').end(JSON.stringify({ type: 'notified' }) + '\n')
+      }
       const recipient = !device && transfers.agreementOrigin()
         ? agreementRecipient(req.body.recipient ?? values.email)
         : null
@@ -59,7 +82,7 @@ export function staffRoutes(transfers, env, mail = sendEmail) {
   router.use(express.json({ limit: '4kb' }))
   router.post('/generate', async (req, res) => {
     fields(req.body, ['ticketId'])
-    await transfers.open(text(req.body.ticketId, 100, 'a ticket ID'), res)
+    await transfers.open(text(req.body.ticketId, 100, 'a ticket ID'), res, reportNotification())
   })
   router.post('/ack', (req, res) => {
     fields(req.body, ['id', 'nonce'])
@@ -73,20 +96,11 @@ export function staffRoutes(transfers, env, mail = sendEmail) {
   })
   router.post('/agreement-email', async (req, res) => {
     fields(req.body, ['id', 'token'])
-    const settings = agreementSettings(env)
     const origin = transfers.agreementOrigin()
     check(origin, 'Email links need an available HTTPS signing address.', 409)
-    check(emailReady(settings), 'Customer agreement email is not configured. Check SMTP settings.', 409)
     const { id, token } = req.body
     const target = transfers.agreementTarget(id, token)
-    const key = digest(target.agreement.recipient.toLowerCase()).toString('hex')
-    const now = Date.now()
-    for (const [address, until] of agreementSends) {
-      if (until <= now) agreementSends.delete(address)
-    }
-    check(!agreementSends.has(key) && agreementSends.size < 30, 'Please wait a minute before resending.', 429)
-    agreementSends.set(key, now + 60000)
-    await mail(settings, target, origin + '/sign/#ticket.' + token)
+    await sendAgreement(target, origin + '/sign/#ticket.' + token)
     res.sendStatus(204)
   })
   router.post('/email', async (req, res) => {
@@ -94,8 +108,9 @@ export function staffRoutes(transfers, env, mail = sendEmail) {
     const shared = env.REPORT_EMAIL_ENABLED === 'true'
     const settings = shared && !emailReady(env) ? agreementSettings(env) : env
     const origin = config.preview ? transfers.agreementOrigin() : config.origin
+    const notifyOnly = reportNotification()
     check(
-      (!config.preview || (shared && origin && origin === env.AGREEMENT_PUBLIC_URL)) &&
+      (notifyOnly || !config.preview || (shared && origin && origin === env.AGREEMENT_PUBLIC_URL)) &&
         emailReady(settings),
       'Email is unavailable. Configure SMTP or use another sharing method.',
       409,
@@ -107,6 +122,10 @@ export function staffRoutes(transfers, env, mail = sendEmail) {
     for (const [key, until] of sent) if (until <= now) sent.delete(key)
     check(!sent.has(key) && sent.size < 30, 'Please wait a minute before resending.', 429)
     sent.set(key, now + 60000)
+    if (notifyOnly) {
+      await mail(settings, { reportNotification: target.ticket, report: target.report })
+      return res.sendStatus(204)
+    }
     await mail(settings, target, origin + '/sign/#' + token)
     if (config.preview) transfers.publishReport(id, origin)
     res.sendStatus(204)

@@ -21,7 +21,7 @@ function line(canvas, start, end) {
 }
 
 // A fixed drawing surface scales with CSS. Resizing never resets the canvas bitmap.
-export default function SignaturePad({ strokes, disabled }) {
+export default function SignaturePad({ strokes, disabled, label = 'Customer signature' }) {
   const canvas = useRef(null)
   const drawing = useRef(null)
   const [count, setCount] = useState(0)
@@ -63,7 +63,7 @@ export default function SignaturePad({ strokes, disabled }) {
 
   return (
     <div>
-      <strong>Customer signature</strong>
+      <strong>{label}</strong>
       <canvas
         ref={canvas}
         width="900"

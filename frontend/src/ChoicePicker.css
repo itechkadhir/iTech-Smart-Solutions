@@ -3,7 +3,6 @@
 }
 
 @media (max-width: 1024px), (pointer: coarse) and (max-width: 1366px) {
-  #ticket-search form,
   .ticket-section:has(.mobile-choice) {
     align-items: start;
   }
@@ -19,7 +18,7 @@
     grid-template-columns: minmax(0, 1fr);
     min-width: 0;
     gap: 7px;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui-text-scale));
     font-weight: 560;
   }
 
@@ -42,7 +41,7 @@
     padding: 8px 12px;
     border: 1px solid var(--outline);
     background: var(--surface);
-    font-size: 14px;
+    font-size: calc(14px * var(--ui-text-scale));
     font-weight: 420;
     overflow-wrap: anywhere;
     text-align: left;
@@ -55,6 +54,18 @@
 
 .mobile-choice:not(.theme-choice) > button[aria-expanded="true"] svg {
   transform: rotate(180deg);
+}
+
+.ticket-editor .mobile-choice {
+  position: relative;
+}
+
+.ticket-editor .mobile-choice .choice-options {
+  position: absolute;
+  z-index: 3;
+  width: 100%;
+  max-height: min(240px, 40dvh, var(--menu-height, 40dvh));
+  overscroll-behavior: contain;
 }
 
 .choice-options {
@@ -87,7 +98,7 @@
   justify-content: flex-start;
   text-align: left;
   font: inherit;
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-text-scale));
   font-weight: 440;
   overflow-wrap: anywhere;
 }

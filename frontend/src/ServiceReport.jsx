@@ -1,19 +1,44 @@
 import { useEffect, useRef, useState } from 'react'
-import { Download, FileText, Printer, Save } from 'lucide-react'
+import {
+  ArrowRight,
+  ClipboardList,
+  Download,
+  FileText,
+  IndianRupee,
+  Info,
+  Mail,
+  Printer,
+  Save,
+  Wrench,
+} from 'lucide-react'
 import SignatureSection from './signing/SignatureSection.jsx'
+import EngineerSignature from './signing/EngineerSignature.jsx'
 import CustomerDialog from './CustomerDialog.jsx'
 import OptionPopup from './OptionPopup.jsx'
 import { contactFields, TicketFields } from './TicketFields.jsx'
 import ReportCharges from './ReportCharges.jsx'
 import { pricedAmounts, priceValue, reportPricing } from './reportPricing.js'
-import { serviceTerms } from './serviceTerms.js'
-import { loadServiceReport, saveReportRating, saveServiceReport } from './useRecords.js'
-import { serviceCallTypes } from '../../shared/recordOptions.mjs'
+import { warrantyVersion } from './warrantyTerms.js'
+import { coverageNote, isAmc, unverifiedAmc } from './amcCoverage.js'
+import { loadServiceReport, saveServiceReport, useRead } from './useRecords.js'
+import { reportView } from './signing/reportView.js'
+import { useDiscardGuard } from './useDiscardGuard.js'
+import { serviceLabel, serviceCallTypes } from '../../shared/recordOptions.mjs'
+import ProductReceipt from './ProductReceipt.jsx'
+import { ReportEmail } from './SignedDelivery.jsx'
+import {
+  atCenter,
+  cancelled,
+  escalated,
+  CallNotes,
+  CallStatus,
+  ReceiptStatus,
+  ReportSummary,
+} from './CallWorkflow.jsx'
 import './ServiceReport.css'
 
 const defaultEngineer = 'R. Kadhirvelan'
-const defaultServiceType = serviceCallTypes[0]
-const serviceOptions = serviceCallTypes.map(value => ({ value, label: value }))
+const serviceOptions = serviceCallTypes.map((value) => ({ value, label: serviceLabel(value) }))
 const loadPdf = () => import('./reportPdf.js')
 const preparePdf = () => loadPdf().catch(() => {})
 const customerFields = [
@@ -27,7 +52,12 @@ function initialReport(ticket) {
     date: ticket.date.toLocaleDateString('sv-SE'),
     serial: ticket.id,
     product: [ticket.product, ticket.brand, ticket.model].filter(Boolean).join(' '),
-    serviceType: defaultServiceType,
+    serviceType:
+      ticket.requestType === 'AMC'
+        ? 'Annual Maintenance Contract'
+        : ticket.requestType === 'Warranty'
+          ? 'Warranty'
+          : serviceCallTypes[0],
     action: '',
     recommendation: '',
     charges: ticket.approximateServiceCharge ?? '',
@@ -45,7 +75,7 @@ export default function ServiceReport({ ticket, onClose, onServiceTypeChange }) 
     if (failed) return
     const controller = new AbortController()
     loadServiceReport(ticket.id, controller.signal)
-      .then(data => {
+      .then((data) => {
         if (!controller.signal.aborted) setSaved(data)
       })
       .catch(() => {
@@ -66,7 +96,9 @@ export default function ServiceReport({ ticket, onClose, onServiceTypeChange }) 
           {failed ? (
             <>
               <p role="alert">Could not load the report. Check the local API and try again.</p>
-              <button type="button" onClick={() => setFailed(false)}>Retry</button>
+              <button type="button" onClick={() => setFailed(false)}>
+                Retry
+              </button>
             </>
           ) : (
             <p role="status">Loading report…</p>
@@ -80,9 +112,9 @@ export default function ServiceReport({ ticket, onClose, onServiceTypeChange }) 
     <ReportEditor
       ticket={ticket}
       saved={saved}
-      onSaved={report => {
-        setSaved(report)
-        if (report.serviceType !== saved?.serviceType) onServiceTypeChange?.()
+      onSaved={(state) => {
+        setSaved(state)
+        if (state.report.serviceType !== saved.report?.serviceType) onServiceTypeChange?.()
       }}
       onClose={onClose}
     />
@@ -90,17 +122,50 @@ export default function ServiceReport({ ticket, onClose, onServiceTypeChange }) 
 }
 
 function ReportEditor({ ticket, saved, onSaved, onClose }) {
-  const [report, setReport] = useState(() => saved ?? initialReport(ticket))
-  const [rating, setRating] = useState(saved?.rating)
+  const [report, setReport] = useState(
+    () => {
+      const draft = saved.report ?? { ...initialReport(ticket), whatsapp: saved.whatsapp ?? '' }
+      if (isAmc(draft.serviceType) && !saved.signatures) {
+        const amc = saved.amc ?? unverifiedAmc()
+        return JSON.stringify(draft.amc) === JSON.stringify(amc) ? draft : { ...draft, amc }
+      }
+      return draft.serviceType === 'Warranty' && !draft.warrantyVersion && !saved.signatures
+        ? { ...draft, warrantyVersion } : draft
+    },
+  )
+  const [rating, setRating] = useState(saved.report?.rating)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
-  // Never include the signature in the saved report or its API payload.
-  const signature = useRef(null)
+  const version = useRef(saved.version)
+  const saving = useRef(false)
+  const revision = useRef(0)
   const signedUrls = useRef(new Set())
   const printButton = useRef(null)
   const pricing = reportPricing(report, ticket.products)
   const amounts = pricedAmounts(report, ticket.advanceAmount)
-  const dirty = report !== saved
+  const dirty = report !== saved.report
+  const initial = useRef(report)
+  const { close } = useDiscardGuard(onClose, dirty && report !== initial.current)
+  const snapshot = reportView(ticket, report, amounts)
+  const signatures =
+    !dirty && saved.signatures && JSON.stringify(snapshot) === JSON.stringify(saved.snapshot)
+      ? saved.signatures
+      : null
+  const ink = signatures?.customer
+  const engineerInk = signatures?.engineer
+  const receipt = report.callStatus === atCenter
+  const notes = report.callStatus === cancelled || report.callStatus === escalated
+  const service = !receipt && !notes
+  // A signed report from before status routing must still be viewable and printable.
+  const showReport = service || Boolean(signatures)
+  const [receiptOpen, setReceiptOpen] = useState(false)
+  const [emailOpen, setEmailOpen] = useState(false)
+  const receiptState = useRead('/tickets/' + encodeURIComponent(ticket.id) + '/receipt', {
+    enabled: receipt,
+  })
+  const [expanded, setExpanded] = useState(!amounts)
+  const fullPricing = service || expanded
+  const engineer = report.engineer === 'other' ? report.otherEngineer : report.engineer
 
   useEffect(() => {
     const urls = signedUrls.current
@@ -116,6 +181,7 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
   }, [report])
 
   useEffect(() => {
+    if (receiptOpen || emailOpen) return
     function printShortcut(event) {
       if (!(event.ctrlKey || event.metaKey) || event.key !== 'p') return
       event.preventDefault()
@@ -124,27 +190,76 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
 
     window.addEventListener('keydown', printShortcut)
     return () => window.removeEventListener('keydown', printShortcut)
-  }, [])
+  }, [receiptOpen,emailOpen])
 
-  // Rating changes must not invalidate the temporary signature.
   const withRating = rating ? { ...report, rating } : report
-  async function recordRating(value) {
-    if (!dirty) await saveReportRating(ticket.id, withRating, value)
-    setRating(value)
+  async function persist(role, input) {
+    if (saving.current) throw new Error('A save is in progress. Please try again.')
+    saving.current = true
+    try {
+      const nextRating = input?.rating ?? rating
+      const state = await saveServiceReport(ticket.id, {
+        version: version.current,
+        report: nextRating ? { ...report, rating: nextRating } : report,
+        ...(role && { role, input, snapshot }),
+      })
+      version.current = state.version
+      setRating(nextRating)
+      // Keep the editor reference stable so signing does not disconnect a live transfer.
+      onSaved({ ...state, report })
+      if (input === null && !state.signatures && isAmc(report.serviceType) && !report.amc)
+        setReport({ ...report, amc: state.amc ?? unverifiedAmc() })
+    } finally {
+      saving.current = false
+    }
+  }
+
+  async function sign(role, input) {
+    setBusy('sign')
+    setError('')
+    try {
+      await persist(role, input)
+    } finally {
+      setBusy('')
+    }
   }
 
   async function runAction(action) {
     if (!amounts || busy) return
-    const ink = signature.current
+    if (
+      notes &&
+      action === 'save' &&
+      (report.callStatus === cancelled
+        ? !report.cancellationReason?.trim()
+        : !report.escalationReason?.trim() || !report.nextSteps?.trim())
+    ) {
+      setError(
+        report.callStatus === cancelled
+          ? 'Enter the cancellation reason.'
+          : 'Enter the reason and next steps.',
+      )
+      return
+    }
+    const startedAt = revision.current
     const print = action === 'print'
     const preview = action === 'preview'
     const display = print || preview
+    if (
+      !display &&
+      dirty &&
+      saved.signatures &&
+      (!service || report.callStatus !== saved.report?.callStatus) &&
+      !window.confirm('Saving these changes will clear the signatures on the service report. Continue?')
+    )
+      return
     // Open during the click so popup blockers allow the PDF viewer.
     const viewer = display ? window.open('', '_blank') : null
     if (display && !viewer) {
-      setError(preview
-        ? 'Allow pop-ups to preview the service report.'
-        : 'Allow pop-ups to print, or save the PDF and print it from your device.')
+      setError(
+        preview
+          ? 'Allow pop-ups to preview the service report.'
+          : 'Allow pop-ups to print, or save the PDF and print it from your device.',
+      )
       return
     }
 
@@ -152,8 +267,7 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
     setBusy(action)
     try {
       if (!display && dirty) {
-        await saveServiceReport(ticket.id, withRating)
-        onSaved(report)
+        await persist()
       }
     } catch (reason) {
       setError('Report not saved. ' + reason.message)
@@ -162,19 +276,23 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
     }
 
     try {
+      if (action === 'receipt') {
+        setReceiptOpen(true)
+        return
+      }
       if (action === 'save') return
       const start = performance.now()
       const { createReportPdf } = await loadPdf()
       const render = performance.now()
       performance.measure('report.load', { start, end: render })
-      const pdf = createReportPdf(ticket, withRating, amounts, ink)
+      const pdf = createReportPdf(ticket, withRating, amounts, ink, engineerInk)
       const serial = (report.serial || ticket.id).replace(/[^\w.-]+/g, '-')
       const filename = `Service-Report-${serial}.pdf`
-      if (ink || preview) {
+      if (ink || engineerInk || preview) {
         // Release temporary PDF URLs when the report changes or closes.
         if (print) (await pdf.getStream()).setOpenActionAsPrint()
         const blob = await pdf.getBlob()
-        if (ink !== signature.current) {
+        if (!printButton.current || startedAt !== revision.current) {
           viewer?.close()
           return
         }
@@ -204,18 +322,21 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
 
   function updateField(name, value) {
     if (report[name] === value) return
-    signature.current = null
+    if (saving.current) return
+    if (name === 'callStatus' && !amounts && fullPricing) setExpanded(true)
+    revision.current++
     setError('')
-    setReport(previous => {
+    setReport((previous) => {
+      const next = { ...previous, [name]: value }
+      if (next.serviceType === 'Warranty') next.warrantyVersion = warrantyVersion
+      else delete next.warrantyVersion
+      if (isAmc(next.serviceType)) next.amc = saved.amc ?? unverifiedAmc()
+      else delete next.amc
       if (name === 'pricing') {
-        return {
-          ...previous,
-          pricing: value,
-          charges: priceValue(value.service, false),
-          includeGST: false,
-        }
+        next.charges = priceValue(value.service, false)
+        next.includeGST = false
       }
-      return { ...previous, [name]: value }
+      return saved.report && JSON.stringify(next) === JSON.stringify(saved.report) ? saved.report : next
     })
   }
 
@@ -225,147 +346,296 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
   }
 
   function field(name) {
-    return { name, value: report[name], onChange: update }
+    return { name, value: report[name] ?? '', onChange: update }
   }
 
   return (
     <CustomerDialog
-      className="service-report"
+      className="service-report call-workflow"
       title="Service Report"
-      icon={FileText}
+      icon={ClipboardList}
       saving={Boolean(busy)}
-      onClose={onClose}
+      onClose={close}
     >
-      <div className="report-editor">
-        <div className="report-grid">
-          <label>
-            Report date
-            <input type="date" {...field('date')} />
-          </label>
-          <label>
-            Serial number
-            <input {...field('serial')} />
-          </label>
-        </div>
-
-        <TicketFields
-          title={'Customer details · Job ' + ticket.id}
-          ticket={ticket}
-          fields={customerFields}
-        />
-
-        <h3>Service details</h3>
-        <div className="report-grid">
-          <label>
-            Service product description
-            <input {...field('product')} />
-          </label>
-          <OptionPopup
-            label="Type of service call"
-            value={report.serviceType}
-            options={serviceOptions}
-            onChange={value => updateField('serviceType', value)}
-          />
-          <label className="report-wide">
-            Action taken by the service engineer
-            <textarea rows="3" {...field('action')} />
-          </label>
-          <label className="report-wide">
-            Service engineer&apos;s recommendation
-            <textarea rows="2" {...field('recommendation')} />
-          </label>
-        </div>
-
-        <h3>Charges and service engineer</h3>
-        <div className="report-grid">
-          <ReportCharges
-            pricing={pricing}
-            amounts={amounts}
-            onChange={value => updateField('pricing', value)}
-          />
-          <label>
-            Service engineer
-            <select {...field('engineer')}>
-              <option>{defaultEngineer}</option>
-              <option value="other">Other</option>
-            </select>
-          </label>
-          {report.engineer === 'other' && (
+      <div className="report-editor" data-customer-type={ticket.type}>
+        <ReportSummary ticket={ticket} report={report}>
+          <div className="report-grid">
             <label>
-              Engineer name
-              <input {...field('otherEngineer')} />
+              Report date
+              <input type="date" {...field('date')} />
             </label>
+            <label>
+              Service report number
+              <input {...field('serial')} />
+            </label>
+            <label>
+              Report time
+              <input type="time" {...field('time')} />
+            </label>
+            <label>
+              WhatsApp number
+              <input type="tel" maxLength={50} {...field('whatsapp')} />
+            </label>
+          </div>
+
+          <TicketFields
+            title={'Address details · Ticket ' + ticket.id}
+            ticket={ticket}
+            fields={customerFields}
+          />
+        </ReportSummary>
+
+        <section className="call-panel">
+          <h3>
+            <Wrench />
+            Service details
+          </h3>
+          <div className="report-grid">
+            <label>
+              Service product description
+              <input {...field('product')} />
+            </label>
+            <OptionPopup
+              label="Type of service call"
+              value={report.serviceType}
+              options={serviceOptions}
+              onChange={(value) => updateField('serviceType', value)}
+            />
+            {report.amc && (
+              <div className="full">
+                <strong>AMC Number · {report.amc.number || 'Not recorded'}</strong>
+                <p>{coverageNote(report.amc, report.date)}</p>
+              </div>
+            )}
+            <label>
+              Action taken by the service engineer
+              <textarea rows="1" {...field('action')} />
+            </label>
+            <label>
+              Service engineer&apos;s recommendation
+              <textarea rows="1" {...field('recommendation')} />
+            </label>
+          </div>
+        </section>
+        <CallStatus
+          value={report.callStatus}
+          disabled={Boolean(busy)}
+          onChange={(value) => updateField('callStatus', value)}
+        />
+        <div className="call-bottom">
+          <section className="call-panel">
+            <h3>
+              <IndianRupee />
+              Charges details
+              {!service && (
+                <button
+                  type="button"
+                  aria-expanded={fullPricing}
+                  disabled={expanded && !amounts}
+                  onClick={() => setExpanded(!expanded)}
+                >
+                  {expanded ? 'Hide details' : 'Tax & products'}
+                </button>
+              )}
+            </h3>
+            <div className="report-grid">
+              {fullPricing ? (
+                <ReportCharges
+                  pricing={pricing}
+                  amounts={amounts}
+                  onChange={(value) => updateField('pricing', value)}
+                />
+              ) : (
+                <label>
+                  Service charges (₹)
+                  <input
+                    inputMode="decimal"
+                    placeholder="0.00"
+                    aria-invalid={!amounts}
+                    value={priceValue(pricing.service, false)}
+                    onChange={(event) =>
+                      updateField('pricing', {
+                        ...pricing,
+                        service: {
+                          ...pricing.service,
+                          inclusive: false,
+                          price: event.target.value,
+                        },
+                      })
+                    }
+                  />
+                </label>
+              )}
+              <label>
+                Service engineer
+                <select {...field('engineer')}>
+                  <option>{defaultEngineer}</option>
+                  <option value="other">Other</option>
+                </select>
+              </label>
+              {report.engineer === 'other' && (
+                <label>
+                  Engineer name
+                  <input {...field('otherEngineer')} />
+                </label>
+              )}
+              {!fullPricing && !amounts && (
+                <p role="alert">Enter a non-negative charge with up to two decimal places.</p>
+              )}
+            </div>
+          </section>
+          {receipt && <ReceiptStatus {...receiptState} />}
+          {notes && <CallNotes status={report.callStatus} field={field} />}
+          {showReport && (
+            <div className="call-report-tools">
+              {!service && <strong>Previously signed Service Report</strong>}
+              <details>
+                <summary>{report.amc ? 'AMC' : report.warrantyVersion ? 'Warranty' : 'Service'} Terms and Conditions</summary>
+                <ol>
+                  {snapshot.terms.map(({ title, description }) => (
+                    <li key={title}>
+                      <strong>{title}:</strong> {description}
+                    </li>
+                  ))}
+                </ol>
+              </details>
+              {rating && (
+                <p>
+                  Customer rating{' '}
+                  <span aria-label={rating + ' out of 5 stars'}>
+                    {'★'.repeat(rating)}
+                    {'☆'.repeat(5 - rating)}
+                  </span>{' '}
+                  ({rating}/5)
+                </p>
+              )}
+              <EngineerSignature
+                report={report}
+                ink={engineerInk}
+                onSign={sign}
+                busy={Boolean(busy)}
+                valid={Boolean(amounts)}
+              />
+              <SignatureSection
+                onSign={sign}
+                ticket={ticket}
+                report={report}
+                amounts={amounts}
+                dirty={dirty}
+                ink={ink}
+                onPreview={() => runAction('preview')}
+                busy={Boolean(busy)}
+              />
+              {service && (
+                <p>Save Report stores the details for this ticket. Save PDF also downloads a copy.</p>
+              )}
+            </div>
           )}
         </div>
-        <details>
-          <summary>Service Terms and Conditions</summary>
-          <ol>
-            {serviceTerms.map(({ title, description }) => (
-              <li key={title}>
-                <strong>{title}:</strong> {description}
-              </li>
-            ))}
-          </ol>
-        </details>
-        {rating && (
-          <p>Customer rating <span aria-label={rating + ' out of 5 stars'}>
-            {'★'.repeat(rating)}{'☆'.repeat(5 - rating)}
-          </span> ({rating}/5)</p>
-        )}
-        <SignatureSection
-          onRate={recordRating}
-          ticket={ticket}
-          report={report}
-          amounts={amounts}
-          dirty={dirty}
-          signature={signature}
-          onPreview={() => runAction('preview')}
-          busy={Boolean(busy)}
-        />
-        <p>Save Report stores the details for this ticket. Save PDF also downloads a copy.</p>
       </div>
       <div className="report-actions">
         {error ? (
           <p role="alert">{error}</p>
         ) : (
-          <p role="status">{dirty ? 'Report not saved' : 'Report saved'}</p>
+          <p role="status">
+            {receipt ? (
+              <>
+                <Info size={17} />
+                Both signatures are required on the Product Receipt.
+              </>
+            ) : notes ? (
+              dirty ? (
+                'Status not saved'
+              ) : (
+                'Status saved'
+              )
+            ) : dirty ? (
+              'Report not saved'
+            ) : (
+              'Report saved'
+            )}
+          </p>
         )}
-        <button type="button" disabled={Boolean(busy)} onClick={onClose}>
+        <button type="button" disabled={Boolean(busy)} onClick={close}>
           Back to tickets
         </button>
-        <button
-          type="button"
-          ref={printButton}
-          onFocus={preparePdf}
-          onPointerEnter={preparePdf}
-          className="secondary"
-          disabled={!amounts || Boolean(busy)}
-          onClick={() => runAction('print')}
-        >
-          <Printer size={17} aria-hidden="true" />
-          Print
-        </button>
-        <button
-          type="button"
-          className="secondary"
-          disabled={!amounts || Boolean(busy)}
-          onFocus={preparePdf}
-          onPointerEnter={preparePdf}
-          onClick={() => runAction('pdf')}
-        >
-          <Download size={17} aria-hidden="true" />
-          {busy === 'pdf' ? 'Preparing…' : 'Save PDF'}
-        </button>
-        <button
-          type="button"
-          className="primary"
-          disabled={!amounts || Boolean(busy) || !dirty}
-          onClick={() => runAction('save')}
-        >
-          <Save size={17} aria-hidden="true" />
-          {busy === 'save' ? 'Saving…' : 'Save Report'}
-        </button>
+        {showReport && (
+          <>
+            <button
+              type="button"
+              ref={printButton}
+              onFocus={preparePdf}
+              onPointerEnter={preparePdf}
+              className="secondary"
+              disabled={!amounts || Boolean(busy)}
+              onClick={() => runAction('print')}
+            >
+              <Printer size={17} aria-hidden="true" />
+              Print
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              disabled={!amounts || Boolean(busy)}
+              onFocus={preparePdf}
+              onPointerEnter={preparePdf}
+              onClick={() => runAction('pdf')}
+            >
+              <Download size={17} aria-hidden="true" />
+              {busy === 'pdf' ? 'Preparing…' : 'Save PDF'}
+            </button>
+          </>
+        )}
+        {service && (
+          <button type="button" className="secondary" disabled={Boolean(busy) || !ink || !engineerInk}
+            title={ink && engineerInk ? 'Email the signed PDF' : 'Save both signatures to email the report'}
+            onClick={() => setEmailOpen(true)}>
+            <Mail size={17}/> Email Service Report
+          </button>
+        )}
+        {receipt ? (
+          <button
+            type="button"
+            className="primary"
+            disabled={!receiptState.data || !amounts || Boolean(busy)}
+            onClick={() => runAction('receipt')}
+          >
+            Open Product Receipt <ArrowRight size={17} />
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="primary"
+            disabled={!amounts || Boolean(busy) || !dirty}
+            onClick={() => runAction('save')}
+          >
+            <Save size={17} aria-hidden="true" />
+            {busy === 'save' ? 'Saving…' : notes ? 'Save Status' : 'Save Report'}
+          </button>
+        )}
       </div>
+      {emailOpen && <ReportEmail ticket={ticket} report={report} version={saved.version} onClose={()=>setEmailOpen(false)} />}
+      {receiptOpen && (
+        <ProductReceipt
+          id={ticket.id}
+          initial={
+            receiptState.data.receipt.number
+              ? receiptState.data
+              : {
+                  ...receiptState.data,
+                  receipt: {
+                    ...receiptState.data.receipt,
+                    engineer,
+                    whatsapp: report.whatsapp || receiptState.data.receipt.whatsapp,
+                  },
+                }
+          }
+          onClose={() => {
+            setReceiptOpen(false)
+            receiptState.retry()
+          }}
+        />
+      )}
     </CustomerDialog>
   )
 }

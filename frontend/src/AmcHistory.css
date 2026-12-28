@@ -1,0 +1,82 @@
+.amc-history.ticket-register > .results[data-view='list'] .ticket-rows {
+  --columns: minmax(155px, 21fr) minmax(118px, 15fr) minmax(88px, 13fr) minmax(104px, 13fr)
+    minmax(85px, 11fr) minmax(85px, 11fr) minmax(108px, 12fr) minmax(55px, 6fr);
+}
+.amc-history .ticket-person {
+  gap: 0.65cqw;
+}
+.amc-history .ticket-person h3 {
+  min-width: 0;
+}
+.amc-history .ticket-person .row-avatar {
+  width: clamp(28px, 3.1cqw, 39px);
+}
+.amc-history .customer-options {
+  width: min(224px, 92vw);
+}
+.amc-history .results .ticket-state {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5em;
+  min-inline-size: 8em;
+  background: #07563e;
+  color: white;
+}
+.amc-history .results .ticket-state[data-status='Upcoming'] {
+  background: #6b2ba6;
+}
+.amc-history .results .ticket-state[data-status='Expired'] {
+  background: #b91c1c;
+}
+.amc-history .results .ticket-state svg {
+  flex: none;
+}
+.amc-history .results[data-view='grid'] .card-issue {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+.amc-history .results[data-view='grid'] .card-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+}
+.amc-history .results[data-view='grid'] .card-details time {
+  column-gap: 8px;
+}
+.amc-history .results[data-view='grid'] :is(.row-customer, .card-issue) {
+  overflow-wrap: anywhere;
+}
+@container (max-width: 390px) {
+  .amc-history .results[data-view='grid'] .card-issue .amc-category {
+    grid-column: 2 / -1;
+  }
+}
+@container (max-width:910px) {
+  .amc-history .results[data-view='list'] article {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas: 'person state actions' 'id category category' 'issue issue issue' 'start end end';
+  }
+  .amc-history .results[data-view='list'] .amc-category {
+    grid-area: category;
+  }
+  .amc-history .results[data-view='list'] .amc-start {
+    grid-area: start;
+  }
+  .amc-history .results[data-view='list'] .amc-end {
+    grid-area: end;
+  }
+  .amc-history .amc-start::before {
+    content: 'Start: ';
+    color: var(--muted);
+  }
+  .amc-history .amc-end::before {
+    content: 'Expiry: ';
+    color: var(--muted);
+  }
+}
+@container (max-width:530px) {
+  .amc-history .results[data-view='list'] article {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'person actions' 'id id' 'issue issue' 'category state' 'start start' 'end end';
+  }
+}

@@ -1,4 +1,4 @@
-.signature-section summary span {
+:is(.signature-section, .engineer-signature) summary span {
   display: inline-block;
   font-size: 12px;
   padding: 3px 10px;
@@ -8,20 +8,34 @@
   background: var(--selected);
 }
 
-.signature-section .actions {
+:is(.signature-section, .engineer-signature, .engineer-pad) .actions {
   margin-block: 10px;
   gap: 8px;
 }
 
-.tickets .signature-section button {
+.tickets :is(.signature-section, .engineer-signature, .engineer-pad) button {
   padding: 0 10px;
   height: 38px;
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-text-scale));
 }
 
-.signature-section button:disabled {
+:is(.signature-section, .engineer-signature, .engineer-pad) button:disabled {
   opacity: 0.55;
   cursor: default;
+}
+
+.engineer-pad {
+  padding: 16px;
+}
+
+.engineer-pad canvas {
+  display: block;
+  width: min(100%, 600px);
+  background: white;
+  border: 1px solid var(--outline);
+  border-radius: 8px;
+  touch-action: none;
+  margin-top: 8px;
 }
 
 .signature-preview {
@@ -41,6 +55,15 @@
 
 .device-review .signing-page {
   padding: 0;
+}
+
+.customer-dialog.device-review > .line h2 {
+  font-size: var(--editor-title-size);
+}
+
+.device-review .engineer-pad,
+.tickets .device-review .engineer-pad :is(button, p) {
+  font-size: var(--ticket-value-size);
 }
 
 .device-review .panel {

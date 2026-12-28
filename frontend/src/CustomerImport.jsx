@@ -3,6 +3,7 @@ import { workbookReader } from './workbookReader.js'
 import { FileSpreadsheet } from 'lucide-react'
 import CustomerDialog from './CustomerDialog.jsx'
 import {
+  displayHeading,
   importFields,
   matchColumns,
   prepareCustomers,
@@ -81,7 +82,7 @@ function ColumnMapping({ sheet, saving, onSave }) {
               key={index}
               value={index}
             >
-              Row {index + 1} · {row.filter(visibleColumn).filter(Boolean).slice(0, 3).join(', ')}
+              Row {index + 1} · {row.filter(visibleColumn).filter(Boolean).slice(0, 3).map(displayHeading).join(', ')}
             </option>
           ))}
         </select>
@@ -104,7 +105,7 @@ function ColumnMapping({ sheet, saving, onSave }) {
                   key={index}
                   value={index}
                 >
-                  {title ? `${index + 1}. ${title}` : `Column ${index + 1}`}
+                  {title ? `${index + 1}. ${displayHeading(title)}` : `Column ${index + 1}`}
                 </option>
               ))}
             </select>

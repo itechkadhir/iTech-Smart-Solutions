@@ -17,6 +17,9 @@ export default function CustomerRow({
 }) {
   const name = customer.name || customer.contact || 'Unnamed customer'
 
+  const initials = name.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toUpperCase()
+  const mobile = (customer.mobile || '').replace(/^(\d{5})(\d{5})$/, '$1 $2')
+
   function choose(action) {
     if (action === 'disable') onDisable()
     else onOpen(action, customer)
@@ -30,10 +33,12 @@ export default function CustomerRow({
         aria-haspopup="dialog"
         onClick={() => onOpen('view', customer)}
       >
-        <strong>{name}</strong>
-        <span>{customer.mobile || customer.email || customer.gst}</span>
-        {grid && customer.mobile && customer.email && <span>{customer.email}</span>}
-        {grid && (customer.mobile || customer.email) && customer.gst && <span>{customer.gst}</span>}
+        <strong title={name}><i aria-hidden="true">{initials}</i><b>{name}</b></strong>
+        <span className="customer-type" data-type={customer.type}>{customer.type}</span>
+        <span title={customer.mobile}>{mobile || '—'}</span>
+        <span title={customer.email}>{customer.email || '—'}</span>
+        <span title={customer.address}>{customer.address || '—'}</span>
+        {grid && customer.gst && <span>{customer.gst}</span>}
       </button>
       <RowMenu
         name={name}

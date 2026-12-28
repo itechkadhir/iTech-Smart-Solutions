@@ -8,6 +8,9 @@ function readOrder(key, defaults) {
     const saved = JSON.parse(localStorage.getItem(key))
     if (Array.isArray(saved)) {
       const known = saved.filter(id => defaults.includes(id))
+      if (key === 'itech-order-navigation' && defaults.includes('amc') && !known.includes('amc') && known.includes('tickets')) {
+        known.splice(known.indexOf('tickets') + 1, 0, 'amc')
+      }
       return [...new Set([...known, ...defaults])]
     }
   } catch {

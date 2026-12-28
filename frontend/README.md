@@ -11,13 +11,36 @@ Run these commands from the `frontend` directory with Node.js 24 and npm.
 
 The dashboard shell lives in `src/App.jsx` and the navigation in `src/Sidebar.jsx`.
 
+## Staff API target
+
+Set `API_TARGET` in `frontend/.env`, then restart the portal from the project root with
+`npm.cmd --prefix tools start`. The same setting applies to the development server
+and Vite preview. An environment variable overrides the file. Vite also reads
+mode-specific overrides for development (`dev`) and production (`start` and preview).
+
+| Value | Launcher behavior |
+| --- | --- |
+| `http://127.0.0.1:3101` (default) | Starts the local backend and checks its health. |
+| `https://api.example.com` (example) | Proxies staff traffic to that deployed API. Skips the local backend and database. |
+
+Use a trusted origin without a path, credentials or trailing `/api`. All staff
+routes use `/api`, including session, signing, Tasks and Calendar. Writes go to
+the selected API. An unavailable upstream does not trigger a fallback.
+
+The HTTPS endpoint must already support the application's routes, authentication,
+origin checks, cookies and signing streams. Public customer signing uses its own
+`/sign` address configured on the backend. This setting does not deploy services,
+move data or change signing addresses. For a static deployment of `dist/`, configure
+the hosting server to proxy `/api` to the same target. Vite's proxy runs only
+while the portal, dev server or preview server is running.
+
 ## Add Customer
 
 Select **Add Customer** beside **Import Excel**, enter the customer details, and choose **Save customer**. Serial numbers are automatic. The newest customers appear first.
 
 Open the three-dot menu to the right of a customer in **Customer history**. **View** shows saved details and linked tickets. **Edit** updates the customer while keeping the same ID. **Disable** hides the customer from history and its search results. The customer remains selectable in **New Ticket**. Use **Undo** on the notice to restore the last customer hidden before leaving the page.
 
-**Delete** opens a confirmation showing the customer name and serial number. Confirming permanently removes the saved customer from history and the ticket picker. Existing tickets keep their details.
+**Delete** permanently removes the customer and their linked tickets, service reports, signatures, feedback and ticket product details after confirmation. Ambiguous older tickets matching multiple customers are kept. Use **Disable** to hide a customer without deleting their history.
 
 In **Add Customer**, select **Import Excel** and choose an .xlsx or .xls file up to 10 MB. Select the worksheet and the header row within the first 20 rows. Check the column matches and preview before importing. The browser reads the workbook locally and sends only mapped customer fields to the local API.
 

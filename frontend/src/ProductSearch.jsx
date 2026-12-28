@@ -1,12 +1,14 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
+import { useFieldMenu } from './useFieldMenu.js'
 
 export default function ProductSearch({
-  label, options, value, selected, required, onChange, allowCustom = false,
+  icon: Icon = ChevronDown, label, options, value, selected, required, onChange, allowCustom = false,
 }) {
   const listId = useId()
   const input = useRef(null)
   const [open, setOpen] = useState(false)
+  const menu = useFieldMenu(input, open)
   const [index, setIndex] = useState(-1)
   const [term, setTerm] = useState('')
   const matches = open ? options.filter((item) => item.name.toLowerCase().includes(term)) : []
@@ -93,11 +95,11 @@ export default function ProductSearch({
             onKeyDown={keyDown}
             onChange={(event) => search(event.target.value)}
           />
-          <ChevronDown size={15} aria-hidden="true" />
+          <Icon size={15} aria-hidden="true" />
         </span>
       </label>
       {open && (
-        <div className="choice-options" role="listbox" id={listId} aria-label={label}>
+        <div ref={menu} className="choice-options" role="listbox" id={listId} aria-label={label}>
           {!matches.length && <p>{allowCustom ? 'Use the typed name' : 'No matches'}</p>}
           {matches.map((item, i) => (
             <button
@@ -111,7 +113,6 @@ export default function ProductSearch({
               onClick={() => choose(item)}
             >
               {item.name}
-              {item.group && <small>{item.group}</small>}
             </button>
           ))}
         </div>

@@ -1,20 +1,33 @@
-import { useState } from 'react'
-import { Check, ChevronDown, ListFilter, Package, Pencil, Plus, Trash2 } from 'lucide-react'
-import { recordPageSize } from '../../shared/recordOptions.mjs'
-import CustomerDialog from './CustomerDialog.jsx'
+import { useLayoutEffect, useRef, useState } from 'react'
+import {
+  Cctv, Check, ChevronDown, Eye, History, Keyboard, Laptop, Monitor, Mouse,
+  Package, PackagePlus, Pencil, Plus, Printer, Router, Trash2, X,
+} from 'lucide-react'
+import { SortBy, useView, ViewToggle } from './RecordTools.jsx'
 import DirectorySearch from './DirectorySearch.jsx'
-import Pagination from './Pagination.jsx'
+import CustomerPages from './CustomerPages.jsx'
 import { DeleteDialog, RowMenu } from './RecordActions.jsx'
 import { request, useRead } from './useRecords.js'
+import { useDiscardGuard } from './useDiscardGuard.js'
+import { recordPageSize as pageSize } from '../../shared/recordOptions.mjs'
+import './NewTicket.css'
+import './TicketCreate.css'
+import './TicketHistory.css'
 import './ProductMaster.css'
 
 const actions = [
+  { key: 'view', label: 'View Product', icon: Eye },
   { key: 'edit', label: 'Edit', icon: Pencil },
   { key: 'delete', label: 'Delete', icon: Trash2 },
 ]
 
-function masterPath(product) {
-  return product ? '/products/types' : '/products/categories'
+const productPath = '/products'
+
+function productHeaders(record) {
+  return {
+    'Content-Type': 'application/json',
+    ...(record.editVersion && { 'X-Record-Version': record.editVersion }),
+  }
 }
 
 function codeLabel(item) {
@@ -24,35 +37,34 @@ function codeLabel(item) {
     : item.classificationCode + ' (confirm type)'
 }
 
-function MasterForm({ record, categories, product, onClose, onSaved }) {
+function MasterForm({ record, onClose, onSaved }) {
+  const { close, markChanged } = useDiscardGuard(onClose)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const [categoryType, setCategoryType] = useState(() =>
-    categories.find(category => category.id === Number(record.categoryId))?.categoryType ?? '',
-  )
-  const [categoryId, setCategoryId] = useState(record.categoryId ?? '')
-  const choices = record.id
-    ? categories
-    : categories.filter(category => category.categoryType === categoryType)
-  const kind = product ? 'Product' : 'Category'
-  const title = (record.id ? 'Edit ' : 'Add ') + kind
+  const dialog = useRef(null)
+  const Icon = record.id ? Pencil : PackagePlus
+
+  useLayoutEffect(() => {
+    const modal = dialog.current
+    modal.showModal()
+    modal.querySelector('[data-initial-focus]').focus()
+    return () => modal.close()
+  }, [])
 
   async function save(event) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
     const hsnCode = form.get('hsnCode')
-    const path = masterPath(product)
     setSaving(true)
     setError('')
     try {
-      await request(record.id ? path + '/' + record.id : path, {
+      await request(record.id ? productPath + '/' + record.id : productPath, {
         method: record.id ? 'PUT' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: productHeaders(record),
         body: JSON.stringify({
           name: form.get('name'),
-          ...(!record.id && { categoryType, description: '', displayOrder: 0, active: true }),
-          ...(product && { categoryId: Number(form.get('categoryId')) }),
-          ...(hsnCode !== null && hsnCode !== (record.classificationCode ?? '') && { hsnCode }),
+          ...(!record.id && { description: '', displayOrder: 0, active: true }),
+          ...(hsnCode !== null && (!record.id || hsnCode !== (record.classificationCode ?? '')) && { hsnCode }),
         }),
       })
       onSaved()
@@ -64,86 +76,52 @@ function MasterForm({ record, categories, product, onClose, onSaved }) {
   }
 
   return (
-    <CustomerDialog
-      title={title}
-      icon={Package}
-      className="master-dialog"
-      saving={saving}
-      onClose={onClose}
-    >
-      <form className="customer-form" onSubmit={save}>
-        <fieldset disabled={saving}>
-          {!record.id && (
+    <dialog className="new-ticket ticket-create master-dialog" ref={dialog}
+      aria-labelledby="product-title" onCancel={event => saving ? event.preventDefault() : close(event)}>
+      <div className="ticket-heading">
+        <span className="ticket-symbol"><Icon size={22} /></span>
+        <h2 id="product-title">{record.id ? 'Edit Product' : 'Add Product'}</h2>
+        <button type="button" aria-label="Close" disabled={saving} onClick={close}>
+          <X size={20} />
+        </button>
+      </div>
+      <form onSubmit={save} onChangeCapture={markChanged}>
+        <div className="ticket-fields">
+          <fieldset className="ticket-section" disabled={saving} aria-labelledby="product-details-title">
+            <h3 className="full" id="product-details-title"><Package size={18} /> Product details</h3>
             <label>
-              Type
-              <select
-                name="categoryType"
+              Product Name
+              <input
+                name="name"
                 required
                 data-initial-focus
-                value={categoryType}
-                onChange={event => {
-                  setCategoryType(event.target.value)
-                  setCategoryId('')
-                }}
-              >
-                <option value="">Select type</option>
-                <option>Software</option>
-                <option>Hardware</option>
-              </select>
-            </label>
-          )}
-          {product && (
-            <label>
-              Product Category
-              <select
-                name="categoryId"
-                required
-                disabled={!record.id && !categoryType}
-                value={categoryId}
-                onChange={event => setCategoryId(event.target.value)}
-              >
-                <option value="">Select category</option>
-                {choices.map((category) => (
-                  <option key={category.id} value={category.id}>
-                    {category.name}
-                    {category.active ? '' : ' (Inactive)'}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <label>
-            {kind} Name
-            <input
-              name="name"
-              required
-              disabled={!record.id && !categoryType}
-              maxLength={255}
-              defaultValue={record.name}
-            />
-          </label>
-          {product && record.classificationType === 'SAC' && (
-            <label>
-              HSN / SAC Code
-              <input readOnly value={codeLabel(record)} />
-            </label>
-          )}
-          {product && record.classificationType !== 'SAC' && (
-            <label>
-              HSN Code
-              <input
-                name="hsnCode"
-                defaultValue={record.classificationCode ?? ''}
-                inputMode="numeric"
-                pattern="[0-9]{4}|[0-9]{6}|[0-9]{8}"
-                title="Enter 4, 6 or 8 digits."
+                maxLength={255}
+                defaultValue={record.name}
               />
             </label>
-          )}
-        </fieldset>
-        {error && <p role="alert">{error}</p>}
-        <div className="customer-form-actions">
-          <button type="button" disabled={saving} onClick={onClose}>
+            {record.classificationType === 'SAC' && (
+              <label>
+                HSN / SAC Code
+                <input readOnly value={codeLabel(record)} />
+              </label>
+            )}
+            {record.classificationType !== 'SAC' && (
+              <label>
+                HSN Code
+                <input
+                  name="hsnCode"
+                  defaultValue={record.classificationCode ?? ''}
+                  inputMode="numeric"
+                  pattern="[0-9]{4}|[0-9]{6}|[0-9]{8}"
+                  title="Enter 4, 6 or 8 digits."
+                />
+              </label>
+            )}
+          </fieldset>
+          {error && <p role="alert">{error}</p>}
+        </div>
+        <div className="ticket-footer">
+          <button type="button" disabled={saving} onClick={close}>
             Cancel
           </button>
           <button className="primary" type="submit" disabled={saving}>
@@ -151,122 +129,147 @@ function MasterForm({ record, categories, product, onClose, onSaved }) {
           </button>
         </div>
       </form>
-    </CustomerDialog>
+    </dialog>
   )
 }
 
-function MasterList({ data, product, reload }) {
-  const [query, setQuery] = useState('')
-  const [category, setCategory] = useState('')
-  const [availability, setAvailability] = useState('All codes')
-  const [record, setRecord] = useState(null)
-  const [deleting, setDeleting] = useState(null)
-  const [page, setPage] = useState(1)
-  const names = new Map(data.categories.map((item) => [item.id, item.name]))
-  const label = product ? 'Search products' : 'Search categories'
-  const term = query.trim().toLowerCase()
-  const matches = (product ? data.products : data.categories).filter(
-    (item) =>
-      (!category || item.categoryId === Number(category)) &&
-      (availability === 'All codes' || Boolean(item.classificationCode) === (availability === 'With code')) &&
-      (item.name.toLowerCase().includes(term) || item.classificationCode?.includes(term)),
-  )
-  const number = Math.min(page, Math.max(1, Math.ceil(matches.length / recordPageSize)))
-  const offset = (number - 1) * recordPageSize
+const productIcons = [
+  [/cctv|camera/i, Cctv], [/desktop|monitor/i, Monitor], [/keyboard/i, Keyboard],
+  [/laptop|notebook/i, Laptop], [/switch|router|modem/i, Router], [/printer/i, Printer], [/mouse/i, Mouse],
+]
+
+function ProductIcon({ name }) {
+  const Icon = productIcons.find(([pattern]) => pattern.test(name))?.[1] ?? Package
+  return <Icon aria-hidden="true" />
+}
+
+function ProductView({ item, onClose }) {
+  const dialog = useRef(null)
+  useLayoutEffect(() => {
+    const modal = dialog.current
+    modal.showModal()
+    return () => modal.close()
+  }, [])
 
   return (
-    <section className="panel product-master">
-      <div className="line">
-        <h2>
-          {product ? 'Product Names' : 'Product Categories'} ({matches.length})
-        </h2>
-        <DirectorySearch
-          label={label}
-          placeholder={product ? 'Product name or code' : label}
-          value={query}
-          onChange={(value) => {
-            setQuery(value)
-            setPage(1)
-          }}
-        />
-        {product && (
-          <div className="record-tools">
-            <label className="record-sort">
-              <ListFilter size={15} />
-              <b>{names.get(Number(category)) || 'All categories'}</b>
-              <ChevronDown size={14} />
-              <select
-                aria-label="Filter by category"
-                value={category}
-                onChange={(event) => {
-                  setCategory(event.target.value)
-                  setPage(1)
-                }}
-              >
-                <option value="">All categories</option>
-                {data.categories.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="record-sort">
-              <b>{availability}</b>
-              <ChevronDown size={14} />
-              <select
-                aria-label="Filter by code availability"
-                value={availability}
-                onChange={(event) => {
-                  setAvailability(event.target.value)
-                  setPage(1)
-                }}
-              >
-                <option>All codes</option>
-                <option>With code</option>
-                <option>Missing code</option>
-              </select>
-            </label>
-          </div>
-        )}
-        <button className="primary" onClick={() => setRecord({ categoryId: category })}>
-          <Plus size={17} /> {product ? 'Add Product' : 'Add Category'}
-        </button>
+    <dialog ref={dialog} className="ticket-history product-view" aria-labelledby="product-view-title" onCancel={onClose}>
+      <div className="history-header">
+        <h2 id="product-view-title"><History aria-hidden="true" /> View Product</h2>
+        <button type="button" aria-label="Close" onClick={onClose}><X size={30} /></button>
       </div>
-      <Pagination
-        label={product ? 'Product pages' : 'Category pages'}
-        pagination={{
-          number,
-          hasPrevious: number > 1,
-          hasNext: offset + recordPageSize < matches.length,
-          previous: () => setPage(number - 1),
-          next: () => setPage(number + 1),
-        }}
-      />
-      {!matches.length && <p>No matches</p>}
-      {matches.slice(offset, offset + recordPageSize).map((item) => (
-        <div className="master-record" key={item.id}>
-          <div>
-            <strong>{item.name}</strong>
-            {product && (
-              <p>{names.get(item.categoryId)} · {codeLabel(item)}</p>
-            )}
+      <div className="history-list">
+        <div className="history-toolbar">
+          <div className="history-person">
+            <span className="customer-initials"><ProductIcon name={item.name} /></span>
+            <h2>{item.name}</h2>
           </div>
-          <RowMenu
-            name={item.name}
-            menuLabel={product ? 'Product actions' : 'Category actions'}
-            actions={actions}
-            onChoose={action => action === 'delete' ? setDeleting(item) : setRecord(item)}
-          />
         </div>
-      ))}
+        <details open>
+          <summary>
+            <div className="job-heading">
+              <strong><Package aria-hidden="true" />Product details</strong>
+            </div>
+            <ChevronDown className="history-chevron" size={18} aria-hidden="true" />
+          </summary>
+          <div className="history-info">
+            <dl>
+              <div><dt>HSN / SAC Code</dt><dd>{codeLabel(item)}</dd></div>
+            </dl>
+            {item.description && <dl><div><dt>Description</dt><dd>{item.description}</dd></div></dl>}
+          </div>
+        </details>
+      </div>
+    </dialog>
+  )
+}
+
+function ProductRow({ item, number, onView, onEdit, onDelete }) {
+  const handlers = { view: onView, edit: onEdit, delete: onDelete }
+  return (
+    <article className="master-record">
+      <span className="master-number">{String(number).padStart(2, '0')}</span>
+      <div className="ticket-person">
+        <span className="row-avatar"><ProductIcon name={item.name} /></span>
+        <h3>{item.name}</h3>
+      </div>
+      <span className="master-code">{item.classificationCode ? codeLabel(item) : '—'}</span>
+      <RowMenu name={item.name} menuLabel="Product actions" actions={actions}
+        onChoose={action => handlers[action](item)} />
+    </article>
+  )
+}
+
+export default function ProductMaster() {
+  const [revision, setRevision] = useState(0)
+  const reload = () => setRevision(n => n + 1)
+  const layout = useView('master-data')
+  const [sort, setSort] = useState('Name A–Z')
+  const [query, setQuery] = useState('')
+  const [record, setRecord] = useState(null)
+  const [viewing, setViewing] = useState(null)
+  const [deleting, setDeleting] = useState(null)
+  const [page, setPage] = useState(1)
+  const term = query.trim().toLowerCase()
+  const { data, error, retry } = useRead('/products/search', {
+    revision, params: { term, descending: sort === 'Name Z–A', batch: page }, delay: term ? 110 : 0,
+  })
+  const { rows: matches = [], total = 0 } = data ?? {}
+  const number = Math.min(page, Math.max(1, Math.ceil(total / pageSize)))
+  if (data && number !== page) setPage(number)
+  const offset = (number - 1) * pageSize
+
+  return (
+    <div className="tickets ticket-page product-master" data-active="true">
+      <section className="search-panel">
+        <div className="line ticket-search-bar">
+          <h1>Master Data</h1>
+          <DirectorySearch label="Search products" placeholder="Product name or code" value={query}
+            onChange={value => { setQuery(value); setPage(1) }} />
+          <button className="primary" aria-haspopup="dialog" onClick={() => setRecord({})}>
+            <Plus size={17} /> Add Product
+          </button>
+        </div>
+      </section>
+      <section className="panel results" data-view={layout.view} aria-label="Products">
+        <div className="history-title">
+          <h2>All products <span role="status">{total}</span></h2>
+          <div className="record-tools">
+            <SortBy
+              ariaLabel="Sort products"
+              sorts={{ 'Name A–Z': 'Name A–Z', 'Name Z–A': 'Name Z–A' }}
+              defaultValue="Name A–Z"
+              value={sort}
+              onChange={next => { setSort(next); setPage(1) }}
+            />
+            <ViewToggle {...layout} listFirst />
+          </div>
+        </div>
+        <div className="ticket-rows">
+          {layout.view === 'list' && (
+            <div className="ticket-columns">
+              <span>S. No.</span><span>Product name</span><span>HSN / SAC Code</span>
+              <span>Actions</span>
+            </div>
+          )}
+          {matches.map((item, index) => (
+            <ProductRow key={item.id} item={item} number={offset + index + 1}
+              onView={setViewing} onEdit={setRecord} onDelete={setDeleting} />
+          ))}
+        </div>
+        {error && <div role="alert" className="line panel">{error} <button onClick={retry}>Retry</button></div>}
+        {!data && !error && <p role="status">Loading…</p>}
+        {data && !total && <p className="empty-history">No matches</p>}
+        <CustomerPages label="Product pages" item="product" size={pageSize} chevrons prefix="Showing "
+          directory={{ page: number, total, goTo: setPage }} />
+      </section>
+      {viewing && <ProductView item={viewing} onClose={() => setViewing(null)} />}
       {deleting && (
         <DeleteDialog
-          kind={product ? 'product' : 'category'}
+          kind="product"
           onClose={() => setDeleting(null)}
-          onDelete={() => request(masterPath(product) + '/' + deleting.id, {
+          onDelete={() => request(productPath + '/' + deleting.id, {
             method: 'DELETE',
-            headers: { 'Content-Type': 'application/json' },
+            headers: productHeaders(deleting),
             body: '{}',
           })}
           onDeleted={() => {
@@ -280,54 +283,12 @@ function MasterList({ data, product, reload }) {
       )}
       {record && (
         <MasterForm
-          product={product}
           record={record}
-          categories={data.categories}
           onClose={() => setRecord(null)}
           onSaved={() => {
             setRecord(null)
             reload()
           }}
-        />
-      )}
-    </section>
-  )
-}
-
-export default function ProductMaster() {
-  const [product, setProduct] = useState(false)
-  const [revision, setRevision] = useState(0)
-  const { data, error, retry } = useRead('/products?view=master', { revision })
-  return (
-    <div className="tickets">
-      <div className="line">
-        <h1>Master Data</h1>
-        <div className="customer-actions">
-          {[false, true].map((types) => (
-            <button
-              key={String(types)}
-              className={types === product ? 'primary' : 'secondary'}
-              aria-pressed={types === product}
-              onClick={() => setProduct(types)}
-            >
-              {types ? 'Product Names' : 'Product Categories'}
-            </button>
-          ))}
-        </div>
-      </div>
-      {error && (
-        <div role="alert" className="line panel">
-          {error}
-          <button onClick={retry}>Retry</button>
-        </div>
-      )}
-      {!data && !error && <p role="status">Loading…</p>}
-      {data && (
-        <MasterList
-          key={String(product)}
-          data={data}
-          product={product}
-          reload={() => setRevision((n) => n + 1)}
         />
       )}
     </div>

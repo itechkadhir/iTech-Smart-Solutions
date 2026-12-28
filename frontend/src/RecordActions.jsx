@@ -4,20 +4,47 @@ import CustomerDialog from './CustomerDialog.jsx'
 
 export function RowMenu({ name, menuLabel, actions, disabled, onChoose }) {
   const [open, setOpen] = useState(false)
-  const [above, setAbove] = useState(false)
   const menuId = useId()
   const menu = useRef(null)
   const trigger = useRef(null)
   const initialFocus = useRef(0)
 
   useLayoutEffect(() => {
-    if (open) {
-      const panel = menu.current.querySelector('[role="menu"]')
-      const { top, bottom } = trigger.current.getBoundingClientRect()
-      const below = window.innerHeight - bottom
-      setAbove(below < panel.offsetHeight + 8 && top > below)
-      const items = panel.querySelectorAll('[role="menuitem"]')
-      items[initialFocus.current].focus({ preventScroll: true })
+    if (!open) return
+    const anchor = menu.current
+    const panel = anchor.querySelector('[role="menu"]')
+    const edge = 8
+    const gap = 4
+
+    function place() {
+      const box = anchor.getBoundingClientRect()
+      const viewport = document.documentElement
+      const above = box.top - gap - edge
+      const below = viewport.clientHeight - box.bottom - gap - edge
+      // Include any rows already scrolled out of view when choosing a side.
+      const fullHeight = panel.scrollHeight + panel.offsetHeight - panel.clientHeight
+      const flip = below < fullHeight && above > below
+      const right = Math.max(panel.offsetWidth + edge, Math.min(box.right, viewport.clientWidth - edge))
+      panel.style.right = box.right - right + 'px'
+      panel.style.maxHeight = Math.floor(flip ? above : below) + 'px'
+      panel.style.top = flip ? 'auto' : box.height + gap + 'px'
+      panel.style.bottom = flip ? box.height + gap + 'px' : 'auto'
+    }
+
+    place()
+    const first = panel.querySelectorAll('[role="menuitem"]')[initialFocus.current]
+    first.focus({ preventScroll: true })
+    if (initialFocus.current) panel.scrollTop = panel.scrollHeight
+
+    const observer = new ResizeObserver(place)
+    observer.observe(anchor)
+    observer.observe(document.documentElement)
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
     }
   }, [open])
 
@@ -92,9 +119,7 @@ export function RowMenu({ name, menuLabel, actions, disabled, onChoose }) {
           id={menuId}
           role="menu"
           aria-label={menuLabel}
-          className={
-            above ? 'customer-options above' : 'customer-options'
-          }
+          className="customer-options"
         >
           {actions.map(({ key, label, icon: Icon }) => (
             <button

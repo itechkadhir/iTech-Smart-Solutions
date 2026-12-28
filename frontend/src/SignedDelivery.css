@@ -1,0 +1,309 @@
+.customer-dialog.signed-delivery {
+  --delivery-line: color-mix(in srgb, var(--accent) 52%, var(--outline));
+  width: min(704px, 95vw);
+  max-height: 95dvh;
+  overflow: hidden;
+  font-size: var(--ticket-value-size);
+}
+.signed-delivery[open],
+.tickets .signed-delivery form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 0;
+}
+.tickets .signed-delivery form {
+  grid-template-rows: minmax(0, 1fr) auto;
+  align-items: stretch;
+  min-height: 0;
+  margin: 0;
+}
+.tickets .signed-delivery > .line {
+  padding: 12px 20px;
+}
+.signed-delivery > .line h2 {
+  font-size: var(--editor-title-size);
+  gap: 15px;
+}
+.signed-delivery > .line h2 svg {
+  width: 42px;
+  height: 42px;
+  padding: 9px;
+  background: #cef4df;
+  color: #09543e;
+  border-radius: 50%;
+  flex: none;
+}
+.tickets .signed-delivery > .line button {
+  border-radius: 50%;
+  background: #ffffff12;
+  width: 40px;
+  height: 40px;
+}
+.signed-delivery svg {
+  flex: none;
+}
+.delivery-body {
+  padding: 16px 20px 20px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  overflow-wrap: anywhere;
+}
+.delivery-body > * + * {
+  margin-top: 16px;
+}
+.delivery-ticket,
+.delivery-signatures > div,
+.delivery-fields,
+.delivery-attachment,
+.delivery-body > details.report-editor {
+  border: 1px solid var(--delivery-line);
+  border-radius: 9px;
+  padding: 14px 16px;
+}
+.delivery-ticket,
+.delivery-ticket b,
+.delivery-signatures > div,
+.delivery-signatures span,
+.delivery-body .delivery-badge,
+.delivery-body section h3,
+.delivery-attachment > div,
+.delivery-attachment span,
+.delivery-actions,
+.delivery-date,
+.delivery-fields li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.delivery-ticket,
+.delivery-signatures span,
+.delivery-attachment > div,
+.delivery-actions,
+.delivery-body section h3 {
+  flex-wrap: wrap;
+}
+.delivery-ticket {
+  background: var(--selected);
+  padding-block: 10px;
+  gap: 10px 16px;
+}
+.delivery-ticket > span:first-child {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  font-weight: 700;
+}
+.delivery-ticket strong {
+  font-size: var(--section-title-size);
+}
+.delivery-ticket b {
+  border-left: 1px solid var(--delivery-line);
+  padding-left: 16px;
+}
+.delivery-body .delivery-badge,
+.delivery-signatures span {
+  color: var(--accent);
+  background: var(--selected);
+  border-radius: 7px;
+  gap: 5px;
+  font-size: var(--column-label-size);
+  font-weight: 650;
+  padding: 5px 10px;
+  width: fit-content;
+}
+.delivery-body .delivery-badge {
+  border: 1px solid var(--delivery-line);
+  margin-left: auto;
+}
+.delivery-signatures {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.delivery-signatures > div {
+  gap: 15px;
+}
+.delivery-signatures span {
+  margin-top: 6px;
+}
+.delivery-signatures > div > svg {
+  width: 29px;
+  height: 29px;
+  color: var(--accent);
+}
+.delivery-body section h3 {
+  font-size: var(--section-title-size);
+  margin: 0;
+  gap: 13px;
+}
+.delivery-body section h3 > svg {
+  color: var(--accent);
+  background: var(--selected);
+  border-radius: 8px;
+  width: 39px;
+  height: 39px;
+  padding: 8px;
+}
+.delivery-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.tickets .delivery-fields label {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 10px;
+  font-size: var(--column-label-size);
+  font-weight: 600;
+}
+.tickets .delivery-fields :is(input, textarea) {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--delivery-line);
+  border-radius: 7px;
+  font-size: var(--ticket-value-size);
+  font-weight: 420;
+  min-height: 40px;
+  padding: 8px 11px;
+  line-height: 1.45;
+}
+.tickets .delivery-fields textarea {
+  height: auto;
+  min-height: 160px;
+  resize: vertical;
+}
+.delivery-fields p,
+.delivery-fields ol {
+  margin: 0;
+  padding: 0;
+  font-size: var(--ticket-value-size);
+}
+.delivery-fields li {
+  position: relative;
+  min-height: 36px;
+}
+.delivery-fields li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: 9px;
+  top: calc(50% + 10px);
+  height: calc(100% - 19px);
+  border-left: 1px solid var(--delivery-line);
+}
+.delivery-fields li time {
+  margin-left: auto;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.delivery-date {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.delivery-fields li svg,
+.delivery-date svg,
+.delivery-attachment span svg,
+.delivery-ticket b svg {
+  color: var(--accent);
+}
+.delivery-attachment {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+}
+.delivery-body .delivery-attachment h3 {
+  flex-wrap: nowrap;
+  font-size: var(--ticket-value-size);
+}
+.delivery-attachment > div {
+  grid-column: 1/-1;
+  column-gap: 24px;
+}
+.delivery-attachment span {
+  gap: 6px;
+  font-size: var(--column-label-size);
+}
+.delivery-attachment span svg {
+  width: 17px;
+  height: 17px;
+}
+.signed-delivery .delivery-actions {
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 15px 20px;
+  border-top: 1px solid var(--border);
+  max-height: 36dvh;
+  overflow: auto;
+}
+.signed-delivery .delivery-actions span {
+  flex: 1 1 180px;
+  overflow-wrap: anywhere;
+}
+.tickets .signed-delivery :is(.delivery-actions, .delivery-attachment) button {
+  font-size: var(--ticket-value-size);
+  height: 42px;
+  padding-inline: 18px;
+  border: 1px solid var(--delivery-line);
+}
+.tickets .signed-delivery .delivery-attachment button {
+  color: var(--accent);
+  height: 38px;
+}
+.delivery-body > details.report-editor {
+  margin: 14px 0 0;
+  padding-block: 4px;
+}
+.delivery-body > details > summary {
+  font-size: var(--column-label-size);
+}
+@media (max-width: 610px) {
+  .delivery-body {
+    padding: 10px;
+  }
+  .delivery-ticket,
+  .delivery-signatures > div,
+  .delivery-fields,
+  .delivery-attachment {
+    padding: 10px;
+    gap: 9px;
+  }
+  .delivery-signatures {
+    gap: 8px;
+  }
+  .delivery-signatures > div {
+    flex-wrap: wrap;
+  }
+  .delivery-signatures > div > svg {
+    width: 21px;
+    height: 21px;
+  }
+  .delivery-ticket b {
+    order: 3;
+    flex-basis: 100%;
+    border: 0;
+    padding: 0;
+  }
+  .tickets .delivery-fields label,
+  .delivery-attachment {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+  .signed-delivery .delivery-actions {
+    padding: 10px;
+    gap: 6px;
+  }
+  .tickets .signed-delivery .delivery-actions button {
+    padding-inline: 10px;
+    flex: auto;
+  }
+  .delivery-actions span {
+    flex-basis: 100%;
+  }
+}

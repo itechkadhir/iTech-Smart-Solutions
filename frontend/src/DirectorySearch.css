@@ -15,6 +15,34 @@
   padding-left: 38px;
 }
 
+/* Match the Tasks toolbar without resizing customer lookups inside forms. */
+.tickets :is(.ticket-search-bar, .directory-bar) > .directory-search {
+  flex: 1 1 200px;
+  min-width: 0;
+  width: auto;
+}
+
+.tickets :is(.ticket-search-bar, .directory-bar) > .directory-search input {
+  width: 100%;
+  height: 38px;
+  padding: 0 12px 0 41px;
+  font-size: var(--page-text-size);
+  border-color: light-dark(#a5b7b3, var(--outline));
+}
+
+.tickets :is(.ticket-search-bar, .directory-bar) > .directory-search svg {
+  left: 16px;
+}
+
+@container (max-width: 600px) {
+  .tickets .ticket-search-bar > .directory-search {
+    flex-basis: 100%;
+  }
+  .tickets .ticket-search-bar:has(.ticket-filter-toggle) > .directory-search {
+    flex-basis: calc(100% - var(--height) - 10px);
+  }
+}
+
 @container (max-width: 530px) {
   .tickets .directory-search {
     width: 100%;

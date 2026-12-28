@@ -32,7 +32,7 @@ export const currency = new Intl.NumberFormat('en-IN', {
   currency: 'INR',
 })
 
-function amountInWords(total) {
+export function amountInWords(total) {
   const rupees = Math.floor(total / 100)
   const paise = total % 100
   const whole = inWords(rupees) + (rupees === 1 ? ' Rupee' : ' Rupees')

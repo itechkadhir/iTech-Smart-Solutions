@@ -94,6 +94,6 @@
   .overview .metric-row .metric {
     gap: 6px;
     padding-right: 0;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui-text-scale));
   }
 }

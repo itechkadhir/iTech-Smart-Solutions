@@ -1,20 +1,23 @@
 import { ticketAmountFields } from '../../shared/recordOptions.mjs'
 
-export const serviceFields = [
-  ['department', 'Department'],
-  ['serviceCategory', 'Type'],
-  ...ticketAmountFields,
-]
+export const amountFields = ticketAmountFields.map(([key, label]) => [key, label.replace(' (₹)', '')])
 
-export const productFields = [
-  ['categoryName', 'Product Category'],
-  ['product', 'Product Name'],
-  ['quantity', 'Quantity'],
-  ['serialNumbers', 'Serial Number'],
-  ['problem', 'Product-specific Problem'],
+const productFields = [
+  ['product', 'Product name'],
   ['brand', 'Brand'],
   ['model', 'Model number'],
+  ['quantity', 'Quantity'],
+  ['serialNumbers', 'Serial number'],
+  ['problem', 'Product-specific problem'],
 ]
+
+const salesFields = productFields.map(([key, label]) =>
+  [key, key === 'problem' ? 'Product Specification' : label],
+)
+
+export function ticketProductFields(type) {
+  return type === 'Sales' ? salesFields : productFields
+}
 
 export const contactFields = [
   ['contact', 'Contact person'],

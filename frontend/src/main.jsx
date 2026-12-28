@@ -6,6 +6,11 @@ import './index.css'
 const root = createRoot(document.getElementById('root'))
 
 async function start() {
+  if (['?terms=service', '?terms=warranty', '?terms=amc'].includes(location.search)) {
+    const { default: TermsPage } = await import('./signing/TermsPage.jsx')
+    root.render(<TermsPage warranty={location.search === '?terms=warranty'} amc={location.search === '?terms=amc'} />)
+    return
+  }
   if (location.hash.startsWith('#access=')) {
     const key = location.hash.slice('#access='.length)
     history.replaceState(null, '', location.pathname)

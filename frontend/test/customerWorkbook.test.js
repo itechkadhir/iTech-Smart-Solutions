@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { utils, write } from 'xlsx'
 import {
+  displayHeading,
   importFields,
   matchColumns,
   openWorkbook,
@@ -16,6 +17,15 @@ function workbookFile(sheet, extension) {
   return new File([bytes], 'customers.' + extension)
 }
 
+test('address mapping prefers the current heading and keeps other labels intact', () => {
+  const address = importFields([]).find(field => field.key === 'address')
+  assert.equal(address.label, 'Address details')
+  assert.equal(displayHeading(address.label), address.label)
+  assert.equal(displayHeading('Contact Person'), 'Contact Person')
+  assert.equal(matchColumns(['Billing Address']).address, 0)
+  assert.equal(matchColumns(['Billing Address', 'Address Details']).address, 1)
+})
+
 test('customer register maps six details and assigns serial numbers separately', async () => {
   const headings = [
     'S.No.',
@@ -24,7 +34,7 @@ test('customer register maps six details and assigns serial numbers separately',
     'Contact Number',
     'Email ID ',
     'G.S.T. Number',
-    'Contact Details',
+    'Address Details',
   ]
   const sheet = utils.aoa_to_sheet([
     ['Directory'],

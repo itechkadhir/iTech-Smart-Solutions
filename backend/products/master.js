@@ -1,153 +1,118 @@
-const unsigned = (value) => Number.isInteger(value) && value >= 0 && value <= 4294967295
+import { recordPageSize } from '../../shared/recordOptions.mjs'
+import { catalogVersion, checkVersion, transaction } from '../recordVersions.js'
 
-// Serialize category deletion with product creation and moves into that category.
-async function withCategory(db, id, operation) {
-  const connection = await db.getConnection()
-  try {
-    await connection.beginTransaction()
-    const [[category]] = await connection.execute(
-      'SELECT id, categoryType FROM product_categories WHERE id = ? AND deletedAt IS NULL FOR UPDATE',
-      [id],
-    )
-    const result = await operation(connection, category)
-    await connection.commit()
-    return result
-  } catch (error) {
-    await connection.rollback()
-    throw error
-  } finally {
-    connection.release()
-  }
-}
+const unsigned = value => Number.isInteger(value) && value >= 0 && value <= 4294967295
 
 export function registerCatalog(app, db, { check, read }) {
+  const path = '/api/products'
   app.get('/api/products', async (req, res) => {
     const master = req.query.view === 'master'
-    const type = master ? undefined : req.query.type
-    const filter = type === 'Software' || type === 'Hardware' ? 'AND c.categoryType = ?' : ''
-    const params = filter ? [type] : []
-    const [categories] = await db.query(`
-      SELECT ${master ? 'id, name, categoryType, description, displayOrder, active, createdAt, updatedAt' : 'id, name'}
-      FROM product_categories c WHERE deletedAt IS NULL ${master ? '' : 'AND active = 1'}
-        ${filter}
-      ORDER BY displayOrder, name
-    `, params)
     const [products] = await db.query(`
-      SELECT p.id, p.name, p.categoryId
-        ${master ? ', p.description, p.displayOrder, p.active, p.createdAt, p.updatedAt, p.classificationCode, p.classificationType' : ''}
-      FROM product_types p JOIN product_categories c ON c.id = p.categoryId
-      WHERE p.deletedAt IS NULL AND c.deletedAt IS NULL
-        ${master ? '' : 'AND p.active = 1 AND c.active = 1'}
-        ${filter}
-      ORDER BY c.displayOrder, c.name, p.displayOrder, p.name
-    `, params)
-    res.json({ categories, products })
+      SELECT id, name
+        ${master ? ', description, displayOrder, active, createdAt, updatedAt, classificationCode, classificationType' : ''}
+      FROM products WHERE deletedAt IS NULL
+        ${master ? '' : 'AND active = 1'}
+      ORDER BY displayOrder, name, id
+    `)
+    if (master) {
+      for (const row of products) row.editVersion = catalogVersion(row)
+    }
+    res.json({ products })
   })
 
-  for (const [resource, table] of [
-    ['categories', 'product_categories'],
-    ['types', 'product_types'],
-  ]) {
-    const path = '/api/products/' + resource
-    const isProduct = resource === 'types'
-    async function save(req, res) {
-      const data = req.body
-      const name = read(data, 'name')
-      check(name, 'Enter a name.')
-      const editing = Boolean(req.params.id)
-      const values = { name }
-      if (!editing) {
-        if (data.categoryType !== undefined) {
-          check(['Software', 'Hardware'].includes(data.categoryType), 'Select Software or Hardware.')
-        }
-        if (!isProduct) values.categoryType = data.categoryType ?? 'Hardware'
-      }
-      // Edit forms omit these fields. Keep existing values unless a caller supplies them.
-      if (!editing || data.displayOrder !== undefined) {
-        check(unsigned(data.displayOrder), 'Enter a whole display order of zero or more.')
-        values.displayOrder = data.displayOrder
-      }
-      if (!editing || data.active !== undefined) {
-        check(typeof data.active === 'boolean', 'Select Active or Inactive.')
-        values.active = data.active
-      }
-      if (!editing || data.description !== undefined) {
-        values.description = read(data, 'description', 4000)
-      }
-      if (isProduct) {
-        check(unsigned(data.categoryId) && data.categoryId > 0, 'Select a category.')
-        values.categoryId = data.categoryId
-        if (data.hsnCode !== undefined) {
-          check(typeof data.hsnCode === 'string', 'Enter an HSN code of 4, 6 or 8 digits.')
-          const hsnCode = read(data, 'hsnCode', 8)
-          if (hsnCode) {
-            check(/^(?:\d{4}|\d{6}|\d{8})$/.test(hsnCode), 'Enter an HSN code of 4, 6 or 8 digits.')
-          }
-          if (hsnCode || editing) {
-            values.classificationCode = hsnCode || null
-            values.classificationType = hsnCode ? 'HSN' : null
-            values.classificationUpdatedAt = new Date()
-          }
-        }
-      }
+  // Keep the same natural name order as the editor, including numeric model names.
+  const order = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
+  app.post(path + '/search', async (req, res) => {
+    const { term, descending, batch } = req.body ?? {}
+    check(typeof term === 'string' && typeof descending === 'boolean' && unsigned(batch) && batch > 0,
+      'Invalid product search.')
+    const [index] = await db.query(`
+      SELECT id, name, classificationCode FROM products
+      WHERE deletedAt IS NULL ORDER BY displayOrder, name, id
+    `)
+    const matches = index.filter(item =>
+      item.name.toLowerCase().includes(term) || item.classificationCode?.includes(term),
+    ).sort((a, b) => order.compare(a.name, b.name) * (descending ? -1 : 1))
+    const ids = matches.slice((batch - 1) * recordPageSize, batch * recordPageSize).map(item => item.id)
+    if (!ids.length) return res.json({ rows: [], total: matches.length })
+    const [rows] = await db.query(`
+      SELECT id, name, description, displayOrder, active, createdAt, updatedAt, classificationCode, classificationType
+      FROM products WHERE deletedAt IS NULL AND id IN (?)
+    `, [ids])
+    rows.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id))
+    for (const row of rows) row.editVersion = catalogVersion(row)
+    res.json({ rows, total: matches.length })
+  })
 
-      async function write(connection, category) {
-        if (isProduct) {
-          check(category, 'Select an existing category.')
-          if (!editing && data.categoryType !== undefined) {
-            check(category.categoryType === data.categoryType, 'Select a category of the chosen type.')
-          }
-        }
-        if (editing) {
-          const id = Number(req.params.id)
-          check(unsigned(id) && id > 0, 'Invalid record.')
-          const [result] = await connection.query(
-            'UPDATE ?? SET ? WHERE id = ? AND deletedAt IS NULL', [table, values, id],
-          )
-          check(result.affectedRows, 'Record not found.', 404)
-          return id
-        }
-        const [result] = await connection.query('INSERT INTO ?? SET ?', [table, values])
-        return result.insertId
-      }
-
-      try {
-        const id = isProduct ? await withCategory(db, data.categoryId, write) : await write(db)
-        res.status(editing ? 200 : 201).json({ id })
-      } catch (error) {
-        if (error.code !== 'ER_DUP_ENTRY') throw error
-        res.status(409).json({
-          error: isProduct
-            ? 'This product already exists in the category.'
-            : 'This category already exists.',
-        })
-      }
-    }
-    app.post(path, save)
-    app.put(path + '/:id', save)
-    app.delete(path + '/:id', async (req, res) => {
-      const id = Number(req.params.id)
-      check(unsigned(id) && id > 0, 'Invalid record.')
-
-      async function remove(connection, category) {
-        if (!isProduct) {
-          check(category, 'Category not found.', 404)
-          const [products] = await connection.execute(
-            'SELECT id FROM product_types WHERE categoryId = ? AND deletedAt IS NULL LIMIT 1',
-            [id],
-          )
-          check(!products.length, 'Move or delete the products in this category first.', 409)
-        }
-        const [result] = await connection.query(
-          'UPDATE ?? SET deletedAt = CURRENT_TIMESTAMP(6) WHERE id = ? AND deletedAt IS NULL',
-          [table, id],
-        )
-        check(result.affectedRows, 'Record not found.', 404)
-      }
-
-      if (isProduct) await remove(db)
-      else await withCategory(db, id, remove)
-      res.sendStatus(204)
+  // Lock before checking the version so concurrent edits cannot overwrite each other.
+  async function update(req, values) {
+    const id = Number(req.params.id)
+    check(unsigned(id) && id > 0, 'Invalid record.')
+    return transaction(db, async connection => {
+      const [[row]] = await connection.execute(
+        'SELECT * FROM products WHERE id = ? AND deletedAt IS NULL FOR UPDATE', [id],
+      )
+      check(row, 'Record not found.', 404)
+      checkVersion(req, catalogVersion(row))
+      await connection.query('UPDATE products SET ? WHERE id = ?', [values, id])
+      return id
     })
   }
+
+  async function save(req, res) {
+    const data = req.body
+    const name = read(data, 'name')
+    check(name, 'Enter a name.')
+    const editing = Boolean(req.params.id)
+    const values = { name }
+    if (!editing || data.displayOrder !== undefined) {
+      check(unsigned(data.displayOrder), 'Enter a whole display order of zero or more.')
+      values.displayOrder = data.displayOrder
+    }
+    if (!editing || data.active !== undefined) {
+      check(typeof data.active === 'boolean', 'Select Active or Inactive.')
+      values.active = data.active
+    }
+    if (!editing || data.description !== undefined) {
+      values.description = read(data, 'description', 4000)
+    }
+    if (data.hsnCode !== undefined) {
+      check(typeof data.hsnCode === 'string', 'Enter an HSN code of 4, 6 or 8 digits.')
+      const code = read(data, 'hsnCode', 8)
+      check(!code || /^(?:\d{4}|\d{6}|\d{8})$/.test(code), 'Enter an HSN code of 4, 6 or 8 digits.')
+      if (code || editing) {
+        values.classificationCode = code || null
+        values.classificationType = code ? 'HSN' : null
+        values.classificationUpdatedAt = new Date()
+      }
+    }
+    try {
+      if (editing) return res.json({ id: await update(req, values) })
+      const [result] = await db.query('INSERT INTO products SET ?', [values])
+      res.status(201).json({ id: result.insertId })
+    } catch (error) {
+      if (error.code !== 'ER_DUP_ENTRY') throw error
+      if (!editing) {
+        // Reuse a soft-deleted product's ID to preserve its ticket history.
+        if (data.hsnCode === '') {
+          values.classificationCode = null
+          values.classificationType = null
+          values.classificationUpdatedAt = new Date()
+        }
+        const [result] = await db.query(
+          `UPDATE products SET id = LAST_INSERT_ID(id), ?, deletedAt = NULL
+           WHERE deletedAt IS NOT NULL AND name = ?`,
+          [values, name],
+        )
+        if (result.affectedRows) return res.status(201).json({ id: result.insertId })
+      }
+      res.status(409).json({ error: 'This product already exists. Choose a different product name.' })
+    }
+  }
+  app.post(path, save)
+  app.put(path + '/:id', save)
+  app.delete(path + '/:id', async (req, res) => {
+    await update(req, { deletedAt: new Date() })
+    res.sendStatus(204)
+  })
 }

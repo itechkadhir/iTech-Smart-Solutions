@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
-const base = import.meta.env.VITE_API_BASE || '/api'
+const base = '/api'
 
 export async function request(path, options) {
   const response = await fetch(base + path, options)
@@ -22,22 +22,14 @@ function reportPath(ticketId) {
 }
 
 export function loadServiceReport(ticketId, signal) {
-  return request(reportPath(ticketId), { signal })
+  return request(reportPath(ticketId) + '?editor=1', { signal })
 }
 
-export function saveReportRating(ticketId, report, rating) {
-  return request(reportPath(ticketId), {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ report, rating }),
-  })
-}
-
-export function saveServiceReport(ticketId, report) {
-  return request(reportPath(ticketId), {
+export function saveServiceReport(ticketId, change) {
+  return request(reportPath(ticketId) + '?editor=1', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(report),
+    body: JSON.stringify(change),
   })
 }
 
@@ -49,18 +41,18 @@ export function saveCustomers(customers) {
   })
 }
 
-export function editCustomer(serial, details) {
+export function editCustomer({ serial, editVersion }, details) {
   return request(`/customers/${serial}`, {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'X-Record-Version': editVersion },
     body: JSON.stringify(details),
   })
 }
 
-export function deleteCustomer(serial) {
+export function deleteCustomer({ serial, editVersion }) {
   return request(`/customers/${serial}`, {
     method: 'DELETE',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'X-Record-Version': editVersion },
     body: JSON.stringify({ deleteHistory: true }),
   })
 }
@@ -89,7 +81,7 @@ export function useRead(path, { enabled = true, params, revision = 0, delay = 0 
   const [result, setResult] = useState(null)
   const [attempt, setAttempt] = useState(0)
   const body = JSON.stringify(params)
-  const key = path + ':' + body
+  const key = JSON.stringify([path, body, revision])
   useEffect(() => {
     if (!enabled) return
     const controller = new AbortController()
@@ -123,16 +115,21 @@ export function useTicketSave(onSaved) {
     if (busy.current) return false
     busy.current = true
     try {
-      const url = id == null ? '/tickets' : '/tickets/' + encodeURIComponent(id)
-      await request(url, {
+      const registering = method === 'POST' && data.registration
+      const url = registering ? '/amc-registrations' : id == null ? '/tickets' : '/tickets/' + encodeURIComponent(id)
+      const { editVersion, ...payload } = data
+      const result = await request(url, {
         method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data),
+        headers: {
+          'Content-Type': 'application/json',
+          ...(editVersion && { 'X-Record-Version': editVersion }),
+        },
+        body: JSON.stringify(payload),
       })
       onSaved()
-      return true
+      return method === 'PATCH' || registering ? result : true
     } catch (err) {
-      if (err.status === 409 && duplicate) duplicate()
+      if (err.status === 409 && duplicate && /number is already in use/i.test(err.message)) duplicate()
       else window.alert('Could not save changes. ' + err.message)
       return false
     } finally {

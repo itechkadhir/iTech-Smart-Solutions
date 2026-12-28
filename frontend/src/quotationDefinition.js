@@ -1,0 +1,204 @@
+import { company, inr } from './quotation.js'
+import { letterhead, money } from './reportDefinition.js'
+
+const day = (value) => (value ? value.split('-').reverse().join('/') : '—')
+const label = (text) => ({ text, bold: true, fontSize: 12, decoration: 'underline', marginBottom: 5 })
+const rupee = { text: '₹', font: 'Currency' }
+const grid = {
+  hLineWidth: () => 0.65,
+  vLineWidth: () => 0.65,
+  paddingLeft: () => 4,
+  paddingRight: () => 4,
+  paddingTop: () => 2,
+  paddingBottom: () => 2,
+}
+function line(value) {
+  const text = value || '—'
+  return {
+    text: text.includes('₹') ? text.split('₹').flatMap((part, i) => (i ? [rupee, part] : [part])) : text,
+    wordBreak: /\S{18}/u.test(text) ? 'break-all' : 'normal',
+  }
+}
+
+function parties(q) {
+  const ticket = q.ticketDate || /^(iTSS\d{4}-\d{4}\/|JOB-)/i.test(q.reference)
+  const details = [
+    ['Quotation No.', q.number],
+    ['Quotation Date', day(q.date)],
+    ['Valid Until', day(q.valid)],
+    [ticket || !q.reference ? 'Ticket Number' : 'Reference', q.ticketId || q.reference],
+    ['Ticket Date', day(q.ticketDate)],
+    ...(q.ticketId && q.reference && q.reference !== q.ticketId ? [['Reference', q.reference]] : []),
+  ]
+  return {
+    columnGap: 20,
+    columns: [
+      {
+        stack: [
+          label('Quote To'),
+          { ...line(q.name), bold: true },
+          line(q.address),
+          line('Contact Person: ' + (q.contact || '—')),
+          line('Contact Number: ' + (q.mobile?.replace(/^(\d{5})(\d{5})$/, '$1 $2') || '—')),
+          line('Email ID: ' + (q.email || '—')),
+          line('GSTIN: ' + (q.gst || '—')),
+        ],
+      },
+      {
+        stack: [
+          label('Quotation Details'),
+          {
+            table: {
+              widths: [90, 9, '*'],
+              body: details.map(([key, value]) => [key, ':', line(value)]),
+            },
+            layout: {
+              hLineWidth: () => 0,
+              vLineWidth: () => 0,
+              paddingLeft: () => 0,
+              paddingRight: () => 0,
+              paddingTop: () => 1,
+              paddingBottom: () => 2,
+            },
+          },
+        ],
+      },
+    ],
+  }
+}
+
+function products(rows) {
+  const labels = [
+    'S.No.',
+    'Product Description',
+    'Qty',
+    ['Unit Price (', rupee, ')'],
+    'GST',
+    ['Amount incl. GST (', rupee, ')'],
+  ]
+  const number = (paise) => ({
+    text: inr(paise).replace('₹', ''),
+    alignment: 'right',
+    wordBreak: 'break-all',
+  })
+  return {
+    layout: grid,
+    marginBottom: 12,
+    fontSize: 10,
+    table: {
+      headerRows: 1,
+      widths: [30, '*', 32, 78, 38, 112],
+      body: [
+        labels.map((text) => ({ text, alignment: 'center', bold: true })),
+        ...rows.map((row, i) => [
+          { text: String(i + 1), alignment: 'center' },
+          { stack: [line(row.name), ...(row.description ? [line(row.description)] : [])] },
+          { text: row.quantity, alignment: 'center', wordBreak: 'break-all' },
+          number(row.unit),
+          { text: (row.igst || row.sgst + row.cgst) + '%', alignment: 'center' },
+          number(row.gross),
+        ]),
+      ],
+    },
+  }
+}
+
+function amounts(q, totals) {
+  const lines = totals.summary.slice()
+  const taxes = lines.slice(3, -1).sort(([a], [b]) => a.localeCompare(b))
+  lines.splice(3, taxes.length, ...taxes)
+  const note = (heading, value) => [label(heading), { ...line(value), marginBottom: 6 }]
+  return {
+    columns: [
+      {
+        stack: [
+          ...note('Payment Terms', q.payment),
+          ...note('Notes', q.notes),
+          ...(q.terms?.trim() ? [{ ...line(q.terms), fontSize: 9 }] : []),
+        ],
+      },
+      {
+        width: 225,
+        unbreakable: true,
+        layout: { ...grid, paddingTop: () => 1, paddingBottom: () => 1 },
+        table: {
+          widths: ['*', 99],
+          body: lines.map(([key, value], i) => {
+            const bold = i === lines.length - 1
+            const name = bold ? 'Grand Total' : key === 'Taxable amount' ? 'Taxable Amount' : key
+            return [
+              { text: name, bold },
+              { text: money(value), bold, alignment: 'right', wordBreak: 'break-all' },
+            ]
+          }),
+        },
+      },
+    ],
+    columnGap: 15,
+  }
+}
+
+function closing(q, { qr, signature }) {
+  return {
+    unbreakable: true,
+    stack: [
+      {
+        columns: [
+          {
+            stack: [
+              label('Bank Account Details'),
+              'Tamilnad Mercantile Bank',
+              'A/c No.: 227150050800363',
+              'IFSC: TMBL0000227',
+              'Branch: Madipakkam',
+              { image: qr, width: 105, margin: [10, 3, 0, 0] },
+            ],
+          },
+          {
+            alignment: 'center',
+            stack: [
+              { text: 'For ' + company[0] + ',', bold: true, marginBottom: 3 },
+              signature ? { ...signature, alignment: 'center' } : { text: ' ', marginTop: 94 },
+              { text: 'Authorized Signature & Seal', bold: true, marginTop: 3 },
+              ...(q.signer ? [{ ...line(q.signer), bold: true }] : []),
+            ],
+          },
+        ],
+        columnGap: 20,
+      },
+      {
+        text: '(Refer to the Quotation Terms and Conditions on the following pages.)',
+        alignment: 'center',
+        fontSize: 9,
+        marginTop: 7,
+      },
+    ],
+  }
+}
+
+export function quotationDefinition(q, totals, assets) {
+  return {
+    info: { title: 'Quotation ' + q.number },
+    pageSize: 'A4',
+    pageMargins: [45, 42, 45, 42],
+    background: assets.frame,
+    defaultStyle: { font: 'Serif', fontSize: 10.5, color: 'black' },
+    content: [
+      { ...letterhead(), bold: true },
+      {
+        text: 'Quotation',
+        alignment: 'center',
+        decoration: 'underline',
+        bold: true,
+        fontSize: 18,
+        margin: [0, 10, 0, 10],
+      },
+      parties(q),
+      { columns: [{ text: 'Subject:', width: 48, bold: true }, line(q.subject)], margin: [0, 8, 0, 10] },
+      products(totals.rows),
+      amounts(q, totals),
+      { text: [{ text: 'Amount in Words: ', bold: true }, totals.words], margin: [0, 9, 0, 12] },
+      closing(q, assets),
+    ],
+  }
+}

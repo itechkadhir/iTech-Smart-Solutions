@@ -10,7 +10,7 @@ export function teamAccess({ pool, port, enabled, zone = 'Asia/Kolkata' }) {
   const sessions = new Map()
   const origin = new Set()
   for (const host of ['127.0.0.1', 'localhost', '[::1]']) {
-    for (const number of [port, 5173, 3001]) origin.add('http://' + host + ':' + number)
+    for (const number of [port, 5173]) origin.add('http://' + host + ':' + number)
   }
 
   function resolveAccess(req) {

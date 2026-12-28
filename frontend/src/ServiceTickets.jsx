@@ -1,107 +1,68 @@
-import OptionPopup from './OptionPopup.jsx'
-import { useMemo, useRef, useState } from 'react'
-import {
-  ChevronDown,
-  Building2,
-  Plus,
-  SlidersHorizontal,
-  X,
-} from 'lucide-react'
-import { customerKey, ticketGroupFilter } from './tickets.js'
-import { departmentOptions, serviceCallTypes } from '../../shared/recordOptions.mjs'
-import { phoneDigits } from './customers.js'
-import { useRead } from './useRecords.js'
-import { useRecordPage } from './usePages.js'
+import Quotation from './Quotation.jsx'
+import { useState } from 'react'
+import { Funnel, Plus, X } from 'lucide-react'
+import { customerKey, ticketPeriodFilter } from './tickets.js'
+import { serviceRequests, ticketRequests } from '../../shared/recordOptions.mjs'
+import useTicketList from './useTicketList.js'
 import DirectorySearch from './DirectorySearch.jsx'
 import { useView } from './RecordTools.jsx'
-import CustomerMatches from './CustomerMatches.jsx'
 import './tickets.css'
 import { DeleteTicket } from './TicketActions.jsx'
 import NewTicket from './NewTicket.jsx'
 import TicketList from './TicketList.jsx'
+import TicketSearchFilters from './TicketSearchFilters.jsx'
 import TicketHistory from './TicketHistory.jsx'
 import TicketDetail from './TicketDetail.jsx'
 import ServiceReport from './ServiceReport.jsx'
 
-const searchFilters = [
-  { key: 'department', label: 'Department', all: 'All departments' },
-  { key: 'requestType', label: 'Request type', all: 'All request types' },
+const types = [
+  { value: '', label: 'All request types' },
+  ...ticketRequests.map(value => ({ value, label: value })),
 ]
-
-function buildFilters(tickets) {
-  return searchFilters.map(({ key, label, all }) => {
-    const values = tickets.map(ticket => ticket[key]).filter(Boolean)
-    const defaults = key === 'department' ? departmentOptions : serviceCallTypes
-    const choices = new Set([...defaults, ...values.sort((a, b) => a.localeCompare(b))])
-    const options = [...choices].map(value => ({ value, label: value }))
-    return { key, label, options: [{ value: '', label: all }, ...options] }
-  })
-}
-
-function TicketFilters({ filters, query, onFilter }) {
-  return filters.map(({ key, label, options }) => (
-    <OptionPopup
-      key={key}
-      name={key}
-      label={label}
-      value={query?.[key] ?? ''}
-      options={options}
-      onChange={value => onFilter(key, value)}
-    />
-  ))
-}
 
 export default function ServiceTickets({
   initialGroup,
+  initialAction = null,
   active,
   creating,
   revision,
   save,
 }) {
-  const [action, setAction] = useState(null)
+  const [action, setAction] = useState(initialAction?.mode === 'view' ? null : initialAction)
   const editing = action?.mode === 'edit' ? action.ticket : null
-  const selectedCustomer = action?.mode === 'create' ? action.customer : null
-  const [historyCustomer, setHistoryCustomer] = useState(null)
-  const [showName, setShowName] = useState(false)
-  const [expanded, setExpanded] = useState(false)
+  const [historyCustomer, setHistoryCustomer] = useState(initialAction?.mode === 'view' ? initialAction.ticket : null)
+  const [showFilters, setShowFilters] = useState(false)
+  const [period, setPeriod] = useState('')
+  const [requestType, setRequestType] = useState('')
   const [filter, setFilter] = useState(initialGroup)
   const [options, setOptions] = useState({})
-  const [matchOptions, setMatchOptions] = useState({})
   const layout = useView('tickets')
   const [search, setSearch] = useState('')
-  const [query, setQuery] = useState(null)
-  const form = useRef(null)
   const term = search.trim().toLowerCase()
-  const mobile = query?.mobile ?? ''
-  const name = query?.name ?? ''
-  const showMatches = active && Boolean(term || mobile || name)
-  const choices = useRead('/tickets?view=filters', { enabled: active && expanded, revision })
-  const filters = useMemo(() => buildFilters(choices.data ?? []), [choices.data])
-  const params = { term, ...query, ...ticketGroupFilter(filter), ...options }
-  const list = useRecordPage('/tickets/search', {
+  const requestFilter = requestType === 'Service'
+    ? { requestTypes: serviceRequests }
+    : { requestType: requestType === 'Sales' ? 'Product sales' : requestType }
+  const priorities = options.priorities ?? []
+  const filterCount = [priorities.length, period, requestType].filter(Boolean).length
+  const params = { term, ...requestFilter, ...ticketPeriodFilter(filter, period), ...options }
+  const list = useTicketList({
     enabled: active,
     revision,
     params,
-    delay: term || mobile ? 110 : 0,
+    delay: term ? 110 : 0,
   })
 
-  function toggleName() {
-    if (showName && query?.name) {
-      setQuery({ ...query, name: '' })
-    }
-    setShowName(!showName)
-  }
-
-  function resetSearchFields() {
-    setShowName(false)
-    setQuery(null)
-    form.current?.reset()
+  function resetFilters() {
+    setPeriod('')
+    setRequestType('')
+    setOptions({ ...options, priorities: [] })
   }
 
   function clearSearch() {
+    setPeriod('')
+    setRequestType('')
     setOptions({ sort: options.sort })
     setSearch('')
-    resetSearchFields()
     setFilter('')
   }
 
@@ -114,8 +75,8 @@ export default function ServiceTickets({
     return save('PATCH', id, changes)
   }
 
-  async function deleteTicket() {
-    if (!await save('DELETE', action.ticket.id)) return
+  async function deleteTicket(ticket) {
+    if (!await save('DELETE', ticket.id, { editVersion: ticket.editVersion })) return
     setAction(null)
     setHistoryCustomer(null)
   }
@@ -130,75 +91,42 @@ export default function ServiceTickets({
       }, duplicate)
       if (!saved) return
       setHistoryCustomer(null)
-      closeTicket()
-      return
+      return true
     }
 
-    const ticket = {
-      ...data,
-      status: 'New',
-    }
-
-    if (!await save('POST', null, ticket, duplicate)) return
-    closeTicket()
+    const created = await save('POST', null, data, duplicate)
+    if (!created) return
     clearSearch()
-    setExpanded(false)
-  }
-
-  function applySearch(key, value) {
-    if (!form.current.reportValidity()) return
-    const fields = Object.fromEntries(new FormData(form.current))
-    if (key) fields[key] = value
-    setQuery({
-      ...fields,
-      name: fields.name?.trim().toLowerCase() ?? '',
-      mobile: phoneDigits(fields.mobile),
-    })
+    setShowFilters(false)
+    return created
   }
 
   return (
-    <div className="tickets">
-      <div className="line">
-        <h1>New Ticket</h1>
-        {filter && (
-          <button
-            type="button"
-            className="secondary group-filter"
-            aria-label={`Clear filter: ${filter}`}
-            onClick={() => setFilter('')}
-          >
-            {filter}
-            <X
-              size={16}
-              aria-hidden="true"
-            />
-          </button>
-        )}
-      </div>
-      <section className="panel search-panel">
+    <div className="tickets ticket-page ticket-register" data-active={active}>
+      <section className="search-panel">
         <div className="line ticket-search-bar">
+          <h1>Ticket History</h1>
           <DirectorySearch
-            label="Search customers"
+            label="Search ticket history"
+            placeholder="Search ticket history"
             value={search}
             onChange={setSearch}
           />
           <button
             type="button"
-            className="primary search-toggle"
-            aria-expanded={expanded}
-            aria-controls="ticket-search"
-            onClick={() => {
-              setExpanded(!expanded)
-              resetSearchFields()
-            }}
+            className="ticket-filter-toggle"
+            aria-label="Filter tickets"
+            title="Filter tickets"
+            aria-controls="ticket-search-filters"
+            aria-expanded={showFilters}
+            onClick={() => setShowFilters(!showFilters)}
           >
-            <SlidersHorizontal size={17} aria-hidden="true" />
-            Advanced search
-            <ChevronDown size={16} aria-hidden="true" />
+            <Funnel size={18} aria-hidden="true" />
+            {filterCount > 0 && <span>{filterCount}</span>}
           </button>
           <button
             type="button"
-            className="secondary"
+            className="primary"
             aria-haspopup="dialog"
             onClick={() => {
               window.location.hash = 'new-ticket'
@@ -207,68 +135,28 @@ export default function ServiceTickets({
             <Plus size={18} aria-hidden="true" /> New Ticket
           </button>
         </div>
-        <div id="ticket-search" hidden={!expanded}>
-          <div className="search-options">
-            <button
-              type="button"
-              className="name-toggle"
-              aria-expanded={showName}
-              aria-controls="name-search"
-              onClick={toggleName}
-            >
-              <Building2 size={16} aria-hidden="true" />
-              {showName ? 'Remove name filter' : 'Search by name'}
-            </button>
-          </div>
-          <form
-            key={String(expanded)}
-            ref={form}
-            onSubmit={event => {
-              event.preventDefault()
-              applySearch()
-            }}
-          >
-            <label>
-              Mobile number
-              <input
-                name="mobile"
-                type="tel"
-                inputMode="tel"
-                autoComplete="off"
-                autoFocus={expanded}
-                placeholder="Search customers"
-                onChange={(event) => {
-                  const mobile = phoneDigits(event.target.value)
-                  setQuery(previous => ({ name: '', ...previous, mobile }))
-                }}
-                pattern=".*[0-9].*"
-                title="Enter at least one digit"
-              />
-            </label>
-            {showName && (
-              <label id="name-search">
-                Customer name
-                <input name="name" autoFocus />
-              </label>
-            )}
-            {choices.error && <button type="button" onClick={choices.retry}>Retry</button>}
-            <TicketFilters filters={filters} query={query} onFilter={applySearch} />
-            <div className="actions">
-              <button className="primary" type="submit">
-                Search Customer
-              </button>
-              <button type="button" onClick={clearSearch}>Clear</button>
-            </div>
-          </form>
-        </div>
-        {showMatches && (
-          <CustomerMatches
-            key={JSON.stringify([term, mobile, name])}
-            options={matchOptions}
-            onChange={setMatchOptions}
-            search={{ term, mobile, name }}
-            onSelect={customer => setAction({ mode: 'create', customer })}
+        {showFilters && (
+          <TicketSearchFilters
+            priorities={priorities}
+            requestType={requestType}
+            types={types}
+            period={period}
+            onPeriod={setPeriod}
+            onPriorities={priorities => setOptions({ ...options, priorities })}
+            onRequestType={setRequestType}
+            onReset={resetFilters}
           />
+        )}
+        {filter && (
+          <button
+            type="button"
+            className="secondary group-filter"
+            aria-label={`Clear filter: ${filter}`}
+            onClick={() => setFilter('')}
+          >
+            {filter}
+            <X size={16} aria-hidden="true" />
+          </button>
         )}
       </section>
       <TicketList
@@ -281,31 +169,38 @@ export default function ServiceTickets({
         <TicketHistory
           customer={historyCustomer}
           onStatusChange={updateTicket}
+          onQuote={(ticket, onSaved) => setAction({ mode: 'quote', ticket, onSaved })}
           onReport={ticket => setAction({ mode: 'report', ticket })}
           onClose={() => setHistoryCustomer(null)}
         />
+      )}
+      {active && action?.mode === 'quote' && (
+        <Quotation active ticket={action.ticket} onClose={number => {
+          if (number) action.onSaved?.()
+          setAction(null)
+        }} />
       )}
       {active && action?.mode === 'report' && (
         <ServiceReport
           key={action.ticket.id}
           ticket={action.ticket}
-          onServiceTypeChange={serviceCallTypes.includes(query?.requestType) ? list.refresh : undefined}
           onClose={() => setAction(null)}
         />
       )}
       {active && action?.mode === 'delete' && (
-        <DeleteTicket
-          ticket={action.ticket}
-          onCancel={() => setAction(null)}
-          onConfirm={deleteTicket}
-        />
+        <TicketDetail ticket={action.ticket} onCancel={() => setAction(null)}>
+          {ticket => <DeleteTicket
+            ticket={ticket}
+            onCancel={() => setAction(null)}
+            onConfirm={() => deleteTicket(ticket)}
+          />}
+        </TicketDetail>
       )}
-      {active && (creating || selectedCustomer || editing) && (
+      {active && (creating || editing) && (
         <TicketDetail key={editing?.id} ticket={editing} onCancel={closeTicket}>
           {(detail) => (
             <NewTicket
               editing={detail}
-              initialCustomer={selectedCustomer}
               onClose={closeTicket}
               onSave={saveTicket}
             />
