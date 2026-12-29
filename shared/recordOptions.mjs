@@ -62,6 +62,13 @@ export const serviceCallTypes = [
   'Warranty',
 ]
 
+// Reports store the full AMC name even though both forms display "AMC".
+export function reportServiceType(requestType) {
+  if (requestType === 'AMC') return 'Annual Maintenance Contract'
+  if (requestType === 'Warranty') return 'Warranty'
+  return 'On-Call Service'
+}
+
 // These keys double as the allowlist for the server's order and filter parameters.
 const created = {
   latest: 'Latest first',

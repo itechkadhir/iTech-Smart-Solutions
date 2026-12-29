@@ -45,15 +45,22 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     page.on('response', async (res) => {
       if (!res.ok() && res.url().includes('/report')) console.log(res.status(), await res.text())
     })
-    await page.goto(origin + '/#tickets')
-    await page
-      .getByLabel('Actions for ticket ' + ids[0][0], { exact: true })
-      .first()
-      .click()
-    await page.getByText('View Tickets', { exact: true }).filter({ visible: true }).first().click()
     const open = () => page.getByRole('button', { name: 'Service Report', exact: true }).first().click()
     const editor = page.locator('dialog.service-report')
-    await open()
+    const type = editor.getByLabel('Type of service call', { exact: true })
+    for (const [index, label] of [[1, 'Warranty'], [2, 'AMC'], [0, 'On-Call Service']]) {
+      await page.goto(origin + '/#tickets')
+      await page.getByLabel('Actions for ticket ' + ids[index][0], { exact: true }).first().click()
+      await page.getByText('View Tickets', { exact: true }).filter({ visible: true }).first().click()
+      await open()
+      assert.equal(await type.inputValue(), label)
+      assert.equal(await type.isEditable(), false)
+      if (index !== 0) {
+        await editor.getByText('Back to tickets').click()
+        await page.getByLabel('Close history').click()
+      }
+    }
+    console.log('PASS fixed On-Call, Warranty and AMC report types')
     await editor.locator('.call-summary summary').click()
     await editor.getByLabel('Report time').fill('11:30')
     await editor.getByLabel('WhatsApp number').fill('9000000000')
@@ -77,8 +84,17 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     }
     await editor.getByText('Save Report', { exact: true }).click()
     await editor.getByText('Report saved', { exact: true }).waitFor()
+    const url = origin + '/api/tickets/' + encodeURIComponent(ids[0][0]) + '/report?editor=1'
+    const { version, report } = await (await fetch(url)).json()
+    const mismatch = await fetch(url, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ version, report: { ...report, serviceType: 'Warranty' } }),
+    })
+    assert.equal(mismatch.status, 409)
     await editor.getByText('Back to tickets').click()
     await open()
+    assert.equal(await type.inputValue(), 'On-Call Service')
     await status.waitFor()
     assert.equal(await status.getAttribute('aria-pressed'), 'true')
     await editor.locator('.call-summary summary').click()

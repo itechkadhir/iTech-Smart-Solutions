@@ -14,7 +14,6 @@ import {
 import SignatureSection from './signing/SignatureSection.jsx'
 import EngineerSignature from './signing/EngineerSignature.jsx'
 import CustomerDialog from './CustomerDialog.jsx'
-import OptionPopup from './OptionPopup.jsx'
 import { contactFields, TicketFields } from './TicketFields.jsx'
 import ReportCharges from './ReportCharges.jsx'
 import { pricedAmounts, priceValue, reportPricing } from './reportPricing.js'
@@ -23,7 +22,7 @@ import { coverageNote, isAmc, unverifiedAmc } from './amcCoverage.js'
 import { loadServiceReport, saveServiceReport, useRead } from './useRecords.js'
 import { reportView } from './signing/reportView.js'
 import { useDiscardGuard } from './useDiscardGuard.js'
-import { serviceLabel, serviceCallTypes } from '../../shared/recordOptions.mjs'
+import { serviceLabel, reportServiceType } from '../../shared/recordOptions.mjs'
 import ProductReceipt from './ProductReceipt.jsx'
 import { ReportEmail } from './SignedDelivery.jsx'
 import {
@@ -38,7 +37,6 @@ import {
 import './ServiceReport.css'
 
 const defaultEngineer = 'R. Kadhirvelan'
-const serviceOptions = serviceCallTypes.map((value) => ({ value, label: serviceLabel(value) }))
 const loadPdf = () => import('./reportPdf.js')
 const preparePdf = () => loadPdf().catch(() => {})
 const customerFields = [
@@ -47,17 +45,13 @@ const customerFields = [
   ['issue', 'Problem reported by the customer'],
 ]
 
-function initialReport(ticket) {
+function initialReport(ticket, saved) {
   return {
     date: ticket.date.toLocaleDateString('sv-SE'),
     serial: ticket.id,
     product: [ticket.product, ticket.brand, ticket.model].filter(Boolean).join(' '),
-    serviceType:
-      ticket.requestType === 'AMC'
-        ? 'Annual Maintenance Contract'
-        : ticket.requestType === 'Warranty'
-          ? 'Warranty'
-          : serviceCallTypes[0],
+    serviceType: saved.ticketServiceType ?? reportServiceType(ticket.requestType),
+    whatsapp: saved.whatsapp ?? '',
     action: '',
     recommendation: '',
     charges: ticket.approximateServiceCharge ?? '',
@@ -124,7 +118,7 @@ export default function ServiceReport({ ticket, onClose, onServiceTypeChange }) 
 function ReportEditor({ ticket, saved, onSaved, onClose }) {
   const [report, setReport] = useState(
     () => {
-      const draft = saved.report ?? { ...initialReport(ticket), whatsapp: saved.whatsapp ?? '' }
+      const draft = saved.report ?? initialReport(ticket, saved)
       if (isAmc(draft.serviceType) && !saved.signatures) {
         const amc = saved.amc ?? unverifiedAmc()
         return JSON.stringify(draft.amc) === JSON.stringify(amc) ? draft : { ...draft, amc }
@@ -395,12 +389,10 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
               Service product description
               <input {...field('product')} />
             </label>
-            <OptionPopup
-              label="Type of service call"
-              value={report.serviceType}
-              options={serviceOptions}
-              onChange={(value) => updateField('serviceType', value)}
-            />
+            <label>
+              Type of service call
+              <input readOnly value={serviceLabel(report.serviceType)} />
+            </label>
             {report.amc && (
               <div className="full">
                 <strong>AMC Number · {report.amc.number || 'Not recorded'}</strong>

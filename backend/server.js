@@ -552,6 +552,10 @@ app.put('/api/tickets/:id/report', async (req, res) => {
     await connection.beginTransaction()
     const current = await reportState(connection, req.params.id, check, true)
     check(editor || !current.state.signatures, 'Reopen the signed report before saving.', 409)
+    // Preserve the original type and terms on previously saved reports.
+    const fixedType = current.state.report?.serviceType ?? current.state.ticketServiceType
+    if (!editor && report.serviceType === '') report.serviceType = fixedType
+    check(report.serviceType === fixedType, 'Service type changed. Reopen the service report.', 409)
     if (isAmc(report.serviceType)) {
       const { state } = current
       // A rating collected with the second signature does not change the terms reviewed.

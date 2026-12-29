@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { digest, text, validateInk } from './signing/validation.js'
 import { snapshotOf } from './signing/snapshot.js'
 import { amcCoverage } from './amcCoverage.js'
+import { reportServiceType } from '../shared/recordOptions.mjs'
 
 // Keep drawings private to the staff editor. The public review only sees reportView.
 export async function reportState(db, id, check, lock = false) {
@@ -19,6 +20,8 @@ export async function reportState(db, id, check, lock = false) {
   const { details, ...ticket } = source
   const { signatures, ...report } = JSON.parse(details) ?? {}
   const state = { version, report: details ? report : null }
+  // A new report follows the current ticket even when staff opened an older history view.
+  if (!state.report) state.ticketServiceType = reportServiceType(requestType)
   if (requestType === 'AMC')
     state.amc = await amcCoverage(db, { id, requestType, customer, amcType, amcNumber, amcExpiry })
   if (signatures) {
