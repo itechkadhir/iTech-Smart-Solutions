@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { Menu, PanelLeft, X } from 'lucide-react'
-import ProductMaster from './ProductMaster.jsx'
+// Load shared styles in the same order regardless of the active module.
+import './RecordTools.css'
+import './DirectorySearch.css'
+import './NewTicket.css'
+import './TicketCreate.css'
+import './TicketHistory.css'
 import Quotation from './Quotation.jsx'
 import Sidebar, { useNavigationOrder } from './Sidebar.jsx'
 import ThemePicker from './ThemePicker.jsx'
@@ -179,7 +184,6 @@ export default function App() {
 
         <main>
           {register && <CustomerDirectory onDeleted={ticketsChanged} />}
-          {master && <ProductMaster />}
           {amc && <AmcHistory onSaved={ticketsChanged} />}
           <Quotation active={quotation} />
           {activeFeature && (
