@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { chromium } from 'playwright-core'
 import { stage } from './stage.mjs'
+import { checkImportPreview } from './checkImportPreview.mjs'
 import { readProducts, serviceRows } from '../../frontend/src/productWorkbook.js'
 
 const path = process.env.ITECH_SERVICE_TEST
@@ -40,11 +41,13 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     await page.goto(origin + '/#master-data')
     await tab(/Services 0/).click()
     await upload()
+    await checkImportPreview(page, 'services', services)
     assert.equal((await admin.query('SELECT COUNT(*) n FROM service_catalog'))[0][0].n, 0)
     await button('Confirm import').click()
     await tab(/Services 40/).waitFor()
     await button('Dismiss').click()
     await upload()
+    assert.equal(await main.locator('[data-result="Unchanged"]').count(), services.length)
     assert.ok(await button('Confirm import').isDisabled())
     await button('Cancel').click()
     await page.reload()

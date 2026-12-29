@@ -109,18 +109,6 @@
 @container (max-width: 475px) {
   .product-master .ticket-search-bar .master-import-button { padding-inline: 9px; gap: 4px; }
 }
-.customer-dialog.master-import { width: min(960px, 95vw); }
-.master-import-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 18px; }
-.master-import-body label { display: grid; gap: 5px; min-width: 0; }
-.master-import-body :is(input,select) { width: 100%; min-width: 0; }
-.master-import-body p { margin: 0; overflow-wrap: anywhere; }
-.master-import-body .customer-form-actions { flex-wrap: wrap; }
-.master-preview { max-height: 40dvh; overflow: auto; border: 1px solid var(--outline); border-radius: 8px; }
-.master-preview table { width: 100%; border-spacing: 0; font-size: var(--page-text-size); }
-.master-preview :is(td, th) { padding: 9px; text-align: left; border-bottom: 1px solid var(--border); }
-.master-preview th { position: sticky; top: 0; background: var(--track); white-space: nowrap; }
-.master-preview td { max-width: 270px; overflow-wrap: anywhere; }
-
 .new-ticket.ticket-create.master-dialog {
   --product-line: color-mix(in srgb, var(--accent) 58%, var(--outline));
   width: min(760px, 95vw);

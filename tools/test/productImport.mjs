@@ -1,4 +1,5 @@
 import { stage } from './stage.mjs'
+import { checkImportPreview } from './checkImportPreview.mjs'
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright-core'
 import { readFileSync } from 'node:fs'
@@ -44,6 +45,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
       await main.locator('.master-preview tbody tr').nth(145).waitFor()
     }
     await upload()
+    await checkImportPreview(page, 'products', products)
     assert.equal((await archived()).length, original.length)
     await button('Confirm import').click()
     await main.getByText(/Imported 146 products/).waitFor()
@@ -66,6 +68,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     assert.equal((await check({ products: conflict, confirm: preview.version })).status, 409)
     assert.equal((await check({ products: [products[0]], confirm: preview.version })).status, 409)
     await upload()
+    assert.equal(await main.locator('[data-result="Unchanged"]').count(), products.length)
     assert.ok(await button('Confirm import').isDisabled())
     await button('Cancel').click()
     console.log('PASS legacy migration, Excel preview, 146 distinct department records, archived rows and reimport')
