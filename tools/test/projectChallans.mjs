@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { migrateQuotationLinks } from '../../backend/quotationLinkMigration.js'
 import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright-core'
 import { getDocument } from '../../frontend/node_modules/pdfjs-dist/legacy/build/pdf.mjs'
@@ -19,6 +20,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     await admin.execute("INSERT INTO quotation_records (id,quoteNumber,details,searchText) VALUES (UUID(),?,?,'')",
       [number, JSON.stringify(quote)])
   }
+  await migrateQuotationLinks(admin)
   const path = origin + '/api/tickets/' + encodeURIComponent(id) + '/challan'
   const read = () => fetch(path).then(r => r.json())
   const pdf = async state => {

@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import mysql from 'mysql2/promise'
+import { grantQuotationLinks, migrateQuotationLinks } from './quotationLinkMigration.js'
 import { grantProducts, migrateProducts } from './products/migration.js'
 
 if (!existsSync('.env')) {
@@ -36,6 +37,7 @@ try {
   }
   await migrateCustomerType('customers')
   await migrateCustomerType('tickets')
+  await migrateQuotationLinks(db)
   const unmatched = await migrateProducts(db)
   if (unmatched.length) {
     console.warn('Historical product names retained for review. See ticket_products WHERE productId IS NULL.')
@@ -61,6 +63,7 @@ try {
     ON itech_service.customers TO 'itech_app'@'127.0.0.1'
   `)
   await grantProducts(db, DB_NAME, DB_USER)
+  await grantQuotationLinks(db, DB_NAME, DB_USER)
   console.log('Local database and tables ready.')
 } catch (error) {
   console.error('Database setup failed:', error.code)

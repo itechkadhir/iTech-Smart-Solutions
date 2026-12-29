@@ -229,13 +229,43 @@ export async function ticketHistory(db, key, options = {}) {
     if (!customer) {
       // Legacy customer names need the original JS matching rules.
       const all = await ticketHistory(db, key, { ...options, batch: undefined })
-      return { rows: all.slice(offset, offset + size), total: all.length }
+      const index = options.selectedId ? all.findIndex(row => row.id === options.selectedId) : offset
+      const start = Math.floor(Math.max(0, index) / size) * size
+      return {
+        rows: all.slice(start, start + size),
+        total: all.length,
+        ...(options.selectedId && { batch: start / size + 1 }),
+      }
+    }
+    const source = `FROM tickets t WHERE (customer = BINARY ? OR (customer = '' AND historyKey = BINARY ?))
+       ${filters.map(condition => 'AND ' + condition).join(' ')}`
+    const order = orderBy(ticketOrder(options.sort))
+    if (options.selectedId) {
+      // Locate and read the target page in one snapshot. Only return its summaries.
+      const [rows] = await db.execute(
+        `WITH ranked AS (
+           SELECT t.id, ROW_NUMBER() OVER (ORDER BY ${order}) - 1 AS rowIndex ${source}
+         ), located AS (
+           SELECT id, rowIndex, COUNT(*) OVER () AS matches,
+                  MAX(CASE WHEN BINARY id = BINARY ? THEN rowIndex END) OVER () AS targetIndex
+             FROM ranked
+         )
+         SELECT t.id, t.date, t.priority, ${ticketStatusSql} AS status, p.matches,
+                (p.rowIndex DIV ${size}) + 1 AS batch
+           FROM located p JOIN tickets t ON t.id = p.id
+          WHERE (p.rowIndex DIV ${size}) = (COALESCE(p.targetIndex, 0) DIV ${size})
+          ORDER BY p.rowIndex`,
+        [...values, options.selectedId],
+      )
+      return {
+        rows: rows.map(({ id, date, priority, status }) => ({ id, date, priority, status })),
+        total: rows[0]?.matches ?? 0,
+        batch: rows[0]?.batch ?? 1,
+      }
     }
     const [rows] = await db.execute(
       `SELECT id, date, priority, ${ticketStatusSql} AS status, COUNT(*) OVER () AS matches
-       FROM tickets t WHERE (customer = BINARY ? OR (customer = '' AND historyKey = BINARY ?))
-       ${filters.map(condition => 'AND ' + condition).join(' ')}
-       ORDER BY ${orderBy(ticketOrder(options.sort))} LIMIT ${size} OFFSET ${offset}`,
+       ${source} ORDER BY ${order} LIMIT ${size} OFFSET ${offset}`,
       values,
     )
     return { rows: rows.map(({ id, date, priority, status }) => ({ id, date, priority, status })),

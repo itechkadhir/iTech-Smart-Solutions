@@ -1,6 +1,7 @@
 import { stage } from './stage.mjs'
 import { chromium } from 'playwright-core'
 import assert from 'node:assert/strict'
+import { migrateQuotationLinks } from '../../backend/quotationLinkMigration.js'
 import { createRequire } from 'node:module'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
@@ -48,6 +49,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     "INSERT INTO quotation_records (id,quoteNumber,details,searchText) VALUES (UUID(),'Q-0001',?,'')",
     [JSON.stringify(quote)],
   )
+  await migrateQuotationLinks(admin)
   const receipt = {
     ticketId: ids[0][0],
     customer: { key: 'C0' },

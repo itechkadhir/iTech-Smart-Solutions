@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { challanQuotations } from './quotationLinks.js'
 import { check, decode, digest } from './signing/validation.js'
 import { challanPdf } from './challanPdf.js'
 
@@ -8,17 +9,10 @@ const manualKey = (description, quoteId = '') =>
   'manual-' + hash([quoteId, description.trim().replace(/\s+/g, ' ').toLowerCase()])
 
 async function quotations(db, ticket) {
-  const [records] = await db.execute(
-    `SELECT id, details FROM quotation_records WHERE revision > 0 AND
-     (JSON_UNQUOTE(JSON_EXTRACT(details,'$.ticketId'))=? OR
-       (JSON_EXTRACT(details,'$.ticketId') IS NULL AND JSON_UNQUOTE(JSON_EXTRACT(details,'$.reference'))=?))
-     ORDER BY updatedAt DESC, id`, [ticket.id, ticket.id])
+  const records = await challanQuotations(db, ticket.id)
   const result = []
   for (const row of records) {
     const q = decode(row.details)
-    const same = q.ticketId === ticket.id && q.ticketCustomer === ticket.customer
-    const legacy = q.ticketId === undefined && q.reference === ticket.id && q.name === ticket.name
-    if (!same && !legacy) continue
     const items = q.items.map((item, index) => ({
       line: row.id + '/' + (item.id || index),
       description: [item.name, item.description].filter(Boolean).join(' · '),

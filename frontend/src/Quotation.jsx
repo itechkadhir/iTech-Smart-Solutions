@@ -183,6 +183,7 @@ export default function Quotation({ active, ticket, onClose }) {
 
   function unlink(id = draft.ticketId) {
     return { ticketId: '', ticketDate: undefined, ticketCustomer: undefined,
+      ticketKey: undefined, linkedNumber: undefined,
       reference: draft.reference === id ? '' : draft.reference }
   }
 
@@ -199,8 +200,13 @@ export default function Quotation({ active, ticket, onClose }) {
     setAutofilled(true)
   }
 
-  function openQuote(quote, version) {
+  function openQuote(quote, version, link) {
     const { totalPaise, ...editable } = quote
+    if (link) {
+      editable.linkedNumber = link.id
+      editable.ticketKey = link.ticketKey
+      editable.ticketDate ??= link.ticketDate
+    }
     if (totalPaise != null) {
       editable.items = quote.items.map(item => ({ ...item, id: crypto.randomUUID() }))
     }
@@ -298,7 +304,7 @@ export default function Quotation({ active, ticket, onClose }) {
             <div className="ticket-fields" inert={busy}>
               <section className="ticket-section quote-dates">
                 <h3 className="full"><CalendarDays size={18} /> Quotation details</h3>
-                <TicketSearch draft={draft} select={selectTicket} editing={editing} />
+                <TicketSearch draft={draft} select={selectTicket} />
                 {field('number', 'Quotation no.', { required: true, maxLength: 80 })}
                 {field('date', 'Quotation date', { type: 'date', required: true })}
                 {field('valid', 'Valid until', { type: 'date', min: draft.date, required: true })}

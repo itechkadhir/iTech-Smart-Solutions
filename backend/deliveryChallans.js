@@ -7,6 +7,7 @@ import { financialYear } from './ticketRequests.js'
 import { check, decode, text, validateInk } from './signing/validation.js'
 import { challanPdf, termsFile } from './challanPdf.js'
 import { projectChallans } from './projectChallans.js'
+import { challanQuotations } from './quotationLinks.js'
 
 async function nextNumber(db) {
   const year = financialYear()
@@ -51,19 +52,10 @@ function handover(ticket, sale, products) {
 }
 
 async function defaults(db, ticket, sale, products) {
-  const { id, customer: key, name } = ticket
+  const { id, customer: key } = ticket
   const d = handover(ticket, sale, products)
   if (sale) {
-    const [[record]] = await db.execute(
-      `SELECT details FROM quotation_records WHERE revision > 0 AND (
-         (JSON_UNQUOTE(JSON_EXTRACT(details,'$.ticketId'))=?
-           AND JSON_UNQUOTE(JSON_EXTRACT(details,'$.ticketCustomer'))=?)
-         OR (JSON_EXTRACT(details,'$.ticketId') IS NULL
-           AND JSON_UNQUOTE(JSON_EXTRACT(details,'$.reference'))=?
-           AND JSON_UNQUOTE(JSON_EXTRACT(details,'$.name'))=?))
-       ORDER BY updatedAt DESC LIMIT 1`,
-      [id, key, id, name],
-    )
+    const [record] = await challanQuotations(db, id, true)
     const quote = record && decode(record.details)
     d.quotation = quote?.number || ''
     d.order = ''

@@ -220,11 +220,16 @@ function ticketTime(value) {
   return timestamp(value.slice(0, 16))
 }
 
-function ticketAmounts(data) {
+function ticketAmounts(data, requestType, previousType) {
+  const changingType = previousType && currentRequestType(previousType) !== requestType
   const amounts = {}
   for (const [key, label] of ticketAmountFields) {
-    // Omitted fields from older clients must not clear existing amounts.
-    if (data[key] === undefined) continue
+    // Preserve historical amounts on same-type edits. A change of request
+    // type starts with no charges unless staff enter new On-Call amounts.
+    if (requestType !== onCallRequest || data[key] === undefined) {
+      if (changingType) amounts[key] = null
+      continue
+    }
     const value = read(data, key, 13)
     check(!value || ticketAmountPattern.test(value), 'Invalid amount for ' + label + '.')
     amounts[key] = value ? Number(value).toFixed(2) : null
@@ -253,7 +258,7 @@ function ticket(data, previousId) {
   return {
     id, ...details,
     ...(!previousId && requestExtras(data, requestType, check, read)),
-    ...ticketAmounts(data),
+    ...(!previousId && ticketAmounts(data, requestType)),
     date: ticketTime(date),
     ...(data.promisedAt !== undefined && {
       promisedAt: data.promisedAt === null ? null : ticketTime(data.promisedAt),
@@ -424,6 +429,10 @@ app.post('/api/tickets/history', async (req, res) => {
   const key = read(req.body, 'key', 4096)
   check(key, 'Invalid history key.')
   const options = displayOptions('activity', req.body)
+  if (req.body?.selectedId !== undefined) {
+    options.selectedId = read(req.body, 'selectedId', 100)
+    check(options.batch && options.selectedId, 'Invalid selected ticket.')
+  }
   const result = await ticketHistory(db, key, options)
   const rows = (options.paged || options.batch ? result.rows : result)
     .map(row => ({ ...row, date: ticketTimestamp(row.date) }))
@@ -433,7 +442,10 @@ app.post('/api/tickets/history', async (req, res) => {
 app.get('/api/tickets/:id', async (req, res) => {
   res.json(await transaction(db, async connection => {
     const [[row]] = await connection.execute(
-      'SELECT * FROM tickets WHERE id = ? AND archivedAt IS NULL', [req.params.id],
+      req.query.view === 'history'
+        ? `SELECT t.*, i.ticketKey FROM tickets t LEFT JOIN ticket_identities i ON i.ticketId=t.id
+           WHERE t.id=? AND t.archivedAt IS NULL`
+        : 'SELECT * FROM tickets WHERE id = ? AND archivedAt IS NULL', [req.params.id],
     )
     check(row, 'Ticket no longer exists. Refresh the page.', 404)
     const products = await ticketProducts(connection, row)
@@ -488,7 +500,13 @@ app.put('/api/tickets/:id', async (req, res) => {
     check, read,
     verifyEdit: (row, lines) => {
       checkVersion(req, ticketVersion(row, lines))
-      Object.assign(values, requestExtras(req.body, values.requestType, check, read, row))
+      // Older clients can omit the type. Never treat their saved non-On-Call
+      // ticket as a new On-Call request just because the default is On-Call.
+      if (!read(req.body, 'requestType')) values.requestType = currentRequestType(row.requestType)
+      Object.assign(values,
+        requestExtras(req.body, values.requestType, check, read, row),
+        ticketAmounts(req.body, values.requestType, row.requestType),
+      )
     },
   })
   res.json(formatTicket(values))

@@ -19,6 +19,7 @@ import assert from 'node:assert/strict'
 import { build } from '../../frontend/node_modules/vite/dist/node/index.js'
 import react from '../../frontend/node_modules/@vitejs/plugin-react/dist/index.js'
 import mysql from '../../backend/node_modules/mysql2/promise.js'
+import { grantQuotationLinks, migrateQuotationLinks } from '../../backend/quotationLinkMigration.js'
 import { grantProducts, migrateProducts } from '../../backend/products/migration.js'
 import { createRequire } from 'node:module'
 
@@ -102,6 +103,7 @@ export async function database(dir) {
     for (const s of schema.split(';')) if (s.trim()) await admin.query(s)
     await admin.query(readFileSync('../backend/quotationSchema.sql', 'utf8'))
     await migrateProducts(admin)
+    await migrateQuotationLinks(admin)
     const users = {}
     for (const user of ['test_host', 'test_tc']) {
       users[user] = { ...config, user, password: token(), database: 'synthetic' }
@@ -111,6 +113,7 @@ export async function database(dir) {
       ])
     }
     await grantProducts(admin, 'synthetic', 'test_host')
+    await grantQuotationLinks(admin, 'synthetic', 'test_host')
     await admin.query("GRANT SELECT, INSERT, UPDATE ON synthetic.quotation_records TO 'test_host'@'127.0.0.1'")
     await admin.query("GRANT SELECT, INSERT, UPDATE ON synthetic.ticket_sequences TO 'test_host'@'127.0.0.1'")
     await admin.query("GRANT SELECT, INSERT, UPDATE ON synthetic.amc_sequences TO 'test_host'@'127.0.0.1'")
@@ -192,6 +195,7 @@ export async function prepare(dir) {
     put('backend/signing/' + file, source('backend/signing/' + file))
   }
   put('backend/quotations.js', source('backend/quotations.js'))
+  put('backend/quotationLinks.js', source('backend/quotationLinks.js'))
   put('backend/quotationEmail.js', source('backend/quotationEmail.js'))
   put('backend/documentEmail.js', source('backend/documentEmail.js'))
   put('backend/reportEmail.js', source('backend/reportEmail.js'))

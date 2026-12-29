@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { parseEnv } from 'node:util'
 import mysql from '../backend/node_modules/mysql2/promise.js'
 import { digest } from './verify-backup.mjs'
+import { grantQuotationLinks, migrateQuotationLinks } from '../backend/quotationLinkMigration.js'
 
 const [operation, kind, key] = process.argv.slice(2)
 const folder = 'D:/iTech-Local-Safety'
@@ -26,6 +27,14 @@ async function upgrade(db) {
   const [account] = await db.query("SELECT 1 FROM mysql.user WHERE User='itech_app' AND Host='127.0.0.1'")
   if (!account.length) throw Error('Expected local application account.')
   await db.query('SET SESSION lock_wait_timeout=5')
+  if (operation === 'install-quotation-links') {
+    await migrateQuotationLinks(db)
+    await grantQuotationLinks(db, config.DB_NAME, config.DB_USER)
+    const [[counts]] = await db.query(`SELECT COUNT(*) AS processed, COUNT(ticketKey) AS linked
+       FROM quotation_ticket_links`)
+    console.log('Quotation link metadata ready.', counts)
+    return
+  }
   if (operation === 'install-approvals') {
     // Reuse the same additive statements as a clean install. Limit this operation
     // to the three approval changes, with no rebuilds or writes to existing rows.
@@ -50,7 +59,7 @@ async function upgrade(db) {
 }
 
 async function main() {
-  const installing = operation === 'install' || operation === 'install-approvals'
+  const installing = ['install', 'install-approvals', 'install-quotation-links'].includes(operation)
   const db = await mysql.createConnection({
     host: '127.0.0.1', port: 3306, database: 'itech_service', dateStrings: true,
     user: installing ? 'root' : config.DB_USER,

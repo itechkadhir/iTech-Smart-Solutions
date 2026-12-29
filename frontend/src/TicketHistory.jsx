@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   CalendarDays,
   CheckCircle2,
@@ -86,8 +86,9 @@ const timeFormat = new Intl.DateTimeFormat('en-US', { hour: '2-digit', minute: '
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' })
 const addressFields = contactFields.map(([key, label]) => [key, key === 'email' ? 'Email ID' : label])
 
-function HistoryEntry({ ticket, expanded, onUpdate, onReport, onQuote }) {
+function HistoryEntry({ ticket, expanded, locate, onUpdate, onReport, onQuote }) {
   const [loaded, setLoaded] = useState(null)
+  const entry = useRef(null)
   const info = ticket.editVersion ? ticket : loaded ?? ticket
   const kind = viewType(loaded?.requestType ?? ticket.requestType)
   const Icon = ticketIcons.get(kind)
@@ -95,8 +96,16 @@ function HistoryEntry({ ticket, expanded, onUpdate, onReport, onQuote }) {
   const [opened, setOpened] = useState(expanded)
   const date = dateFormat.format(ticket.date) + ', ' + timeFormat.format(ticket.date)
 
+  useLayoutEffect(() => {
+    if (!locate || !loaded || !entry.current.open) return
+    // Move only the dialog's own scroll area after the selected details load.
+    const list = entry.current.parentElement
+    list.scrollTop += entry.current.getBoundingClientRect().top - list.getBoundingClientRect().top
+  }, [locate, loaded])
+
   return (
     <details
+      ref={entry}
       className={Icon ? 'ticket-view-entry' : undefined}
       open={expanded}
       onToggle={(event) => {
@@ -313,17 +322,20 @@ export default function TicketHistory({
   const dialog = useRef(null)
   const [options, setOptions] = useState({})
   const key = customerKey(customer)
-  const [page, setPage] = useState(1)
+  // Resolve the initial page from the selected ticket. Manual navigation,
+  // filtering and sorting then take over without a second history request.
+  const [page, setPage] = useState(null)
+  const selectedId = page === null ? customer.id : undefined
   const [updates, setUpdates] = useState({})
   const [revision, setRevision] = useState(0)
   const list = useRef(null)
   const { data, error, retry } = useRead('/tickets/history', {
-    params: { key, ...options, batch: page },
+    params: { key, ...options, batch: page ?? 1, selectedId },
     revision,
   })
   const total = data?.total ?? 0
-  const current = Math.min(page, Math.max(1, Math.ceil(total / pageSize)))
-  if (data && current !== page) setPage(current)
+  const current = Math.min(page ?? data?.batch ?? 1, Math.max(1, Math.ceil(total / pageSize)))
+  if (data && page !== null && current !== page) setPage(current)
   const history = (data?.rows ?? [])
     .map(row => ({ ...row, ...(updates.source === data && updates.byId.get(row.id)), date: new Date(row.date) }))
 
@@ -391,12 +403,15 @@ export default function TicketHistory({
         </div>
         {error && <div role="alert">{error}<button onClick={retry}>Retry</button></div>}
         {!error && !data && <p role="status">Loading...</p>}
-        {data && !history.length && <p>No matching tickets</p>}
+        {data && selectedId && !history.some(ticket => ticket.id === selectedId)
+          ? <p role="alert">The selected ticket is no longer in this history. Refresh the ticket list.</p>
+          : data && !history.length && <p>No matching tickets</p>}
         {history.map((ticket, index) => (
           <HistoryEntry
             key={ticket.id}
             ticket={ticket}
-            expanded={index === 0}
+            expanded={selectedId ? ticket.id === selectedId : index === 0}
+            locate={index > 0 && ticket.id === selectedId}
             onUpdate={update}
             onQuote={onQuote}
             onReport={onReport}

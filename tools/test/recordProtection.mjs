@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { migrateQuotationLinks } from '../../backend/quotationLinkMigration.js'
 import { chromium } from 'playwright-core'
 import { stage, grantTeamTables } from './stage.mjs'
 import { migrate } from '../../backend/tc/migration.mjs'
@@ -79,6 +80,7 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
   await admin.query("CREATE TABLE quotations (id INT, name TEXT, reference TEXT) COMMENT='itech.quotations.v1'")
   await admin.query("GRANT SELECT ON synthetic.quotations TO 'test_host'@'127.0.0.1'")
   await admin.query("INSERT INTO quotations VALUES (10,'Test register','earlier'),(20,'Other','earlier')")
+  await migrateQuotationLinks(admin)
   assert.equal((await preview('earlier')).counts.quotations, 1)
   await api('quotations/legacy-10', 'DELETE', { revision: 0 }, 204)
   assert.equal((await preview('earlier')).action, 'delete')

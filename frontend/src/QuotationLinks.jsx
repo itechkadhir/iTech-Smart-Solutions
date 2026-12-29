@@ -19,6 +19,8 @@ const dateLabel = (date) =>
 export function ticketFields(ticket, reference) {
   return {
     ticketId: ticket.id,
+    ticketKey: ticket.ticketKey,
+    linkedNumber: ticket.id,
     ticketCustomer: ticket.customer,
     ticketDate:
       ticket.ticketDate || new Date(+ticket.date + 330 * 60000).toISOString().slice(0, 10),
@@ -32,18 +34,9 @@ export function ticketFields(ticket, reference) {
   }
 }
 
-export function TicketSearch({ draft, select, editing }) {
-  const initial = useRef(draft).current
-  const earlier = useRead('/quotations/tickets', {
-    enabled:
-      editing &&
-      draft.ticketId === undefined &&
-      !!initial.reference &&
-      initial.reference.length <= 100,
-    params: { term: initial.reference },
-  })
-  const prior = earlier.data?.find((row) => row.id === draft.reference && row.name === draft.name)
-  const ticketId = draft.ticketId ?? prior?.id
+export function TicketSearch({ draft, select }) {
+  // The editable number can differ from the one on the issued document.
+  const ticketId = draft.linkedNumber || draft.ticketId
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(0)
@@ -64,7 +57,7 @@ export function TicketSearch({ draft, select, editing }) {
           <Link2 size={18} />
           {ticketId}
         </strong>
-        <span>Ticket date &nbsp; {dateLabel(draft.ticketDate || prior.ticketDate)}</span>
+        <span>Ticket date &nbsp; {dateLabel(draft.ticketDate)}</span>
         <b>
           <CircleCheck size={16} />
           Linked
@@ -73,7 +66,7 @@ export function TicketSearch({ draft, select, editing }) {
           type="button"
           onClick={() => {
             setQuery('')
-            select(null, ticketId)
+            select(null, draft.ticketId || draft.reference)
           }}
         >
           <Unlink size={16} />

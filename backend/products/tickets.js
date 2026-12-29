@@ -319,6 +319,7 @@ export async function saveTicket(db, values, data, previousId, validation) {
       signature = validation.authorizeCreation(lines)
       if (!values.id) values.id = await nextTicketPrefix(connection, true) + ticketSuffix(values.requestType)
       await connection.query('INSERT INTO tickets SET ?', [values])
+      await connection.execute('INSERT INTO ticket_identities (ticketId) VALUES (?)', [values.id])
       const [[created]] = await connection.execute(
         'SELECT createdAt FROM tickets WHERE id = ?', [values.id],
       )

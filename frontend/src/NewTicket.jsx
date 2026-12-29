@@ -272,8 +272,7 @@ export default function NewTicket({
   const [gst, setGst] = useState(customer?.gst ?? '')
   const [request, setRequest] = useState(editing?.requestType ?? '')
   const { data: numbering } = useRead('/ticket-number', { enabled: !editing })
-  const showCharges = !request || request === 'Service' || request === onCallRequest ||
-    ticketAmountFields.some(([name]) => editing?.[name] != null)
+  const showCharges = !request || request === 'Service' || request === onCallRequest
   const canSign = !editing && request === onCallRequest
   const agreement = useTicketAgreement()
   const ready = Boolean(request && request !== 'Service')
@@ -458,11 +457,12 @@ export default function NewTicket({
           {label}
           <input
             name={name}
+            disabled={!showCharges}
             inputMode="decimal"
             placeholder="0.00"
             pattern={ticketAmountPattern.source}
             title="Enter a non-negative amount with up to 10 digits and 2 decimal places."
-            defaultValue={editing?.[name] ?? ''}
+            defaultValue={editing?.requestType === onCallRequest ? editing[name] ?? '' : ''}
           />
         </label>
       ))}

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { linkedTickets } from './customerLookup.js'
 import { ticketProducts } from './products/tickets.js'
 import { checkVersion, customerVersion, ticketVersion, transaction } from './recordVersions.js'
-import { hasEarlierRecords, linkedQuotationKeys } from './quotations.js'
+import { hasEarlierRecords, linkedQuotationKeys } from './quotationLinks.js'
 
 // A saved draft, expired invitation or partially signed document also carries history.
 // Select only keys and revision metadata. Never transfer drawing data, tokens or PDF bytes.

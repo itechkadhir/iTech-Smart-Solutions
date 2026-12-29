@@ -132,7 +132,7 @@ function Entry({ record, onAction, busy }) {
       <div className="quote-row-action">
         <RowMenu name={'quotation ' + quote.number} menuLabel="Quotation actions"
           actions={actions} disabled={busy}
-          onChoose={mode => onAction({ mode, quote, totals, revision: record.revision })} />
+          onChoose={mode => onAction({ mode, quote, totals, revision: record.revision, link: record.link })} />
       </div>
     </article>
   )
@@ -159,7 +159,7 @@ export default function QuotationHistory({ onNew, onOpen, notice, onNotice }) {
     const { mode, quote, revision, totals } = selection
     setActionError('')
     onNotice('')
-    if (mode === 'edit') return onOpen(quote, revision)
+    if (mode === 'edit') return onOpen(quote, revision, selection.link)
     if (mode === 'view' || mode === 'delete' || mode === 'email') return setDialog(selection)
     setBusy(true)
     try {
