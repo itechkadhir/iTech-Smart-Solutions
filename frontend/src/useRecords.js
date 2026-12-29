@@ -33,11 +33,11 @@ export function saveServiceReport(ticketId, change) {
   })
 }
 
-export function saveCustomers(customers) {
+export function saveCustomers(customers, rowNumbers) {
   return request('/customers/import', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ customers }),
+    body: JSON.stringify({ customers, rowNumbers }),
   })
 }
 

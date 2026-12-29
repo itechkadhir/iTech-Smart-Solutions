@@ -42,11 +42,13 @@ Open the three-dot menu to the right of a customer in **Customer history**. **Vi
 
 **Delete** permanently removes the customer and their linked tickets, service reports, signatures, feedback and ticket product details after confirmation. Ambiguous older tickets matching multiple customers are kept. Use **Disable** to hide a customer without deleting their history.
 
-In **Add Customer**, select **Import Excel** and choose an .xlsx or .xls file up to 10 MB. Select the worksheet and the header row within the first 20 rows. Check the column matches and preview before importing. The browser reads the workbook locally and sends only mapped customer fields to the local API.
+In **Customer Register**, select **Import Excel** and choose an .xlsx or .xls file up to 10 MB. Select the worksheet and the header row within the first 20 rows. The browser reads the workbook locally and sends the mapped customer fields and source row numbers to the API.
 
-Use a stable customer ID when available. For a blank ID, the API generates one from the customer details. Changing those details in a later import can create a new customer. Importing never changes existing customers or creates tickets.
+Check **Customer type** in the preview. The importer accepts **Company** and **Individual** in any letter case. Blank or unmapped values default to Company. Correct invalid types on the indicated Excel rows before importing.
 
-All customers and tickets use Company. Excel imports ignore legacy customer type columns. Use **Find a saved customer** in **New Ticket** to fill the form. Edits apply to that ticket only.
+Use a stable Customer ID when available. Store the ID as text or use an Excel number format that displays leading zeros. Repeated IDs with identical details are skipped. If the same ID has different details, the whole import stops for review. Without an ID, exact matches include the customer type and all contact and address fields. Changing those details can create a new customer. Importing never changes existing customers or creates tickets.
+
+Use **Find a saved customer** in **New Ticket** to fill the form. Edits apply to that ticket only.
 
 On **New Ticket**, open **Search** and enter all or part of a mobile number. Matching saved customers appear above ticket history, including customers without tickets. Choose **New Ticket** beside a match to start with their saved details. Status, department and request type filter ticket history only.
 

@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 
 const directoryLock = "CONCAT('itech.customers:', DATABASE())"
 
@@ -17,11 +17,30 @@ export async function releaseCustomers(connection) {
   }
 }
 
+// Use the original field order and optional GST field for compatibility with
+// existing IDs. The customer type is part of an exact profile match.
+function profileKey(row) {
+  return JSON.stringify({
+    customer: '', name: row.name, type: row.type, contact: row.contact,
+    mobile: row.mobile, email: row.email, address: row.address, whatsapp: row.whatsapp,
+    ...(row.gst && { gst: row.gst }),
+  })
+}
+
+function generatedCustomerId(key) {
+  const hash = createHash('sha256').update(key).digest('hex')
+  return 'CUST-' + hash.slice(0, 20).toUpperCase()
+}
+
+const freshId = () => 'CUST-' + randomBytes(10).toString('hex').toUpperCase()
+
 // Tickets have no WhatsApp field and only show GST for companies.
 export function ticketProfile(values, directoryCustomer) {
   const { name, type, contact, mobile, email, address, gst = '' } = values
   if (![name, contact, mobile, email, address, gst].some(Boolean)) return null
-  return directoryCustomer({ name, type, contact, mobile, email, address, gst }, 0)
+  const profile = directoryCustomer({ name, type, contact, mobile, email, address, gst }, 0)
+  profile.customer = generatedCustomerId(profileKey(profile))
+  return profile
 }
 
 export async function registerTicketCustomer(connection, profile, check) {
@@ -51,7 +70,7 @@ export async function registerTicketCustomer(connection, profile, check) {
   const [[reserved]] = await connection.execute(
     'SELECT customer FROM customers WHERE customer = ?', [profile.customer],
   )
-  if (reserved) profile.customer = 'CUST-' + randomBytes(10).toString('hex').toUpperCase()
+  if (reserved) profile.customer = freshId()
   const inserted = await insertCustomers(connection, [profile], new Set())
   check(inserted === 1, 'Customer details changed. Search for the customer and try again.', 409)
   return profile.customer
@@ -59,27 +78,31 @@ export async function registerTicketCustomer(connection, profile, check) {
 
 // Leave room below the local 1 MiB packet limit, including protocol overhead.
 const lookupBudget = 512 * 1024
-const lookupSql = `SELECT customer, name, contact, mobile, email, address, whatsapp, gst
-  FROM customers
-  WHERE customer IN (?) OR (customer LIKE 'CUST-%' AND name IN (?))`
+const lookupSql = `SELECT customer, name, type, contact, mobile, email, address, whatsapp, gst
+  FROM customers WHERE customer IN (?)`
+const matchName = ' OR name IN (?)'
 
 export function* lookupQueries(connection, rows, budget = lookupBudget) {
-  const baseBytes = Buffer.byteLength(lookupSql) - 2 // Two placeholders
+  const baseBytes = Buffer.byteLength(lookupSql + matchName) - 2 // Two placeholders
   const separatorBytes = 2 * Buffer.byteLength(', ')
   let bytes = baseBytes
   let ids = []
   let names = []
 
   function statement() {
-    const sql = connection.format(lookupSql, [ids, names])
+    const sql = names.length
+      ? connection.format(lookupSql + matchName, [ids, names])
+      : connection.format(lookupSql, [ids])
     if (Buffer.byteLength(sql) > budget) throw new RangeError('Customer lookup too large')
     return sql
   }
 
-  for (const { customer, name } of rows) {
+  for (const { customer, name, explicit } of rows) {
+    // Supplied IDs only need a primary-key lookup. Names narrow the search
+    // for ID-less profiles whose saved ID can differ from today's generator.
     const size =
       Buffer.byteLength(connection.escape(customer)) +
-      Buffer.byteLength(connection.escape(name))
+      (explicit ? 0 : Buffer.byteLength(connection.escape(name)))
     if (ids.length && bytes + separatorBytes + size > budget) {
       yield statement()
       ids = []
@@ -88,23 +111,68 @@ export function* lookupQueries(connection, rows, budget = lookupBudget) {
     }
     bytes += size + (ids.length ? separatorBytes : 0)
     ids.push(customer)
-    names.push(name)
+    if (!explicit) names.push(name)
   }
   if (ids.length) yield statement()
 }
 
-export async function existingCustomerIds(connection, rows, generatedCustomerId) {
-  const seen = new Set()
-  // Finish all lookups before inserting, even for duplicates in later batches.
-  for (const sql of lookupQueries(connection, rows)) {
+export async function planCustomerImport(connection, rows, rowNumbers, check) {
+  const candidates = rows.map((row, index) => {
+    const key = profileKey(row)
+    return { ...row, key, customer: row.customer || generatedCustomerId(key),
+      explicit: Boolean(row.customer), number: rowNumbers?.[index] ?? index + 1 }
+  })
+  const ids = new Map()
+  const profiles = new Set()
+  // Match actual saved details, including older generated IDs and archived
+  // customers. Never re-key, update or unarchive a record during import.
+  for (const sql of lookupQueries(connection, candidates)) {
     const [existing] = await connection.query(sql)
     for (const row of existing) {
-      seen.add(row.customer)
-      // Migrated records retain their original ID when the current hash differs.
-      if (/^CUST-[0-9A-F]{20}$/.test(row.customer)) seen.add(generatedCustomerId(row))
+      const key = profileKey(row)
+      ids.set(row.customer, { key })
+      profiles.add(key)
     }
   }
-  return seen
+
+  function checkMatch(row, prior) {
+    const source = prior.number ? 'row ' + prior.number : 'an existing customer'
+    check(row.key === prior.key,
+      'Row ' + row.number + ' has the same customer ID as ' + source +
+      ' but different details. Check the ID and customer details. No customers were imported.', 409)
+  }
+
+  // Reserve supplied IDs first, even if a matching row without an ID comes
+  // earlier in the workbook. Keep different supplied IDs distinct.
+  const pending = new Set()
+  for (const row of candidates) {
+    if (!row.explicit) continue
+    const prior = ids.get(row.customer)
+    if (prior) {
+      checkMatch(row, prior)
+      continue
+    }
+    ids.set(row.customer, row)
+    profiles.add(row.key)
+    pending.add(row)
+  }
+
+  for (const row of candidates) {
+    if (row.explicit || profiles.has(row.key)) continue
+    const prior = ids.get(row.customer)
+    if (prior) {
+      // Older Individuals were assigned the corresponding Company's ID.
+      // Leave that ID and its ticket links in place, assigning a fresh one
+      // only to the new counterpart. Replays will match its exact profile.
+      const otherType = row.type === 'Company' ? 'Individual' : 'Company'
+      if (prior.key === profileKey({ ...row, type: otherType })) row.customer = freshId()
+      else checkMatch(row, prior)
+    }
+    ids.set(row.customer, row)
+    profiles.add(row.key)
+    pending.add(row)
+  }
+  return candidates.filter(row => pending.has(row))
 }
 
 const columns = [

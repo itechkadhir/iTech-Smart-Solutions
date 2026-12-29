@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import mysql from 'mysql2/promise'
-import { existingCustomerIds, insertCustomers, lookupQueries } from '../customerLookup.js'
+import { insertCustomers, lookupQueries, planCustomerImport } from '../customerLookup.js'
 
 test('small lookups keep one query and respect the inclusive byte boundary', () => {
   const rows = [
@@ -32,21 +32,46 @@ test('5,000 names with escaped text and Unicode stay within the SQL budget', () 
   )
 })
 
-test('later lookups preserve both original and regenerated customer IDs', async () => {
+test('all batches are checked before deciding which saved profiles and IDs to skip', async () => {
   const rows = Array.from({ length: 3000 }, (_, i) => ({
-    customer: 'row-' + i,
-    name: 'x'.repeat(200),
+    customer: '', name: 'x'.repeat(200) + i, type: 'Individual',
   }))
-  const legacy = { customer: 'CUST-12345678901234567890' }
+  const legacy = { ...rows[0], customer: 'CUST-12345678901234567890' }
+  rows[2].customer = '00042'
+  rows.push(legacy)
+  let calls = 0
   const connection = {
     escape: mysql.escape,
     format: mysql.format,
     async query(sql) {
-      return sql.includes("'row-2999'") ? [[legacy]] : [[rows[2]]]
+      calls++
+      return sql.includes(legacy.customer) ? [[legacy]] : [[rows[2]]]
     },
   }
-  const ids = await existingCustomerIds(connection, rows, () => rows[0].customer)
-  assert.deepEqual(ids, new Set([rows[2].customer, legacy.customer, rows[0].customer]))
+  const pending = await planCustomerImport(connection, rows, undefined, assert.ok)
+  assert.ok(calls > 1)
+  assert.equal(pending.length, rows.length - 3)
+  assert.ok(!pending.some(row => row.name === legacy.name || row.customer === '00042'))
+})
+
+test('a later explicit ID wins over an ID-less match without changing the order of other records', async () => {
+  const example = { name: 'Sample', type: 'Individual', mobile: '00099' }
+  const rows = [example, { ...example, name: 'Other' }, { ...example, customer: '00042' }, example]
+  const empty = { escape: mysql.escape, format: mysql.format, query: async () => [[]] }
+  const pending = await planCustomerImport(empty, rows, undefined, assert.ok)
+  assert.deepEqual(pending.map(row => row.name), ['Other', 'Sample'])
+  assert.equal(pending[1].customer, '00042')
+  assert.ok(!example.customer)
+})
+
+test('the original Company ID stays stable, and matching Individuals get a separate ID', async () => {
+  const profile = { name: 'Arun', type: 'Company', contact: '', mobile: '9000000001',
+    email: '', address: '', whatsapp: '', gst: '' }
+  const rows = [profile, { ...profile, type: 'Individual' }]
+  const empty = { escape: mysql.escape, format: mysql.format, query: async () => [[]] }
+  const [company, individual] = await planCustomerImport(empty, rows, undefined, assert.ok)
+  assert.equal(company.customer, 'CUST-C6063957675E61A2D618')
+  assert.notEqual(individual.customer, company.customer)
 })
 
 test('batched writes fit the byte limit and preserve order across input duplicates', async () => {

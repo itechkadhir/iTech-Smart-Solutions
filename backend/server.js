@@ -1,11 +1,10 @@
-import { createHash } from 'node:crypto'
 import { nextTicketPrefix, requestExtras } from './ticketRequests.js'
 import { ticketStatusSql } from './recordOrder.js'
 import { isDeepStrictEqual } from 'node:util'
 import express from 'express'
 import mysql from 'mysql2/promise'
 import { registerProtection } from './recordProtection.js'
-import { existingCustomerIds, insertCustomers } from './customerLookup.js'
+import { insertCustomers, lockCustomers, planCustomerImport, releaseCustomers } from './customerLookup.js'
 import { recentTickets, searchCustomers, searchTickets, ticketHistory, ticketPage } from './search.js'
 import {
   recordPageSize,
@@ -170,28 +169,14 @@ function ticketCustomer(data) {
   }
 }
 
-function generatedCustomerId(data) {
-  // Keep the same field order used by earlier imports.
-  const identity = {
-    customer: '',
-    name: data.name,
-    type: 'Company',
-    contact: data.contact,
-    mobile: data.mobile,
-    email: data.email,
-    address: data.address,
-    whatsapp: data.whatsapp,
-  }
-  if (data.gst) identity.gst = data.gst
-  const hash = createHash('sha256').update(JSON.stringify(identity)).digest('hex')
-  return 'CUST-' + hash.slice(0, 20).toUpperCase()
-}
-
 function directoryCustomer(data, index) {
   try {
     check(data && typeof data === 'object' && !Array.isArray(data), 'Expected a customer record.')
+    const value = read(data, 'type').toLowerCase() || 'company'
+    const type = customerTypes.find(option => option.toLowerCase() === value)
+    check(type, 'Customer type must be Company or Individual.')
     const row = {
-      ...ticketCustomer(data),
+      ...ticketCustomer({ ...data, type }),
       whatsapp: read(data, 'whatsapp', 50),
       gst: read(data, 'gst', 50),
     }
@@ -201,7 +186,6 @@ function directoryCustomer(data, index) {
     }
     const hasDetails = Object.keys(row).some(field => field !== 'type' && row[field])
     check(hasDetails, 'Enter a customer ID, name or address details.')
-    row.customer ||= generatedCustomerId(row)
     return row
   } catch (error) {
     if (error.publicMessage) error.publicMessage = 'Customer row ' + (index + 1) + '. ' + error.publicMessage
@@ -698,20 +682,25 @@ async function importCustomers(req, res) {
     Array.isArray(customers) && customers.length >= 1 && customers.length <= 5000,
     'Send between 1 and 5,000 customers per import.',
   )
-  const rows = customers.map(directoryCustomer)
+  const { rowNumbers } = req.body
+  check(rowNumbers === undefined || (Array.isArray(rowNumbers) && rowNumbers.length === customers.length &&
+    rowNumbers.every(n => Number.isSafeInteger(n) && n > 0 && n <= 5021)), 'Invalid Excel row numbers.')
+  const rows = customers.map((data, index) => directoryCustomer(data, rowNumbers ? rowNumbers[index] - 1 : index))
   let imported = 0
   const connection = await db.getConnection()
   try {
+    // Serialize customer creation with concurrent workbooks and New Ticket.
+    await lockCustomers(connection)
     await connection.beginTransaction()
-    // Preserve workbook order and avoid spending serial numbers on known IDs.
-    const seen = await existingCustomerIds(connection, rows, generatedCustomerId)
-    imported = await insertCustomers(connection, rows, seen)
+    const pending = await planCustomerImport(connection, rows, rowNumbers, check)
+    imported = await insertCustomers(connection, pending, new Set())
+    check(imported === pending.length, 'Customer details changed. Review the workbook and retry. No customers were imported.', 409)
     await connection.commit()
   } catch (error) {
     await connection.rollback()
     throw error
   } finally {
-    connection.release()
+    await releaseCustomers(connection)
   }
   res.json({ imported, skipped: rows.length - imported })
 }

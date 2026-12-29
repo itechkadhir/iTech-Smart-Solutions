@@ -49,11 +49,11 @@ function ColumnMapping({ sheet, saving, onSave }) {
   const [mapping, setMapping] = useState(() => matchColumns(rows[header]))
   const columns = importFields(rows[header])
   const visibleColumn = (_, index) => index !== mapping.customer
-  const { customers, errors } = useMemo(
+  const { customers, rowNumbers, errors } = useMemo(
     () => prepareCustomers(rows, header, mapping),
     [rows, header, mapping],
   )
-  const mapped = columns.filter(({ key }) => mapping[key] !== undefined)
+  const mapped = columns.filter(({ key }) => key === 'type' || mapping[key] !== undefined)
 
   function changeHeader(event) {
     const index = Number(event.target.value)
@@ -99,7 +99,7 @@ function ColumnMapping({ sheet, saving, onSave }) {
               value={mapping[key] ?? ''}
               onChange={(event) => changeColumn(key, event.target.value)}
             >
-              <option value="">Skip</option>
+              <option value="">{key === 'type' ? 'Company (default)' : 'Skip'}</option>
               {rows[header].map((title, index) => index !== mapping.customer && (
                 <option
                   key={index}
@@ -161,7 +161,7 @@ function ColumnMapping({ sheet, saving, onSave }) {
         type="button"
         className="primary import-save"
         disabled={saving || !customers.length || errors.length > 0}
-        onClick={() => onSave(customers)}
+        onClick={() => onSave(customers, rowNumbers)}
       >
         {saving
           ? 'Importing…'
@@ -215,11 +215,11 @@ export default function CustomerImport({ onClose, onImported }) {
     }
   }
 
-  async function save(customers) {
+  async function save(customers, rowNumbers) {
     setError('')
     setSaving(true)
     try {
-      const result = await saveCustomers(customers)
+      const result = await saveCustomers(customers, rowNumbers)
       onImported(result)
     } catch (err) {
       setError(err.message)
@@ -235,7 +235,7 @@ export default function CustomerImport({ onClose, onImported }) {
       saving={saving}
       onClose={onClose}
     >
-      <div className="import-body">
+      <div className="import-body" onChange={() => setError('')}>
         <label>
           Excel file (.xlsx or .xls, up to 10 MB)
           <input

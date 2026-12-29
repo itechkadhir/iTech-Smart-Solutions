@@ -69,6 +69,16 @@ export const customerFields = [
   },
 ]
 
+// The manual customer form already has its own type selector.
+const workbookFields = [
+  ...customerFields,
+  {
+    key: 'type',
+    label: 'Customer type',
+    aliases: ['client type', 'type of customer', 'cust type', 'type'],
+  },
+]
+
 // Earlier customer spreadsheets may include these optional fields.
 const optionalColumns = [
   {
@@ -90,12 +100,12 @@ const optionalColumns = [
   },
 ]
 
-const columns = [...customerFields, ...optionalColumns]
+const columns = [...workbookFields, ...optionalColumns]
 
 export function importFields(headers) {
   const matches = matchColumns(headers)
   return [
-    ...customerFields,
+    ...workbookFields,
     // Keep legacy IDs for duplicate checks without offering them as visible fields.
     ...optionalColumns.filter(({ key }) => key !== 'customer' && key in matches),
   ]
@@ -204,25 +214,39 @@ export async function openWorkbook(file, library) {
 
 export function prepareCustomers(rows, header, mapping) {
   const customers = []
+  const rowNumbers = []
+  const firstById = new Map()
   const errors = []
   for (let index = header + 1; index < rows.length; index++) {
     const row = {}
     for (const { key, label, max = 255 } of columns) {
-      row[key] = rows[index][mapping[key]] || ''
-      if (row[key].length > max) {
+      row[key] = String(rows[index][mapping[key]] ?? '').trim()
+      if (key !== 'type' && row[key].length > max) {
         const field = key === 'customer' ? `column ${mapping[key] + 1}` : label
         errors.push(
           `Row ${index + 1} exceeds ${max} characters for ${field}.`,
         )
       }
     }
-    if (!columns.some(({ key }) => row[key])) continue
+    if (!columns.some(({ key }) => key !== 'type' && row[key])) continue
+    const type = row.type.toLowerCase()
+    if (!type || type === 'company') row.type = 'Company'
+    else if (type === 'individual') row.type = 'Individual'
+    else errors.push(`Row ${index + 1} has an invalid customer type. Enter Company or Individual.`)
     if (row.email && !/^[^\s@]+@[^\s@]+$/.test(row.email)) {
       errors.push(`Row ${index + 1} has an invalid email address.`)
     }
+    if (row.customer) {
+      const first = firstById.get(row.customer)
+      if (first === undefined) firstById.set(row.customer, customers.length)
+      else if (columns.some(({ key }) => customers[first][key] !== row[key])) {
+        errors.push(`Rows ${rowNumbers[first]} and ${index + 1} have the same customer ID with different details. Check both rows.`)
+      }
+    }
     customers.push(row)
+    rowNumbers.push(index + 1)
   }
   if (customers.length > 5000)
     errors.push('Import up to 5,000 customers at a time.')
-  return { customers, errors }
+  return { customers, rowNumbers, errors }
 }

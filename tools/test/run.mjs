@@ -70,11 +70,9 @@ async function hostWorkflow(origin, setup = false) {
       mobile: '5550000123',
       email: 'fixture@example.test',
     }
-    const imported = await api('customers/import', 'POST', {
-      customers: [{ ...customer, gst: 'SYNTHETIC-GST' }],
-    })
+    const repeated = { ...customer, gst: 'SYNTHETIC-GST' }
+    const imported = await api('customers/import', 'POST', { customers: [repeated] })
     assert.equal(imported.imported, 1)
-    const repeated = { ...customer, name: "Test 'ம' ".repeat(24) }
     const duplicates = await api('customers/import', 'POST', {
       customers: Array(5000).fill(repeated),
     })
