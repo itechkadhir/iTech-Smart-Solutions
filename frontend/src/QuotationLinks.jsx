@@ -1,11 +1,12 @@
 import { useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { CircleCheck, Eye, FileText, Link2, Plus, Search, Unlink } from 'lucide-react'
+import { CircleCheck, FileText, Link2, Search, Unlink } from 'lucide-react'
 import { requestLabel } from '../../shared/recordOptions.mjs'
 import { useRead } from './useRecords.js'
 import { earlierDraft, quoteTotals } from './quotation.js'
 import { quotationOutput } from './quotationOutput.js'
 import { QuotationView } from './QuotationHistory.jsx'
+import { SavedDocumentActions } from './SavedTicketDocument.jsx'
 import './QuotationLinks.css'
 
 const dateLabel = (date) =>
@@ -168,21 +169,22 @@ export function TicketSearch({ draft, select, editing }) {
   )
 }
 
-export function LinkedQuotations({ ticketId, onNew }) {
+export function LinkedQuotations({ ticketId }) {
   const [page, setPage] = useState(1)
   const [selection, setSelection] = useState(null)
   const [busy, setBusy] = useState(false)
-  const [message, setMessage] = useState('')
+  const [failure, setFailure] = useState(null)
   const { data, error, retry } = useRead('/quotations/history', {
     params: { ticketId, page, includeCounts: false },
   })
   async function output({ mode, quote, totals }) {
+    if (busy) return
     setBusy(true)
-    setMessage('')
+    setFailure(null)
     try {
       await quotationOutput(mode, quote, totals)
     } catch (reason) {
-      setMessage(reason.message)
+      setFailure({ id: quote.id, message: reason.message })
     } finally {
       setBusy(false)
     }
@@ -196,41 +198,46 @@ export function LinkedQuotations({ ticketId, onNew }) {
     )
   if (!data) return <p role="status">Loading linked quotations…</p>
   return (
-    <section className="linked-quotes" aria-label="Linked quotations">
-      <div className="line">
+    <section className="saved-ticket-document linked-quotes" aria-label="Linked quotations">
+      <div className="saved-doc-heading">
         <strong>
-          <Link2 size={18} />
+          <Link2 size={20} />
           Linked quotations <span>{data.total}</span>
         </strong>
-        <button type="button" onClick={onNew}>
-          <Plus size={16} />
-          New Quotation
-        </button>
       </div>
       {data.rows.map((record) => {
         const quote = record.legacy ? earlierDraft(record.quote) : record.quote
         const totals = quoteTotals(quote)
         return (
           <div key={quote.id} className="linked-quote-row">
-            <strong>
-              <FileText size={17} />
-              {quote.number}
-            </strong>
-            <time>{dateLabel(quote.date)}</time>
-            <b>{totals.total || '—'}</b>
-            <button type="button" onClick={() => setSelection({ quote, totals, revision: record.revision })}>
-              <Eye size={16} />
-              View Quotation
-            </button>
+            <div className="saved-doc-summary">
+              <strong>
+                <FileText size={18} />
+                {quote.number}
+              </strong>
+              <time dateTime={quote.date}>{dateLabel(quote.date)}</time>
+              <b className="linked-quote-amount">{totals.total || '—'}</b>
+              <SavedDocumentActions
+                kind="Quotation"
+                busy={busy}
+                onView={() => {
+                  setFailure(null)
+                  setSelection({ quote, totals, revision: record.revision })
+                }}
+                onExport={() => output({ mode: 'download', quote, totals })}
+                onPrint={() => output({ mode: 'print', quote, totals })}
+              />
+            </div>
+            {!selection && failure && failure.id === quote.id && <p role="alert">{failure.message}</p>}
           </div>
         )
       })}
       {(page > 1 || data.total > data.pageSize) && (
-        <div className="line">
-          <button disabled={page === 1} onClick={() => setPage(page - 1)}>
+        <div className="line linked-quote-pages">
+          <button type="button" disabled={busy || page === 1} onClick={() => setPage(page - 1)}>
             Previous
           </button>
-          <button disabled={page * data.pageSize >= data.total} onClick={() => setPage(page + 1)}>
+          <button type="button" disabled={busy || page * data.pageSize >= data.total} onClick={() => setPage(page + 1)}>
             Next
           </button>
         </div>
@@ -241,10 +248,10 @@ export function LinkedQuotations({ ticketId, onNew }) {
             <QuotationView
               selection={selection}
               busy={busy}
-              error={message}
+              error={failure?.message}
               onOutput={output}
               onClose={() => {
-                setMessage('')
+                setFailure(null)
                 setSelection(null)
               }}
             />

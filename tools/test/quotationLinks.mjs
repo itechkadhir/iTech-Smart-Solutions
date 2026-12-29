@@ -113,24 +113,50 @@ await stage(async ({ admin, host, serve, hostPool }) => {
       .first()
       .click()
     await page.getByText('View Tickets', { exact: true }).filter({ visible: true }).first().click()
-    const panel = page.locator('.linked-quotes')
+    const panel = page.getByRole('region', { name: 'Linked quotations', exact: true })
     await panel.getByText(saved.number).waitFor()
+    assert.equal(await panel.getByRole('button', { name: 'New Quotation' }).count(), 0)
     await panel.scrollIntoViewIfNeeded()
     await shot('ticket')
     for (const width of [320, 390, 768, 1440]) {
       await page.setViewportSize({ width, height: 980 })
       assert.ok(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
     }
-    await panel.getByText('View Quotation').click()
-    await page.locator('.quotation-view').getByText(saved.number).waitFor()
-    await page.locator('.quotation-view').getByLabel('Close').click()
-    await panel.getByText('New Quotation').click()
+    await page.locator('.oc-docs').getByRole('button', { name: 'Quotation', exact: true }).click()
     await editor.getByText(id).waitFor()
     assert.equal(await editor.locator('section.quote-terms, .quote-brand').count(), 0)
+    const secondNumber = 'Q-2026-0143'
+    await field('Quotation no.').fill(secondNumber)
     await field('Product name').fill('Second item')
     await field('Unit price (₹)').fill('100')
     await editor.getByText('Save Quotation').click()
     await panel.locator('.linked-quote-row').nth(1).waitFor()
+    const view = page.locator('.quotation-view')
+    for (const number of [saved.number, secondNumber]) {
+      const row = panel.locator('.linked-quote-row').filter({ hasText: number })
+      const action = (name) => row.getByRole('button', { name, exact: true }).click()
+      await action('View Quotation')
+      await view.getByText(number, { exact: true }).waitFor()
+      await view.getByLabel('Close', { exact: true }).click()
+      for (const print of [false, true]) {
+        const response = page.waitForResponse(origin + '/api/quotations/pdf')
+        const result = page.waitForEvent(print ? 'popup' : 'download')
+        await action(print ? 'Print' : 'Export PDF')
+        const pdf = await response
+        assert.equal(pdf.status(), 200)
+        const body = pdf.request().postDataJSON()
+        assert.equal(body.quote.number, number)
+        assert.equal(body.print, print)
+        const output = await result
+        if (print) {
+          await output.waitForURL(/^blob:/, { waitUntil: 'commit' })
+          await output.close()
+        } else {
+          assert.equal(output.suggestedFilename(), 'Quotation-' + number + '.pdf')
+          assert.equal(await output.failure(), null)
+        }
+      }
+    }
     await page.goto(origin + '/#quotation')
     await page.getByLabel('Search quotations').fill(saved.number)
     await page
@@ -153,7 +179,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     }
     assert.equal((await linked()).total, 2)
     console.log(
-      'PASS search, autofill, ticket list, second quotation, unlink, exact legacy matches and customer validation',
+      'PASS search, autofill, create from ticket, linked view/export/print, unlink, exact legacy matches and customer validation',
     )
   } finally {
     await browser.close()

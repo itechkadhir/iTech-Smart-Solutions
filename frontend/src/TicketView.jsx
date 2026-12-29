@@ -165,7 +165,7 @@ export default function TicketView({ kind, ticket, products, signature, signedAt
       {!commercial && <SavedServiceReport ticket={ticket} key={'report-' + serviceRevision} />}
       {!commercial && !receiptOpen && <SavedProductReceipt ticketId={ticket.id} key={'receipt-' + serviceRevision} />}
       {!challanOpen && <SavedDeliveryChallans ticketId={ticket.id} />}
-      <LinkedQuotations key={quoteRevision} ticketId={ticket.id} onNew={newQuote} />
+      <LinkedQuotations key={quoteRevision} ticketId={ticket.id} />
       {receiptOpen && <ProductReceipt id={ticket.id} onClose={() => setReceiptOpen(false)} />}
       {amcOpen && <AmcContract id={ticket.id} onClose={() => setAmcOpen(false)} />}
       {challanOpen && (kind === 'Project'

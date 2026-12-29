@@ -6,6 +6,22 @@ const documentDate = new Intl.DateTimeFormat('en-GB', {
   day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata',
 })
 
+export function SavedDocumentActions({ kind, busy, onView, onExport, onPrint }) {
+  return (
+    <div className="saved-doc-controls">
+      <button type="button" disabled={busy} onClick={onView}>
+        <Eye size={17} />View {kind}
+      </button>
+      <button type="button" disabled={busy} className="primary" onClick={onExport}>
+        <Download size={17} />Export PDF
+      </button>
+      <button type="button" disabled={busy} onClick={onPrint}>
+        <Printer size={17} />Print
+      </button>
+    </div>
+  )
+}
+
 export default function SavedTicketDocument({ title, icon: Icon, number, date, signed, kind, filename, getPdf }) {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
@@ -49,17 +65,13 @@ export default function SavedTicketDocument({ title, icon: Icon, number, date, s
       <div className="saved-doc-summary">
         <strong><FileText size={18} />{number}</strong>
         {Number.isFinite(created) && <time dateTime={date}>{documentDate.format(created)}</time>}
-        <div className="saved-doc-controls">
-          <button type="button" disabled={busy} onClick={() => output('view')}>
-            <Eye size={17} />View {kind}
-          </button>
-          <button type="button" disabled={busy} className="primary" onClick={() => output('export')}>
-            <Download size={17} />Export PDF
-          </button>
-          <button type="button" disabled={busy} onClick={() => output('print')}>
-            <Printer size={17} />Print
-          </button>
-        </div>
+        <SavedDocumentActions
+          kind={kind}
+          busy={busy}
+          onView={() => output('view')}
+          onExport={() => output('export')}
+          onPrint={() => output('print')}
+        />
       </div>
       {message && <p role="alert">{message}</p>}
     </section>

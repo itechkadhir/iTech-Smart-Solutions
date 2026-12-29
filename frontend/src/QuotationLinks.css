@@ -49,13 +49,11 @@
 }
 .quotation .quote-ticket-search button:is(:hover, [aria-selected='true']),
 .quote-linked,
-.linked-quotes strong span,
 .quote-ticket-search [role='option'] b {
   background: var(--selected);
   color: var(--accent);
 }
-.quote-ticket-search [role='option'] b,
-.linked-quotes strong span {
+.quote-ticket-search [role='option'] b {
   font-size: var(--badge-text-size);
   border-radius: 8px;
   padding: 3px 10px;
@@ -63,7 +61,6 @@
 .quote-linked,
 .quote-linked strong,
 .quote-linked b,
-.linked-quotes strong,
 .quotation .ticket-section h3 .quote-filled {
   display: flex;
   align-items: center;
@@ -94,8 +91,7 @@
 .quote-linked button {
   margin-left: auto;
 }
-.quotation .quote-linked button,
-.oc-view .linked-quotes button {
+.quotation .quote-linked button {
   background: var(--surface);
   color: var(--accent);
   border: 1px solid var(--accent);
@@ -103,38 +99,41 @@
   font-size: var(--ticket-value-size);
   padding: 0 12px;
 }
-.quotation .quote-linked button:hover,
-.oc-view .linked-quotes button:enabled:hover {
+.quotation .quote-linked button:hover {
   background: var(--hover);
 }
-.linked-quotes {
-  padding: 12px 0.5cqw;
-  border-bottom: 1px solid var(--oc-line);
-  display: grid;
-  gap: 10px;
-  grid-template-columns: minmax(0, 1fr);
-}
-.linked-quote-row {
-  display: grid;
-  align-items: center;
-  grid-template-columns: 1.4fr 1fr 1fr auto;
-  gap: 10px;
-  padding: 9px 12px;
-  border: 1px solid var(--oc-line);
-  border-radius: 9px;
-  overflow-wrap: anywhere;
-}
-.linked-quotes svg,
 .quote-linked svg {
   color: var(--accent);
   flex: none;
 }
-@container (max-width: 680px) {
-  .linked-quote-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+.linked-quotes .saved-doc-heading:only-child {
+  border-radius: 9px;
+}
+.linked-quotes .saved-doc-heading span {
+  background: var(--ticket-mint);
+  color: var(--accent);
+  font-size: var(--badge-text-size);
+  border-radius: 99px;
+  padding: 3px 8px;
+}
+.linked-quote-row + .linked-quote-row,
+.linked-quote-pages {
+  border-top: 1px solid var(--oc-line);
+}
+.linked-quote-pages {
+  padding: 10px 14px;
+}
+.linked-quote-amount {
+  overflow-wrap: anywhere;
+  padding-left: max(10px, 1.6cqw);
+  border-left: 1px solid var(--oc-line);
+}
+@container (max-width: 510px) {
+  .linked-quote-row .saved-doc-summary strong {
+    flex-basis: 100%;
   }
-  .linked-quote-row button {
-    grid-column: 1 / -1;
+  .linked-quote-row .saved-doc-summary {
+    column-gap: 10px;
   }
 }
 @media (max-width: 620px) {
@@ -150,9 +149,6 @@
   }
   .quote-linked strong {
     width: 100%;
-  }
-  .linked-quote-row {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 .quotation-editor .quotation .ticket-section.quote-linked-address {
