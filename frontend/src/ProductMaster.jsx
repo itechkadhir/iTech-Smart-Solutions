@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import {
-  Cctv, Check, FileSpreadsheet, ChevronDown, Eye, History, Keyboard, Laptop, Monitor, Mouse,
+  Barcode, Cctv, Check, FileSpreadsheet, ChevronDown, Eye, History, Keyboard, Laptop, Monitor, Mouse,
   Package, PackagePlus, Pencil, Plus, Printer, Router, Trash2, X,
 } from 'lucide-react'
 import { SortBy, useView, ViewToggle } from './RecordTools.jsx'
@@ -92,10 +92,11 @@ function MasterForm({ choices, record, onClose, onSaved }) {
         <div className="ticket-fields">
           <fieldset className="ticket-section" disabled={saving} aria-labelledby="product-details-title">
             <h3 className="full" id="product-details-title"><Package size={18} /> Product details</h3>
-            <label>
-              Product Name
+            <label className="full">
+              Product name
               <input
                 name="name"
+                placeholder="Enter product name"
                 required
                 data-initial-focus
                 maxLength={255}
@@ -103,21 +104,35 @@ function MasterForm({ choices, record, onClose, onSaved }) {
               />
             </label>
             <label>Department
-              <input required name="department" list="product-departments" maxLength={100} defaultValue={record.department} />
+              <span className="master-choice">
+                <input required name="department" list="product-departments" placeholder="Select department"
+                  maxLength={100} defaultValue={record.department} />
+                <ChevronDown size={17} aria-hidden="true" />
+              </span>
               <datalist id="product-departments">{choices.map(value => <option key={value} value={value} />)}</datalist>
             </label>
             <label>Group (optional)
-              <input name="productGroup" list="product-groups" maxLength={100} defaultValue={record.productGroup} />
+              <span className="master-choice">
+                <input name="productGroup" list="product-groups" placeholder="Select group"
+                  maxLength={100} defaultValue={record.productGroup} />
+                <ChevronDown size={17} aria-hidden="true" />
+              </span>
               <datalist id="product-groups">{groups.map(value => <option key={value} value={value} />)}</datalist>
             </label>
+          </fieldset>
+          <fieldset className="ticket-section" disabled={saving} aria-labelledby="product-code-title">
+            <h3 className="full" id="product-code-title"><Barcode size={18} /> HSN / SAC details</h3>
             <label>Code type
-              <select name="classificationType" required defaultValue={record.classificationType ?? 'HSN'}>
-                <option>HSN</option><option>SAC</option>
-              </select>
+              <span className="master-choice">
+                <select name="classificationType" required defaultValue={record.classificationType ?? 'HSN'}>
+                  <option>HSN</option><option>SAC</option>
+                </select>
+                <ChevronDown size={17} aria-hidden="true" />
+              </span>
             </label>
             <label>HSN / SAC code
               <input name="classificationCode" defaultValue={record.classificationCode ?? ''} inputMode="numeric"
-                required pattern="[0-9]{4}|[0-9]{6}|[0-9]{8}" title="Enter 4, 6 or 8 digits." />
+                required pattern="[0-9]{4}|[0-9]{6}|[0-9]{8}" placeholder="Enter 4, 6 or 8 digits" title="Enter 4, 6 or 8 digits." />
             </label>
           </fieldset>
           {error && <p role="alert">{error}</p>}
@@ -127,7 +142,7 @@ function MasterForm({ choices, record, onClose, onSaved }) {
             Cancel
           </button>
           <button className="primary" type="submit" disabled={saving}>
-            <Check size={17} /> {saving ? 'Saving…' : 'Save changes'}
+            <Check size={17} /> {saving ? 'Saving…' : record.id ? 'Save changes' : 'Add product'}
           </button>
         </div>
       </form>

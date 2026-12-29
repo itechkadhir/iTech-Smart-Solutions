@@ -94,12 +94,38 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     if (process.env.ITECH_CATALOG_SCREEN) await page.screenshot({ path: process.env.ITECH_CATALOG_SCREEN })
     await button('Add Product').click()
     const form = main.locator('dialog.master-dialog')
+    async function checkProductForm(title) {
+      await form.getByRole('heading', { name: title, exact: true }).waitFor()
+      for (const name of ['Product details', 'HSN / SAC details']) {
+        await form.getByRole('group', { name, exact: true }).waitFor()
+      }
+      for (const [width, height] of [[320, 568], [768, 600], [1440, 940]]) {
+        await page.setViewportSize({ width, height })
+        const layout = await form.evaluate(dialog => {
+          const box = name => dialog.querySelector('[name="' + name + '"]').getBoundingClientRect()
+          const [product, department, group, type, code] =
+            ['name', 'department', 'productGroup', 'classificationType', 'classificationCode'].map(box)
+          const sections = [...dialog.querySelectorAll('fieldset')]
+          return {
+            fits: [dialog, ...dialog.querySelectorAll('.ticket-fields, fieldset, label, .ticket-footer')]
+              .every(node => node.scrollWidth <= node.clientWidth + 1) && dialog.clientHeight <= innerHeight,
+            bordered: sections.every(node => parseFloat(getComputedStyle(node).borderWidth) > 0),
+            fullName: product.left === department.left && product.right === group.right,
+            paired: department.top === group.top && type.top === code.top,
+          }
+        })
+        assert.deepEqual(layout, { fits: true, bordered: true, fullName: true, paired: width > 620 }, title + ' at ' + width)
+      }
+    }
+    await checkProductForm('Add Product')
     await form.locator('[name=name]').fill('Sample')
     await form.locator('[name=department]').fill('IT')
     await form.locator('[name=classificationType]').selectOption('SAC')
     await form.locator('[name=classificationCode]').fill('001234')
-    await button('Save changes').click()
+    await button('Add product').click()
     await menu('Sample · IT', 'Edit')
+    await checkProductForm('Edit Product')
+    assert.equal(await form.locator('[name=classificationType]').inputValue(), 'SAC')
     assert.equal(await form.locator('[name=classificationCode]').inputValue(), '001234')
     await form.locator('[name=department]').fill('Retail')
     await button('Save changes').click()

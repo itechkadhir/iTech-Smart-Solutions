@@ -71,9 +71,43 @@
 .master-preview th { position: sticky; top: 0; background: var(--track); white-space: nowrap; }
 .master-preview td { max-width: 270px; overflow-wrap: anywhere; }
 
-.new-ticket.ticket-create.master-dialog { width: min(760px, 95vw); }
-.master-dialog .ticket-section { margin: 0; }
+.new-ticket.ticket-create.master-dialog {
+  --product-line: color-mix(in srgb, var(--accent) 58%, var(--outline));
+  width: min(760px, 95vw);
+  border: 1px solid var(--product-line);
+  border-radius: 14px;
+}
+.master-dialog .ticket-heading button { width: 38px; padding: 0; }
+.master-dialog .ticket-section { margin: 0; border-color: var(--product-line); }
+.master-dialog .ticket-section + .ticket-section { margin-top: 16px; }
+.master-dialog .ticket-section :is(input, select):not(:focus),
+.master-dialog .ticket-footer,
+.master-dialog .ticket-footer button[type="button"] { border-color: var(--product-line); }
+.master-dialog .master-choice { display: flex; align-items: center; position: relative; min-width: 0; }
+.master-dialog .master-choice svg { position: absolute; right: 10px; pointer-events: none; }
+.master-dialog .master-choice select { appearance: none; padding-right: 34px; }
+.master-dialog .master-choice input[list] { padding-right: 30px; }
+.master-dialog .master-choice input::-webkit-calendar-picker-indicator {
+  margin-right: -20px;
+  width: 20px;
+  opacity: 0;
+  cursor: pointer;
+}
 .master-dialog [role="alert"] { margin-top: 12px; overflow-wrap: anywhere; }
+
+@media (min-width: 621px) {
+  .master-dialog .ticket-heading { padding: 14px 22px; gap: 16px; }
+  .master-dialog .ticket-fields { padding: 20px; }
+  .master-dialog .ticket-section { padding: 14px 18px 20px; gap: 14px 20px; }
+  .master-dialog .ticket-section label { gap: 7px; }
+  .master-dialog .ticket-footer { padding: 15px 18px; }
+  .master-dialog .ticket-footer button { min-width: 94px; height: 38px; }
+}
+@media (max-width: 620px) and (max-height: 700px) {
+  .master-dialog .ticket-section { row-gap: 8px; padding-block: 8px; }
+  .master-dialog .ticket-section + .ticket-section { margin-top: 10px; }
+  .master-dialog .ticket-fields { padding-block: 8px; }
+}
 
 .product-view .history-list { padding-bottom: 3cqw; }
 .product-view .customer-initials { color: var(--accent); }
@@ -86,8 +120,4 @@
 
 @container (max-width: 430px) {
   .product-view .history-person { display: flex; }
-}
-
-@media (min-width: 621px) {
-  .master-dialog .ticket-section { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
 }
