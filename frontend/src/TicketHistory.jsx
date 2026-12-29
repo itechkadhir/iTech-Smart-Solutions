@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   CalendarDays,
   CheckCircle2,
@@ -133,11 +133,10 @@ function HistoryEntry({ ticket, expanded, onUpdate, onReport, onQuote }) {
       )}
       {(expanded || opened) && (
         <TicketDetail ticket={ticket} history onResolved={setLoaded}>
-          {(detail, signature, signedAt) => (
+          {(detail, review) => (
             <HistoryInfo
               ticket={detail}
-              signature={signature}
-              signedAt={signedAt}
+              initialReview={review}
               onReport={onReport}
               onQuote={onQuote}
               onUpdate={onUpdate}
@@ -149,7 +148,33 @@ function HistoryEntry({ ticket, expanded, onUpdate, onReport, onQuote }) {
   )
 }
 
-function TicketActions({ ticket, amounts, onReport }) {
+// Share the same fresh approval between the open ticket and all PDF actions.
+// Ignore an older poll that finishes after a resend or another check.
+function useTicketReview({ id, editVersion }, initialReview) {
+  const [review, setReview] = useState(initialReview)
+  const sequence = useRef(0)
+  const refresh = useCallback(async signal => {
+    const check = ++sequence.current
+    const current = await request('/tickets/' + encodeURIComponent(id) + '?view=history', {
+      signal, cache: 'no-store',
+    }).catch(error => {
+      if (error.status !== 404) throw error
+      return null
+    })
+    if (signal?.aborted) return null
+    const matches = current && current.editVersion === editVersion
+    if (check === sequence.current) setReview(matches ? current : { stale: true })
+    return matches ? current : null
+  }, [id, editVersion])
+
+  function markSent() {
+    sequence.current++
+    setReview(previous => previous.stale ? previous : { ...previous, ticketApproval: { pending: true } })
+  }
+  return { review, refresh, markSent }
+}
+
+function TicketActions({ ticket, amounts, onReport, refresh }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -168,8 +193,8 @@ function TicketActions({ ticket, amounts, onReport }) {
     try {
       const { createTicketPdf } = await import('./reportPdf.js')
       // Email approvals and engineer signatures can arrive while the ticket is open.
-      const current = await request('/tickets/' + encodeURIComponent(ticket.id) + '?view=history')
-      if (current.editVersion !== ticket.editVersion) {
+      const current = await refresh()
+      if (!current) {
         viewer?.close()
         setError('Ticket changed. Reopen it before preparing the PDF.')
         return
@@ -219,7 +244,8 @@ function TicketActions({ ticket, amounts, onReport }) {
   )
 }
 
-function HistoryInfo({ ticket, signature, signedAt, onReport, onUpdate, onQuote }) {
+function HistoryInfo({ ticket, initialReview, onReport, onUpdate, onQuote }) {
+  const approval = useTicketReview(ticket, initialReview)
   const type = requestLabel(ticket.requestType)
   const service = type === 'Service' && serviceLabel(ticket.requestType)
   const subtitle = [ticket.issue && type, service, ticket.department]
@@ -233,13 +259,15 @@ function HistoryInfo({ ticket, signature, signedAt, onReport, onUpdate, onQuote 
   const kind = viewType(ticket.requestType)
   if (ticketIcons.has(kind)) {
     return (
-      <TicketView kind={kind} ticket={ticket} products={products} signature={signature} signedAt={signedAt}
+      <TicketView kind={kind} ticket={ticket} products={products} approval={approval}
         onUpdate={onUpdate} onReport={onReport} onQuote={onQuote}>
-        <TicketActions ticket={ticket} amounts={amounts} />
+        <TicketActions ticket={ticket} amounts={amounts} refresh={approval.refresh} />
       </TicketView>
     )
   }
 
+  const { creationSignature, originalAcknowledgement } = approval.review
+  const original = originalAcknowledgement?.strokes ?? creationSignature
   return (
     <div className="history-info" data-customer-type={ticket.type}>
       <div className="line history-request">
@@ -247,7 +275,7 @@ function HistoryInfo({ ticket, signature, signedAt, onReport, onUpdate, onQuote 
           <h3 style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{ticket.issue || type}</h3>
           {subtitle && <p>{subtitle}</p>}
         </div>
-        <TicketActions ticket={ticket} amounts={amounts} onReport={onReport} />
+        <TicketActions ticket={ticket} amounts={amounts} onReport={onReport} refresh={approval.refresh} />
       </div>
       <TicketFields ticket={ticket} fields={requestDetailFields} />
       {products.map((line, index) => (
@@ -264,10 +292,10 @@ function HistoryInfo({ ticket, signature, signedAt, onReport, onUpdate, onQuote 
         fields={addressFields}
         title={<><MapPin aria-hidden="true" />Address details</>}
       />
-      {signature && (
-        <SignaturePreview strokes={signature} label="Ticket creation signature">
+      {original && (
+        <SignaturePreview strokes={original} label="Ticket creation signature">
           <strong>Customer e-signature</strong>
-          <p>At ticket creation · View only</p>
+          <p>{originalAcknowledgement ? 'Original ticket acknowledgement' : 'At ticket creation'} · View only</p>
         </SignaturePreview>
       )}
       <TicketStatus ticket={ticket} onUpdate={onUpdate} />

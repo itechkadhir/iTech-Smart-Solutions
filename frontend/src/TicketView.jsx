@@ -99,7 +99,7 @@ function SavedProduct({ product, index, count, kind }) {
   )
 }
 
-export default function TicketView({ kind, ticket, products, signature, signedAt, onUpdate, onReport, onQuote, children }) {
+export default function TicketView({ kind, ticket, products, approval, onUpdate, onReport, onQuote, children }) {
   const [quoteRevision, setQuoteRevision] = useState(0)
   const newQuote = () => onQuote(ticket, () => setQuoteRevision(n => n + 1))
   const [receiptOpen, setReceiptOpen] = useState(false)
@@ -145,7 +145,7 @@ export default function TicketView({ kind, ticket, products, signature, signedAt
         <b><MessageSquareMore />{commercial ? 'Customer Requirement' : 'Problem Reported By Customer'}</b>
         <strong>{ticket.issue || '—'}</strong>
       </div>
-      <TicketApproval ticket={ticket} signature={signature} signedAt={signedAt} timestamp={timestamp}>
+      <TicketApproval ticket={ticket} {...approval} timestamp={timestamp}>
         {showAmounts && amountFields.map(([key, label]) => (
           <Field key={key} label={label}>{ticket[key] == null || ticket[key] === '' ? '—' : money.format(ticket[key])}</Field>
         ))}

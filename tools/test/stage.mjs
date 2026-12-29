@@ -188,7 +188,7 @@ export async function prepare(dir) {
   put('backend/reportSignatures.js', source('backend/reportSignatures.js'))
   put('backend/ticketEngineer.js', source('backend/ticketEngineer.js'))
   mkdirSync(join(back, 'signing'))
-  for (const file of ['validation.js', 'snapshot.js', 'mail.js', 'ticketApproval.js']) {
+  for (const file of ['validation.js', 'snapshot.js', 'mail.js', 'approvalReview.js', 'ticketApproval.js']) {
     put('backend/signing/' + file, source('backend/signing/' + file))
   }
   put('backend/quotations.js', source('backend/quotations.js'))

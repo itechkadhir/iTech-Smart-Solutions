@@ -67,6 +67,16 @@ CREATE TABLE IF NOT EXISTS ticket_approvals (
   FOREIGN KEY (ticketId) REFERENCES tickets(id) ON UPDATE CASCADE ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+ALTER TABLE tickets
+  ADD COLUMN IF NOT EXISTS approvalRevision INT UNSIGNED NOT NULL DEFAULT 0;
+
+ALTER TABLE ticket_signatures
+  ADD COLUMN IF NOT EXISTS contentHash BINARY(32) NULL,
+  ADD COLUMN IF NOT EXISTS acknowledgement JSON NULL;
+
+ALTER TABLE ticket_approvals
+  ADD COLUMN IF NOT EXISTS acknowledgement JSON NULL;
+
 CREATE TABLE IF NOT EXISTS ticket_engineer_signatures (
   ticketId VARCHAR(100) PRIMARY KEY,
   contentVersion CHAR(64) NOT NULL,

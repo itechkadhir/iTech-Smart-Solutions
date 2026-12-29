@@ -10,19 +10,19 @@ export default function useTicketList({ paused, ...options }) {
     batchSize: options.params.requestTypes ? recordPageSize : ticketBatchSize,
   })
   const { refresh } = list
-  const waiting = options.enabled && !paused &&
-    (list.refreshPending || list.rows?.some(row => row.customerApproval === 'waiting'))
+  const active = options.enabled && !paused
+  const waiting = list.refreshPending || list.rows?.some(row => row.customerApproval === 'waiting')
   useEffect(() => {
-    if (!waiting) return
+    if (!active) return
     function update() {
       if (!document.hidden) refresh()
     }
-    const timer = setInterval(update, 15000)
+    const timer = waiting && setInterval(update, 15000)
     document.addEventListener('visibilitychange', update)
     return () => {
       clearInterval(timer)
       document.removeEventListener('visibilitychange', update)
     }
-  }, [waiting, refresh])
+  }, [active, waiting, refresh])
   return list
 }

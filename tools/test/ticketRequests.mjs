@@ -464,8 +464,10 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     assert.match(await view.innerText(), /32 GB RAM/)
     assert.doesNotMatch(await view.innerText(), /Serial number/i)
     const button = name => view.getByRole('button',{name, exact:true})
+    assert.match(await view.locator('.oc-approval').innerText(), /Not approved/)
     await button('View signature').click()
     await view.locator('.signature-preview svg').waitFor()
+    assert.match(await view.locator('.signature-preview').innerText(), /Original ticket acknowledgement/)
     await button('Hide signature').click()
     const ticketUrl = origin+'/api/tickets/'+encodeURIComponent(id)
     const readInk = async () => (await (await fetch(ticketUrl+'?view=history')).json()).engineerSignature
@@ -550,7 +552,8 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     const row = tickets.locator('article').filter({ has: page.getByLabel('Actions for ticket ' + id, { exact: true }) })
     for (const layout of ['Grid view', 'List view']) {
       await tickets.getByLabel(layout, { exact: true }).click()
-      assert.equal(await row.locator('.row-approval-value').innerText(), 'Approved')
+      // The saved issue and specification changed after the original acknowledgement.
+      assert.equal(await row.locator('.row-approval-value').innerText(), 'Not approved')
       assert.equal(await completed.locator('.row-approval-value').innerText(), 'Not approved')
       for (const width of [320, 360, 768, 1180, 1280, 1440]) {
         await page.setViewportSize({ width, height: 800 })

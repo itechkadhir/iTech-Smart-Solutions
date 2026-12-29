@@ -1,3 +1,4 @@
+import { reviewOf } from '../../backend/signing/approvalReview.js'
 import { stage, grantTeamTables } from './stage.mjs'
 import { migrate } from '../../backend/tc/migration.mjs'
 import assert from 'node:assert/strict'
@@ -161,11 +162,12 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
 
   await admin.query("UPDATE tickets SET requestType='Warranty'")
   // Alternate signed and unsigned records across the 60-ticket batch boundary.
-  await admin.query(`INSERT INTO ticket_signatures
-    (ticketId, strokes, signedAt, consentVersion, customerHash, summaryHash)
-    SELECT id, '[[[1,1],[2,2]]]', UTC_TIMESTAMP(), 1,
-      UNHEX(SHA2('["id:C1","Sample One"]', 256)), UNHEX(SHA2(id, 256))
-    FROM tickets WHERE MOD(MICROSECOND(createdAt), 2) = 1`)
+  const [signedTickets] = await admin.query('SELECT * FROM tickets WHERE MOD(MICROSECOND(createdAt), 2) = 1')
+  await admin.query(`INSERT INTO ticket_approvals
+    (ticketId, strokes, signedAt, expiresAt, signer, reviewHash) VALUES ?`,
+    [signedTickets.map(ticket => [
+      ticket.id, '[[[1,1],[2,2]]]', ticket.createdAt, ticket.createdAt, ticket.contact, reviewOf(ticket, []).hash,
+    ])])
   const approved = { approvals: ['Approved'], includeApproval: true }
   const unsigned = { approvals: ['Not approved'], includeApproval: true }
   for (const [params, state] of [[approved, 'approved'], [unsigned, 'not-approved']]) {

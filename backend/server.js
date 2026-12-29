@@ -30,7 +30,7 @@ import { resolveTicketProducts, saveTicket, ticketProducts } from './products/ti
 import { sameReportProducts, validateReport } from './serviceReports.js'
 import { reportState, signedReport } from './reportSignatures.js'
 import { loadEngineer, updateEngineer } from './ticketEngineer.js'
-import { addTicketApprovals, signatureCustomer, ticketApprovalStatus } from './signing/ticketApproval.js'
+import { addTicketApprovals, approvalDetails } from './signing/ticketApproval.js'
 import { amcCoverage } from './amcCoverage.js'
 import { isAmc, unverifiedAmc } from '../frontend/src/amcCoverage.js'
 import { registerReceipts } from './productReceipts.js'
@@ -271,7 +271,7 @@ function ticket(data, previousId) {
   }
 }
 
-function formatTicket({ archivedAt, ...row }) {
+function formatTicket({ archivedAt, approvalRevision, ...row }) {
   return {
     ...row,
     ...(row.status === 'New' && { status: 'Pending' }),
@@ -403,14 +403,14 @@ app.post('/api/tickets/search', async (req, res) => {
     if (req.body?.[key]) search[key] = timestamp(req.body[key])
   }
   search.includeApproval = req.body?.includeApproval === true
-  if (req.body?.approvals?.length === 1) {
-    search.approval = req.body.approvals[0]
-    // Keep the matching IDs, status and page count on the same snapshot while a customer signs.
-    return res.json(await transaction(db, connection => searchTickets(connection, search, formatTicket)))
-  }
-  const result = await searchTickets(db, search, formatTicket)
-  if (search.includeApproval && result.rows) await addTicketApprovals(db, result.rows)
-  res.json(result)
+  if (req.body?.approvals?.length === 1) search.approval = req.body.approvals[0]
+  if (!search.approval && !search.includeApproval) return res.json(await searchTickets(db, search, formatTicket))
+  // Keep the page, approval badges and count on one snapshot while customers sign.
+  res.json(await transaction(db, async connection => {
+    const result = await searchTickets(connection, search, formatTicket)
+    if (search.includeApproval && !search.approval && result.rows) await addTicketApprovals(connection, result.rows)
+    return result
+  }))
 })
 
 app.post('/api/tickets/page', async (req, res) => {
@@ -431,29 +431,23 @@ app.post('/api/tickets/history', async (req, res) => {
 })
 
 app.get('/api/tickets/:id', async (req, res) => {
-  const query = req.query.view === 'history'
-    ? `SELECT t.*, s.customerHash, s.strokes,
-              DATE_FORMAT(s.signedAt, '%Y-%m-%dT%H:%i:%s.%fZ') AS signedAtUtc FROM tickets t
-         LEFT JOIN ticket_signatures s ON s.ticketId = t.id WHERE t.id = ? AND t.archivedAt IS NULL`
-    : 'SELECT * FROM tickets WHERE id = ? AND archivedAt IS NULL'
-  const [[record]] = await db.execute(query, [req.params.id])
-  check(record, 'Ticket no longer exists. Refresh the page.', 404)
-  const { customerHash, strokes, signedAtUtc, ...row } = record
-  if (customerHash?.equals(signatureCustomer(row))) {
-    row.creationSignature = typeof strokes === 'string' ? JSON.parse(strokes) : strokes
-    row.creationSignedAt = signedAtUtc.slice(0, 23) + 'Z'
-  }
-  const products = await ticketProducts(db, row)
-  row.editVersion = ticketVersion(row, products)
-  if (req.query.view === 'history' && !row.creationSignature) {
-    row.ticketApproval = await ticketApprovalStatus(db, row, products)
-  }
-  if (req.query.view === 'history' && serviceRequests.includes(currentRequestType(row.requestType))) {
-    row.engineerSignature = await loadEngineer(db, row, products)
-    if (row.requestType === 'AMC' && !row.engineerSignature) row.amc = await amcCoverage(db, row)
-  }
-  if (products.length) row.products = products
-  res.json(formatTicket(row))
+  res.json(await transaction(db, async connection => {
+    const [[row]] = await connection.execute(
+      'SELECT * FROM tickets WHERE id = ? AND archivedAt IS NULL', [req.params.id],
+    )
+    check(row, 'Ticket no longer exists. Refresh the page.', 404)
+    const products = await ticketProducts(connection, row)
+    row.editVersion = ticketVersion(row, products)
+    if (req.query.view === 'history') {
+      Object.assign(row, await approvalDetails(connection, row, products))
+      if (serviceRequests.includes(currentRequestType(row.requestType))) {
+        row.engineerSignature = await loadEngineer(connection, row, products)
+        if (row.requestType === 'AMC' && !row.engineerSignature) row.amc = await amcCoverage(connection, row)
+      }
+    }
+    if (products.length) row.products = products
+    return formatTicket(row)
+  }))
 })
 
 app.post(['/api/tickets', '/api/amc-registrations'], async (req, res) => {
@@ -482,7 +476,7 @@ app.post(['/api/tickets', '/api/amc-registrations'], async (req, res) => {
       if (agreement === undefined) return null
       const signature = signatures.consumeAgreement(agreement, draft, lines)
       check(signature, invalidSignature, 403)
-      return { ...signature, customerHash: signatureCustomer(values) }
+      return signature
     },
   })
   res.status(201).json(formatTicket(values))

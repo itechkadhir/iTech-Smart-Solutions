@@ -2,6 +2,7 @@ import { letterhead, money, termsPage } from './reportDefinition.js'
 import { serviceTerms } from './serviceTerms.js'
 import { warrantyTerms, warrantyVersion } from './warrantyTerms.js'
 import { ticketMark } from './signing/ticketMark.js'
+import { currentTicketApproval } from './signing/ticketApproval.js'
 import { callDate, coverageNote, ticketAmc } from './amcCoverage.js'
 
 const day = new Intl.DateTimeFormat('en-GB')
@@ -107,8 +108,8 @@ function signedColumn(title, ink, customer = false) {
 }
 
 export function brandedTicket(ticket, logo, type, service, strokes, signedAt) {
-  const approval = strokes?.length && signedAt ? { strokes, signedAt, name: ticket.name } : ticket.ticketApproval
-  const approved = Boolean(approval?.strokes?.length && approval.signedAt)
+  const approval = currentTicketApproval(ticket, strokes, signedAt)
+  const approved = Boolean(approval)
   const rows = ticketRows(ticket, type, service)
   rows.push(['Customer approval', approved ? 'Approved' : 'Not approved'])
   const onCall = service === 'On-Call Service'

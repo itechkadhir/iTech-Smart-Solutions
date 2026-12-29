@@ -192,7 +192,7 @@ export function ticketDefinition(ticket, amounts, logo, signature, signedAt) {
             'Advance amount', money(amounts.advanceAmount), requested ? 10 : 30)
         : [],
       details([['Customer feedback', ticket.feedback]], 16),
-      acknowledgement(signature, signedAt),
+      ticket.originalAcknowledgement ? [] : acknowledgement(signature, signedAt),
     ],
   }
 }

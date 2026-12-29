@@ -61,6 +61,8 @@ export function ticketVersion(row, products) {
     row.status,
     row.feedback,
     products,
+    // Keep pre-upgrade version strings valid until the first material edit.
+    ...(row.approvalRevision ? [row.approvalRevision] : []),
   ])
 }
 

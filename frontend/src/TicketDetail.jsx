@@ -35,9 +35,10 @@ export default function TicketDetail({ ticket, children, onCancel, history = fal
       </div>
     )
   if (detail?.id !== id) return <p role="status">Loading...</p>
-  const { creationSignature, creationSignedAt, ...fields } = detail
+  // Keep current and archived customer ink out of downstream document and edit forms.
+  const { creationSignature, creationSignedAt, originalAcknowledgement, ticketApproval, ...fields } = detail
   // A summary can be older than the detail. Never pair stale form values with a fresh version.
   const current = history && ticket.editVersion ? { ...fields, ...ticket } : { ...ticket, ...fields }
   current.date = new Date(fields.date)
-  return children(current, creationSignature, creationSignedAt)
+  return children(current, { creationSignature, creationSignedAt, originalAcknowledgement, ticketApproval })
 }

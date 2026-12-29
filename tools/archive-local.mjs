@@ -26,6 +26,17 @@ async function upgrade(db) {
   const [account] = await db.query("SELECT 1 FROM mysql.user WHERE User='itech_app' AND Host='127.0.0.1'")
   if (!account.length) throw Error('Expected local application account.')
   await db.query('SET SESSION lock_wait_timeout=5')
+  if (operation === 'install-approvals') {
+    // Reuse the same additive statements as a clean install. Limit this operation
+    // to the three approval changes, with no rebuilds or writes to existing rows.
+    const sql = readFileSync(new URL('../backend/schema.sql', import.meta.url), 'utf8')
+    const upgrades = sql.split(';').map(statement => statement.trim()).filter(statement =>
+      /^ALTER TABLE (tickets|ticket_signatures|ticket_approvals)\s+ADD COLUMN IF NOT EXISTS (approvalRevision|contentHash|acknowledgement)\b/.test(statement))
+    if (upgrades.length !== 3) throw Error('Approval schema statements not found.')
+    for (const statement of upgrades) await db.query(statement + ', ALGORITHM=INSTANT, LOCK=NONE')
+    console.log('Local approval fields ready. No signature or ticket data rewritten.')
+    return
+  }
   for (const table of ['customers', 'tickets']) {
     const [existing] = await db.query("SHOW COLUMNS FROM ?? WHERE Field='archivedAt'", [table])
     if (!existing.length) {
@@ -39,7 +50,7 @@ async function upgrade(db) {
 }
 
 async function main() {
-  const installing = operation === 'install'
+  const installing = operation === 'install' || operation === 'install-approvals'
   const db = await mysql.createConnection({
     host: '127.0.0.1', port: 3306, database: 'itech_service', dateStrings: true,
     user: installing ? 'root' : config.DB_USER,

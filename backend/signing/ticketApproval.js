@@ -1,89 +1,18 @@
 import { randomBytes } from 'node:crypto'
-import { customerKey } from '../../shared/customerKey.mjs'
-import { requestLabel, serviceLabel } from '../../shared/recordOptions.mjs'
-import { serviceTerms } from '../../frontend/src/serviceTerms.js'
-import { warrantyTerms } from '../../frontend/src/warrantyTerms.js'
-import { amcTerms } from '../../frontend/src/amcTerms.js'
 import { ticketProductBatch, ticketProducts } from '../products/tickets.js'
-import { ticketTimestamp } from '../readModels.js'
 import { ticketVersion, transaction } from '../recordVersions.js'
 import { agreementRecipient } from './mail.js'
-import { check, decode, digest, invalid, tokenHash } from './validation.js'
-
-const termsByService = {
-  'On-Call Service': serviceTerms,
-  AMC: amcTerms,
-  Warranty: warrantyTerms,
-}
-
-// The customer approves the displayed details, not internal status, feedback or routing.
-function reviewOf(ticket, lines) {
-  const type = requestLabel(ticket.requestType)
-  const service = type === 'Service' ? serviceLabel(ticket.requestType) : null
-  const summary = {
-    ticketId: ticket.id,
-    name: ticket.name,
-    contact: ticket.contact,
-    requestType: ticket.requestType,
-    issue: ticket.issue,
-    products: lines.map(({ product, brand, model, quantity, problem, serials }) => ({
-      product,
-      brand,
-      model,
-      quantity,
-      problem,
-      ...(service !== 'On-Call Service' && { serials }),
-    })),
-    promisedAt: ticket.promisedAt && ticketTimestamp(ticket.promisedAt),
-    approximateServiceCharge: ticket.approximateServiceCharge,
-    advanceAmount: ticket.advanceAmount,
-    ...(service === 'Warranty' && {
-      invoiceNumber: ticket.invoiceNumber,
-      invoiceDate: ticket.invoiceDate,
-    }),
-    ...(service === 'AMC' && {
-      amcType: ticket.amcType,
-      amcNumber: ticket.amcNumber,
-      amcExpiry: ticket.amcExpiry,
-    }),
-    terms: termsByService[service],
-  }
-  const consent =
-    'I have reviewed and approve this ticket' +
-    (service
-      ? ' and agree to the ' +
-        (service === 'On-Call Service' ? 'Service' : service) +
-        ' Terms and Conditions'
-      : '') +
-    '. I agree that iTech may save my signature with this ticket for staff to view.' +
-    (service === 'AMC' ? ' This does not create or renew an AMC.' : '')
-  const hash = digest(
-    JSON.stringify([
-      customerKey(ticket),
-      ticket.email,
-      ticket.address,
-      ticket.mobile,
-      ticket.createdAt,
-      summary,
-      consent,
-    ]),
-  )
-  return { summary, consent, hash }
-}
-
-// Creation signatures follow the original customer, even after edits.
-export function signatureCustomer(ticket) {
-  return digest(JSON.stringify([customerKey(ticket), ticket.name]))
-}
+import { currentCreation, matchesReview, reviewOf, signatureCustomer } from './approvalReview.js'
+import { check, decode, invalid, tokenHash } from './validation.js'
 
 // Check one bounded search batch at a time. Never select drawings or link tokens for the register.
 export async function addTicketApprovals(db, rows) {
   if (!rows.length) return
   const [records] = await db.query(
-    `SELECT t.id, t.customer, t.historyKey, t.name, t.contact, t.mobile, t.email, t.address,
+    `SELECT t.id, t.approvalRevision, t.type, t.gst, t.customer, t.historyKey, t.name, t.contact, t.mobile, t.email, t.address,
             t.createdAt, t.requestType, t.issue, t.product, t.brand, t.model, t.promisedAt,
             t.invoiceNumber, t.invoiceDate, t.amcType, t.amcNumber, t.amcExpiry,
-            t.approximateServiceCharge, t.advanceAmount, s.customerHash, a.reviewHash, a.signedAt,
+            t.approximateServiceCharge, t.advanceAmount, s.customerHash, s.contentHash, a.reviewHash, a.signedAt,
             (a.tokenHash IS NOT NULL AND a.expiresAt > UTC_TIMESTAMP(3)) AS waiting
        FROM tickets t
        LEFT JOIN ticket_signatures s ON s.ticketId = t.id
@@ -95,14 +24,12 @@ export async function addTicketApprovals(db, rows) {
     [rows.map(row => row.id)],
   )
   const states = new Map()
-  const emailed = []
-  for (const record of records) {
-    if (record.customerHash?.equals(signatureCustomer(record))) states.set(record.id, 'approved')
-    else if (record.signedAt || record.waiting) emailed.push(record)
-  }
-  const products = await ticketProductBatch(db, emailed)
-  for (const record of emailed) {
-    if (record.reviewHash.equals(reviewOf(record, products.get(record.id)).hash)) {
+  const candidates = records.filter(row => row.contentHash || row.signedAt || row.waiting)
+  const products = await ticketProductBatch(db, candidates)
+  for (const record of candidates) {
+    const review = reviewOf(record, products.get(record.id))
+    if (currentCreation(record, record, review)) states.set(record.id, 'approved')
+    else if ((record.signedAt || record.waiting) && matchesReview(record, review)) {
       states.set(record.id, record.signedAt ? 'approved' : 'waiting')
     }
   }
@@ -111,16 +38,35 @@ export async function addTicketApprovals(db, rows) {
 
 async function latest(db, id) {
   const [[row]] = await db.execute(
-    `SELECT *, expiresAt > UTC_TIMESTAMP(3) AS active FROM ticket_approvals
+    `SELECT id, tokenHash, reviewHash, signedAt, signer, strokes, correction, viewedAt, expiresAt,
+            expiresAt > UTC_TIMESTAMP(3) AS active FROM ticket_approvals
      WHERE ticketId = ? ORDER BY id DESC LIMIT 1`,
     [id],
   )
   return row
 }
 
-export async function ticketApprovalStatus(db, ticket, lines) {
+export async function approvalDetails(db, ticket, lines) {
+  const [[signature]] = await db.execute(
+    'SELECT customerHash, contentHash, strokes, signedAt FROM ticket_signatures WHERE ticketId = ?',
+    [ticket.id],
+  )
+  const review = reviewOf(ticket, lines)
+  const details = {}
+  if (signature?.customerHash.equals(signatureCustomer(ticket))) {
+    const strokes = decode(signature.strokes)
+    const signedAt = signature.signedAt.replace(' ', 'T') + 'Z'
+    if (currentCreation(signature, ticket, review)) {
+      return { creationSignature: strokes, creationSignedAt: signedAt }
+    }
+    details.originalAcknowledgement = { strokes, signedAt }
+  }
   const row = await latest(db, ticket.id)
-  if (!row || !row.reviewHash.equals(reviewOf(ticket, lines).hash)) return null
+  details.ticketApproval = matchesReview(row, review) ? emailStatus(row) : null
+  return details
+}
+
+function emailStatus(row) {
   if (row.signedAt)
     return {
       signedAt: row.signedAt.replace(' ', 'T') + 'Z',
@@ -135,7 +81,7 @@ async function lockedTicket(connection, id) {
   const [[ticket]] = await connection.execute('SELECT * FROM tickets WHERE id = ? AND archivedAt IS NULL FOR UPDATE', [id])
   check(ticket, invalid, 410)
   const lines = await ticketProducts(connection, ticket)
-  return { ticket, lines, ...reviewOf(ticket, lines) }
+  return { ticket, lines, review: reviewOf(ticket, lines) }
 }
 
 export function ticketApprovals(db, hours) {
@@ -146,17 +92,16 @@ export function ticketApprovals(db, hours) {
       409,
     )
     await transaction(db, async (connection) => {
-      const { ticket, lines, hash } = await lockedTicket(connection, id)
+      const { ticket, lines, review } = await lockedTicket(connection, id)
       check(version === ticketVersion(ticket, lines), 'Ticket changed. Reopen it before sending.', 409)
       const [[original]] = await connection.execute(
-        'SELECT customerHash FROM ticket_signatures WHERE ticketId = ?',
+        'SELECT customerHash, contentHash FROM ticket_signatures WHERE ticketId = ?',
         [id],
       )
-      const identity = signatureCustomer(ticket)
       const previous = await latest(connection, id)
       check(
-        !original?.customerHash.equals(identity) &&
-          !(previous?.signedAt && previous.reviewHash.equals(hash)),
+        !currentCreation(original, ticket, review) &&
+          !(previous?.signedAt && matchesReview(previous, review)),
         'This ticket is already approved. Reopen it to see the signature.',
         409,
       )
@@ -170,7 +115,7 @@ export function ticketApprovals(db, hours) {
       // Only the latest invitation can be used. A rejected send rolls back the replacement.
       await connection.execute(
         'INSERT INTO ticket_approvals (ticketId, tokenHash, reviewHash, expiresAt) VALUES (?,?,?,?)',
-        [ticket.id, tokenHash(token), hash, expiresAt],
+        [ticket.id, tokenHash(token), review.hash, expiresAt],
       )
       await send(
         {
@@ -195,15 +140,15 @@ export function ticketApprovals(db, hours) {
     ])
     check(match, invalid, 410)
     return transaction(db, async (connection) => {
-      const { hash, summary, consent } = await lockedTicket(connection, match.ticketId)
+      const { review } = await lockedTicket(connection, match.ticketId)
       const row = await latest(connection, match.ticketId)
-      check(row?.active && row.tokenHash?.equals(key) && row.reviewHash.equals(hash), invalid, 410)
+      check(row?.active && row.tokenHash?.equals(key) && matchesReview(row, review), invalid, 410)
       if (action === 'review') {
         await connection.execute(
           'UPDATE ticket_approvals SET viewedAt = UTC_TIMESTAMP(3) WHERE id = ?',
           [row.id],
         )
-        return { summary, consent, expiresAt: row.expiresAt }
+        return { summary: review.summary, consent: review.consent, expiresAt: row.expiresAt }
       }
       check(row.viewedAt, 'Review the ticket first.')
       if (action === 'correct') {
@@ -215,9 +160,10 @@ export function ticketApprovals(db, hours) {
       }
       check(action === 'sign' && input.rating === undefined)
       await connection.execute(
-        `UPDATE ticket_approvals SET tokenHash = NULL, signedAt = UTC_TIMESTAMP(3), signer = ?, strokes = ?
-         WHERE id = ?`,
-        [input.name, JSON.stringify(input.strokes), row.id],
+        `UPDATE ticket_approvals SET tokenHash = NULL, signedAt = UTC_TIMESTAMP(3), signer = ?,
+                strokes = ?, acknowledgement = ? WHERE id = ? AND signedAt IS NULL`,
+        [input.name, JSON.stringify(input.strokes),
+          JSON.stringify({ ...review.details, consent: review.consent, method: 'email' }), row.id],
       )
       return { signed: true }
     })

@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { check, consent, digest, invalid, tokenHash } from './validation.js'
 import { snapshotOf } from './snapshot.js'
 import { ticketApprovals } from './ticketApproval.js'
+import { ticketConsent } from './approvalReview.js'
 import { serviceTerms } from '../../frontend/src/serviceTerms.js'
 import { amcConsent } from '../../frontend/src/amcCoverage.js'
 
@@ -22,12 +23,6 @@ async function readReport(db, id) {
 
 // Staff save report signatures before acknowledging receipt. Ticket signatures wait here until the
 // approved draft is consumed, cancelled, disconnected or expired.
-const ticketConsent = {
-  version: 2,
-  text: 'I have reviewed this request and agree to the Service Terms and Conditions. ' +
-    'I agree that iTech may create this ticket and save my signature with it for staff to view.',
-}
-
 export function liveTransfers(db, config) {
   const sessions = new Map()
   const byTicket = new Map()
@@ -204,6 +199,8 @@ export function liveTransfers(db, config) {
         signedAt: new Date().toISOString().slice(0, 23).replace('T', ' '),
         consentVersion: ticketConsent.version,
         summaryHash: digest(JSON.stringify(session.summary)),
+        reviewed: { summary: session.summary, consent: ticketConsent.text, signer: input.name,
+          method: session.device ? 'device' : 'email' },
       }
       session.receipt.agreed = true
       write(session.stream, { type: 'agreement', nonce })

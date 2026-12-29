@@ -1,54 +1,47 @@
 import { useEffect, useRef, useState } from 'react'
 import { CheckCircle2 } from 'lucide-react'
-import { request } from '../useRecords.js'
 import { staff } from './transfer.js'
 import SignaturePreview from './SignaturePreview.jsx'
+import { currentTicketApproval } from './ticketApproval.js'
 
-export default function TicketApproval({ ticket, signature, signedAt, timestamp, children }) {
-  const [approval, setApproval] = useState(ticket.ticketApproval)
+export default function TicketApproval({ ticket, review, refresh, markSent, timestamp, children }) {
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
-  const [show, setShow] = useState(false)
+  const [show, setShow] = useState(null)
   const panel = useRef(null)
-  const strokes = signature || approval?.strokes
-  const date = signedAt || approval?.signedAt
-  const approved = Boolean(strokes?.length && date)
-  const pending = approval?.pending
+  const { ticketApproval: approval, originalAcknowledgement: original, stale } = review
+  const approved = currentTicketApproval(review)
+  const pending = !approved && approval?.pending
   const { id, editVersion, email } = ticket
 
-  // Check only an outstanding invitation while its ticket is actually open.
+  // Recheck when returning to an open ticket. Only outstanding invitations poll.
   useEffect(() => {
-    if (!pending) return
+    if (stale || sending) return
     const controller = new AbortController()
     const { signal } = controller
     let checking = false
-    async function refresh() {
+    async function check() {
       if (checking || document.hidden || !panel.current?.getClientRects().length) return
       checking = true
       try {
-        const current = await request('/tickets/' + encodeURIComponent(id) + '?view=history', { signal })
-        if (signal.aborted) return
-        if (current.editVersion !== editVersion) {
-          setError('Ticket changed. Reopen it to see the latest approval.')
-          clearInterval(timer)
-          return
-        }
-        setApproval(current.ticketApproval)
-        setError('')
+        await refresh(signal)
+        if (!signal.aborted) setError('')
       } catch {
-        if (!signal.aborted) setError('Could not refresh approval. Retrying…')
+        if (!signal.aborted) setError(pending
+          ? 'Could not refresh approval. Retrying…'
+          : 'Could not refresh approval. Reopen the ticket.')
       } finally {
         checking = false
       }
     }
-    const timer = setInterval(refresh, 15000)
-    document.addEventListener('visibilitychange', refresh)
+    const timer = pending && setInterval(check, 15000)
+    document.addEventListener('visibilitychange', check)
     return () => {
       controller.abort()
       clearInterval(timer)
-      document.removeEventListener('visibilitychange', refresh)
+      document.removeEventListener('visibilitychange', check)
     }
-  }, [pending, id, editVersion])
+  }, [pending, refresh, stale, sending])
 
   async function send() {
     if (
@@ -67,12 +60,23 @@ export default function TicketApproval({ ticket, signature, signedAt, timestamp,
     setError('')
     try {
       await staff('ticket-approval', { ticketId: id, version: editVersion })
-      setApproval({ pending: true })
+      markSent()
     } catch (err) {
       setError(err.message)
+      // The customer may already have signed or another user may have edited the ticket.
+      await refresh().catch(() => null)
     } finally {
       setSending(false)
     }
+  }
+
+  function toggleSignature(which, label = 'signature') {
+    const visible = show === which
+    return (
+      <button type="button" aria-expanded={visible} onClick={() => setShow(visible ? null : which)}>
+        {visible ? 'Hide' : 'View'} {label}
+      </button>
+    )
   }
 
   return (
@@ -82,13 +86,11 @@ export default function TicketApproval({ ticket, signature, signedAt, timestamp,
         <div className="oc-approval">
           <span>Customer acknowledgement</span>
           <strong className="oc-signed" aria-live="polite">
-            {approved ? (
+            {stale ? 'Ticket changed. Reopen it to see the latest approval.' : approved ? (
               <>
                 <CheckCircle2 />
-                Approved · {timestamp(date)}
-                <button type="button" aria-expanded={show} onClick={() => setShow(!show)}>
-                  {show ? 'Hide' : 'View'} signature
-                </button>
+                Approved · {timestamp(approved.signedAt)}
+                {toggleSignature('current')}
               </>
             ) : (
               <>
@@ -101,16 +103,28 @@ export default function TicketApproval({ ticket, signature, signedAt, timestamp,
               </>
             )}
           </strong>
-          {!approved && !email && <span>Add an email address in Edit Ticket to request approval.</span>}
+          {!stale && !approved && !email && <span>Add an email address in Edit Ticket to request approval.</span>}
           {pending && <span role="status">Email sent. Awaiting customer approval.</span>}
           {approval?.correction && <span>Correction requested · {approval.correction}</span>}
-          {error && <span role="alert">{error}</span>}
+          {original?.strokes?.length > 0 && (
+            <div className="oc-signed">
+              Original ticket acknowledgement · View only
+              {toggleSignature('original', approved ? 'original signature' : 'signature')}
+            </div>
+          )}
+          {error && !stale && <span role="alert">{error}</span>}
         </div>
       </div>
-      {approved && show && (
-        <SignaturePreview strokes={strokes} label={signature ? 'Ticket creation signature' : 'Customer email signature'}>
+      {approved && show === 'current' && (
+        <SignaturePreview strokes={approved.strokes} label={approved.signer ? 'Customer email signature' : 'Ticket creation signature'}>
           <strong>Customer e-signature</strong>
-          <p>{signature ? 'At ticket creation' : approval.signer + ' · Email approval'} · View only</p>
+          <p>{approved.signer ? approved.signer + ' · Email approval' : 'At ticket creation'} · View only</p>
+        </SignaturePreview>
+      )}
+      {original && show === 'original' && (
+        <SignaturePreview strokes={original.strokes} label="Ticket creation signature">
+          <strong>Customer e-signature</strong>
+          <p>Original ticket acknowledgement · {timestamp(original.signedAt)} · View only</p>
         </SignaturePreview>
       )}
     </>

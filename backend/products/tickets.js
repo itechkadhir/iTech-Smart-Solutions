@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
 import { onCallRequest, ticketSuffix } from '../../shared/recordOptions.mjs'
+import { creationHash, reviewOf, signatureCustomer } from '../signing/approvalReview.js'
 import { nextTicketPrefix } from '../ticketRequests.js'
 import {
   lockCustomers, releaseCustomers, registerTicketCustomer, ticketProfile,
@@ -237,6 +238,39 @@ export async function resolveTicketProducts(connection, values, data, validation
   }, validation)
 }
 
+// Compare the actual persisted values while the ticket is locked. SQL defaults,
+// decimal formatting and generated ticket numbers are resolved by this point.
+async function saveApproval(connection, id, previousReview, signature) {
+  const [[ticket]] = await connection.execute('SELECT * FROM tickets WHERE id = ?', [id])
+  const review = reviewOf(ticket, await ticketProducts(connection, ticket))
+  if (previousReview) {
+    if (!previousReview.hash.equals(review.hash)) {
+      // An undo must never restore an older approval or an outstanding signing link.
+      await connection.execute('UPDATE tickets SET approvalRevision = approvalRevision + 1 WHERE id = ?', [id])
+    }
+    return
+  }
+  const { reviewed } = signature
+  const acknowledgement = reviewed && {
+    ...review.details,
+    consent: reviewed.consent,
+    signer: reviewed.signer,
+    method: reviewed.method,
+    // The creation review precedes assignment of the final ticket number.
+    reviewedSummary: reviewed.summary,
+  }
+  await connection.execute(
+    `INSERT INTO ticket_signatures
+       (ticketId, strokes, signedAt, consentVersion, customerHash, summaryHash, contentHash, acknowledgement)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      id, JSON.stringify(signature.strokes), signature.signedAt,
+      signature.consentVersion, signatureCustomer(ticket), signature.summaryHash,
+      reviewed ? creationHash(review) : null, acknowledgement ? JSON.stringify(acknowledgement) : null,
+    ],
+  )
+}
+
 export async function saveTicket(db, values, data, previousId, validation) {
   const { check } = validation
   const profile = !previousId && !values.customer && ticketProfile(values, validation.directoryCustomer)
@@ -251,6 +285,7 @@ export async function saveTicket(db, values, data, previousId, validation) {
       check(selected?.customer === values.customer, 'Customer changed or was deleted. Select the customer again.', 409)
     }
     let saved = []
+    let previousReview, signature
     if (previousId) {
       const [[row]] = await connection.execute(
         'SELECT * FROM tickets WHERE id = ? AND archivedAt IS NULL FOR UPDATE',
@@ -265,6 +300,7 @@ export async function saveTicket(db, values, data, previousId, validation) {
         check(!archived?.archivedAt, 'Customer archived. Select an active customer.', 409)
       }
       validation.verifyEdit?.(row, saved)
+      previousReview = reviewOf(row, saved)
     }
     if (!previousId && validation.beforeCreate) await validation.beforeCreate(connection, values, data)
     const lines = await resolveTicketProducts(connection, values, data, validation, saved)
@@ -280,18 +316,9 @@ export async function saveTicket(db, values, data, previousId, validation) {
       await connection.query('UPDATE tickets SET ? WHERE id = ?', [values, previousId])
     } else {
       if (profile) values.customer = await registerTicketCustomer(connection, profile, check)
-      const signature = validation.authorizeCreation(lines)
+      signature = validation.authorizeCreation(lines)
       if (!values.id) values.id = await nextTicketPrefix(connection, true) + ticketSuffix(values.requestType)
       await connection.query('INSERT INTO tickets SET ?', [values])
-      if (signature) await connection.execute(
-        `INSERT INTO ticket_signatures
-           (ticketId, strokes, signedAt, consentVersion, customerHash, summaryHash)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-        [
-          values.id, JSON.stringify(signature.strokes), signature.signedAt,
-          signature.consentVersion, signature.customerHash, signature.summaryHash,
-        ],
-      )
       const [[created]] = await connection.execute(
         'SELECT createdAt FROM tickets WHERE id = ?', [values.id],
       )
@@ -301,6 +328,7 @@ export async function saveTicket(db, values, data, previousId, validation) {
       await writeLines(connection, values.id, lines, saved)
     }
     if (!previousId) await validation.afterCreate?.(connection, values)
+    if (previousReview || signature) await saveApproval(connection, values.id, previousReview, signature)
     await connection.commit()
   } catch (error) {
     await connection.rollback()
