@@ -1,15 +1,8 @@
 import { useEffect } from 'react'
 import { ReceiptText } from 'lucide-react'
 import { useRead } from './useRecords.js'
+import { savedDocumentPdf } from './savedDocumentPdf.js'
 import SavedTicketDocument from './SavedTicketDocument.jsx'
-
-async function printCopy(blob) {
-  // Use the same print action as quotations, only on a temporary copy.
-  const { PDFDocument } = await import('pdf-lib')
-  const pdf = await PDFDocument.load(await blob.arrayBuffer(), { updateMetadata: false })
-  pdf.catalog.set(pdf.context.obj('OpenAction'), pdf.context.obj({ S: 'Named', N: 'Print' }))
-  return new Blob([await pdf.save({ useObjectStreams: false })], { type: 'application/pdf' })
-}
 
 export default function SavedProductReceipt({ ticketId }) {
   const path = '/tickets/' + encodeURIComponent(ticketId) + '/receipt'
@@ -29,19 +22,6 @@ export default function SavedProductReceipt({ ticketId }) {
   )
   if (!receipt?.number) return null
 
-  async function getPdf(print) {
-    const response = await fetch('/api' + path + '/pdf?revision=' + encodeURIComponent(data.revision))
-    if (response.status === 409) {
-      refresh()
-      throw new Error('The receipt changed. Check the updated receipt and try again.')
-    }
-    if (!response.ok || !response.headers.get('content-type')?.includes('application/pdf')) {
-      throw new Error('Could not load the receipt PDF. Please try again.')
-    }
-    const blob = await response.blob()
-    return print ? printCopy(blob) : blob
-  }
-
   return (
     <SavedTicketDocument
       title="Saved product receipt"
@@ -51,7 +31,7 @@ export default function SavedProductReceipt({ ticketId }) {
       signed={receipt.customerInk && receipt.engineerInk}
       kind="Receipt"
       filename={receipt.number.replace(/[^\w.-]+/g, '-') + '.pdf'}
-      getPdf={getPdf}
+      getPdf={print => savedDocumentPdf(path, { revision: data.revision, label: 'receipt', refresh, print })}
     />
   )
 }

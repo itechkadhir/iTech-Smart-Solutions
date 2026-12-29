@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright-core'
 import { getDocument } from '../../frontend/node_modules/pdfjs-dist/legacy/build/pdf.mjs'
 import { stage } from './stage.mjs'
@@ -116,6 +117,16 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     }
     await page.goto(origin + '/#tickets')
     await chooseTicketAction(page, id, 'View Tickets')
+    const cards = page.getByRole('region', { name: 'Saved delivery challan', exact: true })
+    const card = number => cards.filter({ hasText: number })
+    const exported = async number => {
+      const download = page.waitForEvent('download')
+      await button(card(number), 'Export PDF').click()
+      return readFile(await (await download).path())
+    }
+    await card(signed.challan.number).getByText('Signed', { exact: true }).waitFor()
+    assert.equal(await cards.count(), 2)
+    assert.deepEqual(await exported(signed.challan.number), original)
     await button(page, 'Delivery Challan').click()
     await history.getByText('6 of 10 delivered').waitFor()
     await button(history, 'New Delivery Challan').click()
@@ -194,6 +205,12 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     const detail = await (await fetch(path + '?key=' + third.key)).json()
     assert.ok(detail.challan.deliveryInk.sealed)
     await verifyChallan(detail, [10, 6, 2, 2], 2)
+    await editor.getByLabel('Close', { exact: true }).click()
+    await card(third.number).getByText('Signed', { exact: true }).waitFor()
+    assert.equal(await cards.count(), 3)
+    assert.deepEqual(await exported(third.number), await pdf(detail))
+    assert.deepEqual(await exported(signed.challan.number), original)
+    console.log('PASS all saved project challans refresh inside the ticket and export their own original PDFs')
     assert.deepEqual(errors, [])
     console.log('PASS history, editing, search, filters, grid, responsive layouts, device signatures, seal and project PDF')
   } finally {

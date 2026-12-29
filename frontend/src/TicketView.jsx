@@ -2,6 +2,7 @@ import { useState } from 'react'
 import ProductReceipt from './ProductReceipt.jsx'
 import SavedProductReceipt from './SavedProductReceipt.jsx'
 import SavedServiceReport from './SavedServiceReport.jsx'
+import SavedDeliveryChallans from './SavedDeliveryChallans.jsx'
 import DeliveryChallan from './DeliveryChallan.jsx'
 import ProjectChallans from './ProjectChallans.jsx'
 import AmcContract from './AmcContract.jsx'
@@ -163,6 +164,7 @@ export default function TicketView({ kind, ticket, products, signature, signedAt
       </div>
       {!commercial && <SavedServiceReport ticket={ticket} key={'report-' + serviceRevision} />}
       {!commercial && !receiptOpen && <SavedProductReceipt ticketId={ticket.id} key={'receipt-' + serviceRevision} />}
+      {!challanOpen && <SavedDeliveryChallans ticketId={ticket.id} />}
       <LinkedQuotations key={quoteRevision} ticketId={ticket.id} onNew={newQuote} />
       {receiptOpen && <ProductReceipt id={ticket.id} onClose={() => setReceiptOpen(false)} />}
       {amcOpen && <AmcContract id={ticket.id} onClose={() => setAmcOpen(false)} />}

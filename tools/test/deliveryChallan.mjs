@@ -2,8 +2,9 @@ import { stage } from './stage.mjs'
 import { chromium } from 'playwright-core'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
+import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
-const { PDFDocument } = createRequire(resolve('../backend/package.json'))('pdf-lib')
+const { PDFDocument, PDFName } = createRequire(resolve('../backend/package.json'))('pdf-lib')
 
 await stage(async ({ admin, host, serve, hostPool }) => {
   assert.equal((await admin.query('SELECT DATABASE() db'))[0][0].db, 'synthetic')
@@ -102,6 +103,14 @@ await stage(async ({ admin, host, serve, hostPool }) => {
         .click()
       await page.getByText('View Tickets', { exact: true }).filter({ visible: true }).first().click()
       const open = () => page.getByRole('button', { name: 'Delivery Challan', exact: true }).click()
+      const card = page.getByRole('region', { name: 'Saved delivery challan', exact: true })
+      const action = name => card.getByRole('button', { name, exact: true }).click()
+      const exportPdf = async () => {
+        const download = page.waitForEvent('download')
+        await action('Export PDF')
+        return readFile(await (await download).path())
+      }
+      assert.equal(await card.count(), 0)
       await open()
       const editor = page.locator('.delivery-challan')
       await editor.getByLabel('Mode of transport').fill('Two Wheeler')
@@ -122,6 +131,10 @@ await stage(async ({ admin, host, serve, hostPool }) => {
       if (n) assert.equal(saved.challan.total, 37575)
       assert.equal((await write(before.revision, { action: 'save' })).status, 409)
       await editor.getByLabel('Close', { exact: true }).click()
+      await card.getByText(saved.challan.number, { exact: true }).waitFor()
+      await card.getByText('Pending', { exact: true }).waitFor()
+      assert.equal(await card.locator('time').getAttribute('datetime'), saved.challan.date)
+      assert.equal((await PDFDocument.load(await exportPdf())).getPageCount(), n ? 3 : 2)
       await open()
       await editor.getByLabel('Serial number').waitFor()
       assert.equal(await editor.getByLabel('Serial number').inputValue(), '852963741')
@@ -161,10 +174,34 @@ await stage(async ({ admin, host, serve, hostPool }) => {
       const download = await fetch(path(n) + '/pdf?download=1&revision=' + final.revision)
       assert.match(download.headers.get('content-disposition'), /^attachment/)
       assert.deepEqual(Buffer.from(await download.arrayBuffer()), pdf)
+      await editor.getByLabel('Close', { exact: true }).click()
+      await card.getByText('Signed', { exact: true }).waitFor()
+      for (const width of [320, 768, 1280]) {
+        await page.setViewportSize({ width, height: 800 })
+        assert.ok(await card.evaluate(el => [el, ...el.querySelectorAll('button')]
+          .every(node => node.scrollWidth <= node.clientWidth + 1)))
+      }
+      assert.deepEqual(await exportPdf(), pdf)
+      for (const name of ['View Challan', 'Print']) {
+        const popup = page.waitForEvent('popup')
+        await action(name)
+        const viewer = await popup
+        await viewer.waitForURL(/^blob:/, { waitUntil: 'commit' })
+        const bytes = Buffer.from(await page.evaluate(async url =>
+          Array.from(new Uint8Array(await (await fetch(url)).arrayBuffer())), viewer.url()))
+        await viewer.close()
+        if (name === 'View Challan') assert.deepEqual(bytes, pdf)
+        else {
+          const copy = await PDFDocument.load(bytes)
+          assert.equal(copy.getPageCount(), n ? 3 : 2)
+          assert.equal(copy.catalog.lookup(PDFName.of('OpenAction')).get(PDFName.of('N')).toString(), '/Print')
+        }
+      }
+      assert.equal((await state()).revision, final.revision)
       console.log(
         'PASS',
         n ? 'New Product' : 'After Service',
-        'initial data, save, locking, reopening, dual signatures, seal, preview and export',
+        'initial data, save, locking, reopening, dual signatures, seal, saved card, preview, export and print',
       )
     } finally {
       await browser.close()
