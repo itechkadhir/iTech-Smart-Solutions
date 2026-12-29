@@ -9,7 +9,7 @@ export function useBatchedList(path, { params, size, batchSize = size, enabled, 
   if (position.key !== key) setPosition({ key, page })
   const offset = (page - 1) * size
   const batch = Math.floor(offset / batchSize) + 1
-  const { data, error, retry } = useRead(path, {
+  const { data, error, retry, refresh } = useRead(path, {
     params: { ...params, batch }, enabled, revision, delay: batch === 1 ? delay : 0,
   })
   const total = data?.total ?? position.total ?? 0
@@ -17,7 +17,7 @@ export function useBatchedList(path, { params, size, batchSize = size, enabled, 
   if (data && page > 1 && offset >= total) setPosition({ key, page: 1 })
   return {
     page, size, total, rows: data?.rows.slice(start, start + size),
-    loading: !data && !error, error, retry,
+    loading: !data && !error, error, retry, refresh,
     goTo(number) { setPosition({ key, page: number, total }) },
   }
 }

@@ -7,17 +7,32 @@ import {
 
 const positive = (n) => Number.isInteger(n) && n > 0 && n <= 4294967295
 
-export async function ticketProducts(db, ticket) {
+async function productRows(db, ids) {
   const [rows] = await db.execute(
     `
-    SELECT l.id, l.lineNo, l.productId, l.product, l.brand, l.model,
+    SELECT l.ticketId, l.id, l.lineNo, l.productId, l.product, l.brand, l.model,
            l.quantity, l.problem, s.serialNumber
     FROM ticket_products l
     LEFT JOIN ticket_product_serials s ON s.ticketProductId = l.id
-    WHERE l.ticketId = ? ORDER BY l.lineNo, s.unitNo
+    WHERE l.ticketId IN (${ids.map(() => '?').join(',')}) ORDER BY l.ticketId, l.lineNo, s.unitNo
   `,
-    [ticket.id],
+    ids,
   )
+  return rows
+}
+
+export async function ticketProducts(db, ticket) {
+  return productLines(ticket, await productRows(db, [ticket.id]))
+}
+
+export async function ticketProductBatch(db, tickets) {
+  if (!tickets.length) return new Map()
+  const rows = await productRows(db, tickets.map(ticket => ticket.id))
+  const groups = Map.groupBy(rows, row => row.ticketId)
+  return new Map(tickets.map(ticket => [ticket.id, productLines(ticket, groups.get(ticket.id) ?? [])]))
+}
+
+function productLines(ticket, rows) {
   // A pre-migration client may still create a flat ticket after the initial backfill.
   if (!rows.length && (ticket.product || ticket.brand || ticket.model)) {
     return [
@@ -35,7 +50,7 @@ export async function ticketProducts(db, ticket) {
     ]
   }
   const lines = new Map()
-  for (const { serialNumber, ...row } of rows) {
+  for (const { ticketId, serialNumber, ...row } of rows) {
     if (!lines.has(row.id)) lines.set(row.id, { ...row, serials: [] })
     if (serialNumber !== null) lines.get(row.id).serials.push(serialNumber)
   }

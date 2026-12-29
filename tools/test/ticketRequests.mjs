@@ -550,14 +550,16 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     const row = tickets.locator('article').filter({ has: page.getByLabel('Actions for ticket ' + id, { exact: true }) })
     for (const layout of ['Grid view', 'List view']) {
       await tickets.getByLabel(layout, { exact: true }).click()
-      for (const width of [360, 1440]) {
+      assert.equal(await row.locator('.row-approval-value').innerText(), 'Approved')
+      assert.equal(await completed.locator('.row-approval-value').innerText(), 'Not approved')
+      for (const width of [320, 360, 768, 1180, 1280, 1440]) {
         await page.setViewportSize({ width, height: 800 })
         await checkBadge(row.locator('.ticket-state'), 'Pending')
         await checkBadge(completed.locator('.ticket-state'), 'Completed')
         assert.ok(await row.evaluate(el => {
-          const cells = [...el.querySelectorAll('.ticket-state,.ticket-priority,time,button[aria-haspopup]')]
+          const cells = [...el.querySelectorAll('.ticket-state,.ticket-priority,.row-approval,time,button[aria-haspopup]')]
           const rects = cells.map(cell => cell.getBoundingClientRect())
-          return cells.length === 4 && cells.every(cell => cell.scrollWidth <= cell.clientWidth + 1) &&
+          return cells.length === 5 && cells.every(cell => cell.scrollWidth <= cell.clientWidth + 1) &&
             rects.every((a, i) => a.left >= 0 && a.right <= innerWidth + 1 &&
               rects.slice(i + 1).every(b => a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom))
         }), layout + ' overlap at ' + width)

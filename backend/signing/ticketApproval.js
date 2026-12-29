@@ -4,7 +4,7 @@ import { requestLabel, serviceLabel } from '../../shared/recordOptions.mjs'
 import { serviceTerms } from '../../frontend/src/serviceTerms.js'
 import { warrantyTerms } from '../../frontend/src/warrantyTerms.js'
 import { amcTerms } from '../../frontend/src/amcTerms.js'
-import { ticketProducts } from '../products/tickets.js'
+import { ticketProductBatch, ticketProducts } from '../products/tickets.js'
 import { ticketTimestamp } from '../readModels.js'
 import { ticketVersion, transaction } from '../recordVersions.js'
 import { agreementRecipient } from './mail.js'
@@ -71,6 +71,44 @@ function reviewOf(ticket, lines) {
   return { summary, consent, hash }
 }
 
+// Creation signatures follow the original customer, even after edits.
+export function signatureCustomer(ticket) {
+  return digest(JSON.stringify([customerKey(ticket), ticket.name]))
+}
+
+// Check one bounded search batch at a time. Never select drawings or link tokens for the register.
+export async function addTicketApprovals(db, rows) {
+  if (!rows.length) return
+  const [records] = await db.query(
+    `SELECT t.id, t.customer, t.historyKey, t.name, t.contact, t.mobile, t.email, t.address,
+            t.createdAt, t.requestType, t.issue, t.product, t.brand, t.model, t.promisedAt,
+            t.invoiceNumber, t.invoiceDate, t.amcType, t.amcNumber, t.amcExpiry,
+            t.approximateServiceCharge, t.advanceAmount, s.customerHash, a.reviewHash, a.signedAt,
+            (a.tokenHash IS NOT NULL AND a.expiresAt > UTC_TIMESTAMP(3)) AS waiting
+       FROM tickets t
+       LEFT JOIN ticket_signatures s ON s.ticketId = t.id
+       LEFT JOIN ticket_approvals a ON a.id = (
+         SELECT lastApproval.id FROM ticket_approvals lastApproval
+         WHERE lastApproval.ticketId = t.id ORDER BY lastApproval.id DESC LIMIT 1
+       )
+       WHERE t.id IN (?) AND (s.ticketId IS NOT NULL OR a.id IS NOT NULL)`,
+    [rows.map(row => row.id)],
+  )
+  const states = new Map()
+  const emailed = []
+  for (const record of records) {
+    if (record.customerHash?.equals(signatureCustomer(record))) states.set(record.id, 'approved')
+    else if (record.signedAt || record.waiting) emailed.push(record)
+  }
+  const products = await ticketProductBatch(db, emailed)
+  for (const record of emailed) {
+    if (record.reviewHash.equals(reviewOf(record, products.get(record.id)).hash)) {
+      states.set(record.id, record.signedAt ? 'approved' : 'waiting')
+    }
+  }
+  for (const row of rows) row.customerApproval = states.get(row.id) ?? 'not-approved'
+}
+
 async function latest(db, id) {
   const [[row]] = await db.execute(
     `SELECT *, expiresAt > UTC_TIMESTAMP(3) AS active FROM ticket_approvals
@@ -114,7 +152,7 @@ export function ticketApprovals(db, hours) {
         'SELECT customerHash FROM ticket_signatures WHERE ticketId = ?',
         [id],
       )
-      const identity = digest(JSON.stringify([customerKey(ticket), ticket.name]))
+      const identity = signatureCustomer(ticket)
       const previous = await latest(connection, id)
       check(
         !original?.customerHash.equals(identity) &&

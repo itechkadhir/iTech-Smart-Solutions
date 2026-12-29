@@ -46,6 +46,7 @@ export default function ServiceTickets({
   const filterCount = [priorities.length, period, requestType].filter(Boolean).length
   const params = { term, ...requestFilter, ...ticketPeriodFilter(filter, period), ...options }
   const list = useTicketList({
+    paused: Boolean(historyCustomer || action || creating),
     enabled: active,
     revision,
     params,
@@ -171,7 +172,10 @@ export default function ServiceTickets({
           onStatusChange={updateTicket}
           onQuote={(ticket, onSaved) => setAction({ mode: 'quote', ticket, onSaved })}
           onReport={ticket => setAction({ mode: 'report', ticket })}
-          onClose={() => setHistoryCustomer(null)}
+          onClose={() => {
+            setHistoryCustomer(null)
+            list.refresh()
+          }}
         />
       )}
       {active && action?.mode === 'quote' && (

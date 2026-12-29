@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 const base = '/api'
 
@@ -80,6 +80,7 @@ export function readOptions(body, signal) {
 export function useRead(path, { enabled = true, params, revision = 0, delay = 0 } = {}) {
   const [result, setResult] = useState(null)
   const [attempt, setAttempt] = useState(0)
+  const refresh = useCallback(() => setAttempt(value => value + 1), [])
   const body = JSON.stringify(params)
   const key = JSON.stringify([path, body, revision])
   useEffect(() => {
@@ -102,9 +103,10 @@ export function useRead(path, { enabled = true, params, revision = 0, delay = 0 
 
   return {
     ...(result?.key === key ? result : {}),
+    refresh,
     retry() {
       setResult(null)
-      setAttempt((value) => value + 1)
+      refresh()
     },
   }
 }

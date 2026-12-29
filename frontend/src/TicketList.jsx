@@ -1,4 +1,4 @@
-import { CalendarDays, CheckCircle2, Clock3, Flag, MessageCircle } from 'lucide-react'
+import { BadgeCheck, CalendarDays, CheckCircle2, CircleDashed, Clock3, Flag, MessageCircle } from 'lucide-react'
 import { TicketActions } from './TicketActions.jsx'
 import CustomerPages from './CustomerPages.jsx'
 import RecordTools from './RecordTools.jsx'
@@ -6,6 +6,19 @@ import './TicketList.css'
 
 const dateFormat = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
 const timeFormat = new Intl.DateTimeFormat('en-US', { hour: '2-digit', minute: '2-digit' })
+
+function CustomerApproval({ state }) {
+  const approved = state === 'approved'
+  const Icon = approved ? BadgeCheck : CircleDashed
+  return (
+    <span className="row-approval">
+      <span className="row-approval-label">Customer approval</span>
+      <span className="row-approval-value" data-approved={approved}>
+        <Icon size={15} aria-hidden="true" />{approved ? 'Approved' : 'Not approved'}
+      </span>
+    </span>
+  )
+}
 
 function TicketRow({ ticket, grid, onViewTickets, onAction }) {
   const displayName = ticket.name.trim() || 'Unnamed customer'
@@ -38,6 +51,7 @@ function TicketRow({ ticket, grid, onViewTickets, onAction }) {
             <span className="ticket-priority" data-priority={ticket.priority}>
               <Flag size={15} aria-hidden="true" />{ticket.priority || 'Priority not set'}
             </span>
+            <CustomerApproval state={ticket.customerApproval} />
           </div>
         </>
       ) : (
@@ -54,6 +68,7 @@ function TicketRow({ ticket, grid, onViewTickets, onAction }) {
         {ticket.status === 'Completed' && <CheckCircle2 aria-hidden="true" size={15} />}
         {ticket.status}
       </span>
+      {!grid && <CustomerApproval state={ticket.customerApproval} />}
       <TicketActions ticket={ticket} onViewTickets={onViewTickets} onAction={onAction} />
     </article>
   )
@@ -80,7 +95,7 @@ export default function TicketList({ list, tools, ...actions }) {
         {!grid && rows?.length > 0 && (
           <div className="ticket-columns" aria-hidden="true">
             <span>Ticket Number</span><span>Customer</span><span>Issue</span><span>Date &amp; time</span>
-            <span>Priority</span><span>Status</span><span>Actions</span>
+            <span>Priority</span><span>Status</span><span>Customer approval</span><span>Actions</span>
           </div>
         )}
         {rows?.map(row => (

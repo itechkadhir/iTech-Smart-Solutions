@@ -56,6 +56,12 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     post({ token, ...body }, site.origin))
   const token = () => outbox.at(-1).text.match(/#(approval\.[\w-]{43})/)[1]
   const detail = async id => (await fetch(app.origin + '/api/tickets/' + encodeURIComponent(id) + '?view=history')).json()
+  const approval = async id => {
+    const response = await fetch(app.origin + '/api/tickets/search', post({ batch: 1, includeApproval: true }, app.origin))
+    const row = (await response.json()).rows.find(row => row.id === id)
+    assert.ok(!Object.keys(row).some(key => /strokes|token|hash|signature/i.test(key)))
+    return row.customerApproval
+  }
   const add = async (id, type, email) => {
     await admin.execute(`INSERT INTO tickets (id,customer,name,contact,mobile,email,address,department,
       priority,requestType,product,brand,model,issue,date,status) VALUES (?,?, 'Demo','Demo','9999999999',?,
@@ -74,6 +80,10 @@ await stage(async ({ admin, host, serve, hostPool }) => {
       const version = await add(id, type, email)
       if (i === 0) await page.goto(app.origin + '/#tickets')
       else await page.reload()
+      const badge = page.locator('.ticket-rows article').filter({
+        has: page.getByLabel('Actions for ticket ' + id, { exact: true }),
+      }).locator('.row-approval-value')
+      assert.equal(await badge.innerText(), 'Not approved')
       await chooseTicketAction(page, id, 'View Tickets')
       const panel = page.locator('.oc-approval')
       await panel.getByText(/Not approved/).waitFor()
@@ -85,6 +95,13 @@ await stage(async ({ admin, host, serve, hostPool }) => {
       assert.ok(mail.subject.includes(id) && mail.html.includes(id))
       assert.equal(mail.html.includes('Minimum service charge'), i === 0)
       assert.ok((await detail(id)).ticketApproval.pending)
+      assert.equal(await approval(id), 'waiting')
+      if (i === 1) {
+        const refreshed = page.waitForResponse(r => r.url().endsWith('/api/tickets/search'))
+        await page.getByLabel('Close history', { exact: true }).click()
+        await refreshed
+        assert.equal(await badge.innerText(), 'Not approved')
+      }
       const key = token()
       assert.equal((await call('sign', key, ink)).status, 400)
       const customer = await browser.newPage()
@@ -112,11 +129,17 @@ await stage(async ({ admin, host, serve, hostPool }) => {
       assert.equal(saved.status, 'Pending')
       assert.equal(saved.ticketApproval.signer, ink.name)
       assert.ok(saved.ticketApproval.strokes.length)
+      assert.equal(await approval(id), 'approved')
+      if (i === 1) {
+        await badge.filter({ hasText: /^Approved$/ }).waitFor({ timeout: 20000 })
+        await chooseTicketAction(page, id, 'View Tickets')
+      }
       await pdf(page, 'Approved')
       if (!i) {
         await panel.getByText(/Approved ·/).waitFor({ timeout: 20000 })
       }
       await page.reload()
+      assert.equal(await badge.innerText(), 'Approved')
       await chooseTicketAction(page, id, 'View Tickets')
       await panel.getByRole('button', { name: 'View signature' }).click()
       await page.locator('.signature-preview polyline').first().waitFor()
@@ -144,6 +167,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
       if (test === 'correct') {
         assert.equal((await call('correct', key, { reason: 'Please revise' })).status, 200)
         assert.equal((await detail(test)).ticketApproval.correction, 'Please revise')
+        assert.equal(await approval(test), 'not-approved')
       } else if (test === 'changed') {
         await admin.execute("UPDATE tickets SET issue='Changed' WHERE id=?", [test])
       } else if (test === 'expired') {
@@ -153,6 +177,9 @@ await stage(async ({ admin, host, serve, hostPool }) => {
       } else {
         const signed = await Promise.all([call('sign', key, ink), call('sign', key, ink)])
         assert.deepEqual(signed.map(r => r.status).sort(), [200, 410])
+        assert.equal(await approval(test), 'approved')
+        await admin.execute("UPDATE tickets SET issue='Revised after approval' WHERE id=?", [test])
+        assert.equal(await approval(test), 'not-approved')
       }
       assert.equal((await call('sign', key, ink)).status, 410)
     }

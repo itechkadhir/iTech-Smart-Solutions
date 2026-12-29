@@ -139,7 +139,30 @@
 }
 
 .ticket-register > .results[data-view="list"] .ticket-rows {
-  --columns: minmax(163px, 21fr) 16fr 17fr minmax(108px, 14fr) minmax(78px, 10fr) minmax(125px, 14fr) minmax(70px, 8fr);
+  --columns: minmax(163px, 20fr) 15fr 16fr minmax(108px, 12fr) minmax(78px, 8fr) minmax(125px, 12fr) minmax(134px, 13fr) minmax(70px, 7fr);
+}
+
+.ticket-register .row-approval,
+.ticket-register .row-approval-value {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--badge-text-size);
+  color: var(--muted);
+}
+
+.ticket-register .row-approval { flex-basis: 100%; flex-wrap: wrap; }
+.ticket-register .row-approval-value { font-weight: 640; white-space: nowrap; }
+.ticket-register .row-approval-value[data-approved="true"] { color: var(--accent); }
+
+@container (min-width: 911px) {
+  .ticket-register [data-view="list"] .row-approval-label {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
 }
 
 .ticket-register .ticket-columns { --track: var(--ticket-mint); }
@@ -355,6 +378,7 @@
     padding: var(--table-mobile-padding);
     gap: 6px;
   }
+  .ticket-register [data-view="list"] .row-approval { grid-column: 1 / -1; }
   .ticket-person { grid-area: person; gap: 8px; }
   .ticket-issue { grid-area: issue; }
   .ticket-priority { grid-area: priority; }

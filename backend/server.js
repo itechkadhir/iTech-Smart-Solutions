@@ -6,7 +6,6 @@ import express from 'express'
 import mysql from 'mysql2/promise'
 import { deleteCustomerHistory, existingCustomerIds, insertCustomers } from './customerLookup.js'
 import { recentTickets, searchCustomers, searchTickets, ticketHistory, ticketPage } from './search.js'
-import { customerKey } from '../shared/customerKey.mjs'
 import {
   recordPageSize,
   onCallRequest,
@@ -30,7 +29,7 @@ import { resolveTicketProducts, saveTicket, ticketProducts } from './products/ti
 import { sameReportProducts, validateReport } from './serviceReports.js'
 import { reportState, signedReport } from './reportSignatures.js'
 import { loadEngineer, updateEngineer } from './ticketEngineer.js'
-import { ticketApprovalStatus } from './signing/ticketApproval.js'
+import { addTicketApprovals, signatureCustomer, ticketApprovalStatus } from './signing/ticketApproval.js'
 import { amcCoverage } from './amcCoverage.js'
 import { isAmc, unverifiedAmc } from '../frontend/src/amcCoverage.js'
 import { registerReceipts } from './productReceipts.js'
@@ -400,7 +399,9 @@ app.post('/api/tickets/search', async (req, res) => {
   for (const key of ['from', 'until']) {
     if (req.body?.[key]) search[key] = timestamp(req.body[key])
   }
-  res.json(await searchTickets(db, search, formatTicket))
+  const result = await searchTickets(db, search, formatTicket)
+  if (req.body?.includeApproval === true && result.rows) await addTicketApprovals(db, result.rows)
+  res.json(result)
 })
 
 app.post('/api/tickets/page', async (req, res) => {
@@ -419,11 +420,6 @@ app.post('/api/tickets/history', async (req, res) => {
     .map(row => ({ ...row, date: ticketTimestamp(row.date) }))
   res.json(options.paged || options.batch ? { ...result, rows } : rows)
 })
-
-// A ticket can be reassigned. Never show its original signature under another customer.
-function signatureCustomer(ticket) {
-  return createHash('sha256').update(JSON.stringify([customerKey(ticket), ticket.name])).digest()
-}
 
 app.get('/api/tickets/:id', async (req, res) => {
   const query = req.query.view === 'history'
