@@ -1,4 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs'
+import { quotationColors } from '../frontend/src/quotationDefinition.js'
 import { createRequire } from 'node:module'
 import { getDocument } from '../frontend/node_modules/pdfjs-dist/legacy/build/pdf.mjs'
 const { PDFDocument, StandardFonts, rgb } = createRequire(
@@ -27,8 +28,9 @@ const doc = await PDFDocument.create()
 const regular = await doc.embedFont(StandardFonts.TimesRoman)
 const bold = await doc.embedFont(StandardFonts.TimesRomanBold)
 const page = doc.addPage([595.28, 841.89])
-const edge = rgb(0.65, 0.72, 0.69),
-  tint = rgb(0.86, 0.925, 0.9)
+const color = hex => rgb(...Array.from(Buffer.from(hex.slice(1), 'hex'), channel => channel / 255))
+const edge = color(quotationColors.border)
+const tint = color(quotationColors.bandFill)
 const width = 595.28,
   margin = 44,
   gap = 16,

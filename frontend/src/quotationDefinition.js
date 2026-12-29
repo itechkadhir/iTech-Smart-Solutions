@@ -4,13 +4,13 @@ import { letterhead, money } from './reportDefinition.js'
 const day = (value) => (value ? value.split('-').reverse().join('/') : '—')
 const label = (text) => ({ text, bold: true, fontSize: 12, decoration: 'underline', marginBottom: 5 })
 const rupee = { text: '₹', font: 'Currency' }
-const panelFill = '#f7faf9'
-const bandFill = '#dcece6'
+export const quotationColors = { panelFill: '#f1f6fc', bandFill: '#c3daf1', border: '#799aba' }
+const { panelFill, bandFill, border } = quotationColors
 const grid = {
   hLineWidth: () => 0.65,
   vLineWidth: () => 0.65,
-  hLineColor: () => '#a8b8b2',
-  vLineColor: () => '#a8b8b2',
+  hLineColor: () => border,
+  vLineColor: () => border,
   paddingLeft: () => 4,
   paddingRight: () => 4,
   paddingTop: () => 2,

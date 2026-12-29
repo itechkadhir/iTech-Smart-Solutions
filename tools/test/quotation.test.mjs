@@ -61,7 +61,15 @@ test('quotation PDF shows references, black text and tax split without designati
   assert.equal(defaultStyle.color,'black')
   assert.equal(content[0].columns[0].image,'logo')
   const [customer, , details] = content[2].table.body[0]
-  assert.ok(customer.fillColor && customer.fillColor === details.fillColor)
+  assert.equal(customer.fillColor, '#f1f6fc')
+  assert.equal(details.fillColor, customer.fillColor)
+  assert.ok(content[4].table.body[0].every(cell => cell.fillColor === '#c3daf1'))
+  const summary = content[5].columns[1]
+  assert.equal(summary.layout.fillColor(summary.table.body.length - 1), '#c3daf1')
+  for (const { layout } of [content[2], content[4], summary]) {
+    assert.equal(layout.hLineColor(), '#799aba')
+    assert.equal(layout.vLineColor(), '#799aba')
+  }
   const right = JSON.stringify(details)
   assert.equal(content[5].columns[0].text, '')
   for (const hidden of ['Payment Terms', 'Notes', q.terms, q.notes]) {
