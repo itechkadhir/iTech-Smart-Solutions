@@ -90,6 +90,17 @@ await stage(async ({ admin, host, serve, hostPool }) => {
       await section.locator('summary').click()
     }
     assert.equal(await view.locator('details[open]').count(), 2)
+    const originalSize = page.viewportSize()
+    for (const width of [320, 768, 1440]) {
+      await page.setViewportSize({ width, height: 568 })
+      assert.ok(await sections.evaluateAll(panels => panels.every(panel => {
+        const [left, right] = panel.querySelectorAll('dd')
+        const stacked = left.getBoundingClientRect().top !== right.getBoundingClientRect().top
+        return parseFloat(getComputedStyle(panel).borderTopWidth) > 0 &&
+          panel.scrollWidth <= panel.clientWidth + 1 && stacked === (innerWidth === 320)
+      })), 'View Product borders and field layout at ' + width)
+    }
+    await page.setViewportSize(originalSize)
     await button('Close').click()
     await filter.selectOption('')
     await search.fill('')
