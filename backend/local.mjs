@@ -30,6 +30,7 @@ const signing = existsSync(signingFile) ? parseEnv(readFileSync(signingFile, 'ut
 
 Object.assign(process.env, {
   PORT: '3101',
+  ITECH_NETWORK_BRIDGE: '1',
   ITECH_DEMO_BRIDGE: existsSync(new URL('../tools/.stage/demo-enabled', import.meta.url)) ? '1' : '0',
   SIGNING_ENABLED: 'true',
   SIGNING_PORT: '3112',

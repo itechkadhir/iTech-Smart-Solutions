@@ -759,9 +759,11 @@ app.use((error, req, res, next) => {
 })
 
 await db.query('SELECT 1')
-const handler = PORT === '3101' && process.env.ITECH_DEMO_BRIDGE === '1'
-  ? (await import('./demoBridge.js')).withDemo(app)
-  : app
+const handler = PORT === '3101' && process.env.ITECH_NETWORK_BRIDGE === '1'
+  ? (await import('./networkBridge.js')).withNetwork(app, signatures?.signingSite)
+  : PORT === '3101' && process.env.ITECH_DEMO_BRIDGE === '1'
+    ? (await import('./demoBridge.js')).withDemo(app)
+    : app
 const listener = handler.listen(Number(PORT), '127.0.0.1', (error) => {
   if (error) throw error
   console.log('Local API listening on port ' + PORT)

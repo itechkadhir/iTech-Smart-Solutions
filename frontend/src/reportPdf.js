@@ -20,7 +20,7 @@ pdfMake.addFonts({
 })
 
 function output({ amcVersion, ...body }) {
-  if (globalThis.location?.hostname === 'itech-smart-solutions-dev.nitheenkumar042.workers.dev') {
+  if (globalThis.document?.documentElement.dataset.itechDemo === 'true') {
     body.watermark = { text: 'DEMO ONLY', opacity: 0.12 }
   }
   const pdf = pdfMake.createPdf(body)

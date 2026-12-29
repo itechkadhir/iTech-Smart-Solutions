@@ -1,5 +1,9 @@
 # iTech public demo
 
+This is the archived demo setup. The active development Worker uses the
+[network-restricted local app](development-network.md). Starting the sample
+database alone does not switch the hosted app back to the demo.
+
 Only the development Worker uses this configuration. The demo has no login.
 Visitors share the sample records and can edit and delete them. Use fictitious
 names, test signatures and example.invalid email addresses. All email delivery

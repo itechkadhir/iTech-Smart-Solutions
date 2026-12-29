@@ -15,7 +15,8 @@ export async function startSigning(db, env, listeners = []) {
   const transfers = liveTransfers(db, config)
   const warranty = {}
   if (!config.preview) config.warranty = warranty
-  const server = publicSite(transfers, config).listen(port, '127.0.0.1')
+  const signingSite = publicSite(transfers, config)
+  const server = signingSite.listen(port, '127.0.0.1')
   await once(server, 'listening')
   listeners.push(server)
   if (!config.preview) warranty.origin = () => server.listening ? config.origin : null
@@ -48,5 +49,5 @@ export async function startSigning(db, env, listeners = []) {
       console.warn('Wi-Fi signing unavailable. Check the address and certificate. Using local preview.')
     }
   }
-  return Object.assign(staffRoutes(transfers, env), { warranty })
+  return Object.assign(staffRoutes(transfers, env), { warranty, signingSite })
 }

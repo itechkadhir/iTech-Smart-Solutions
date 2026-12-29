@@ -40,7 +40,9 @@ export default {
     const result = new Response(reply.body, { status: reply.status, headers })
     if (!headers.get('Content-Type')?.startsWith('text/html')) return result
     result.headers.set('Cache-Control', 'no-store')
-    return new HTMLRewriter().on('body', {
+    return new HTMLRewriter().on('html', {
+      element(html) { html.setAttribute('data-itech-demo', 'true') },
+    }).on('body', {
       element(body) {
         body.prepend('<aside style="background:#fff3cd;color:#362b00;text-align:center;font:600 13px/1.4 system-ui;padding:5px">Public demo · Shared sample data · Email is simulated · Use fictional details and test signatures only</aside>', { html: true })
       },

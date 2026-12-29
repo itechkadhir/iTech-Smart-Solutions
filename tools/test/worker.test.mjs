@@ -11,7 +11,7 @@ const post = { method: 'POST', headers: { 'Content-Type': 'application/json' }, 
 
 test('demo is isolated from the original limited entry point', async () => {
   const file = new URL('../../frontend/wrangler.dev.jsonc', import.meta.url)
-  assert.equal(JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, '')).main, './worker.demo.js')
+  assert.equal(JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, '')).main, './worker.network.js')
   let calls = 0
   const binding = { fetch() { calls++; return Response.json({}) } }
   for (const [path, options] of [
