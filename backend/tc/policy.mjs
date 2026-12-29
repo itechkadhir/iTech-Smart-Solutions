@@ -95,7 +95,8 @@ export function apply(state, action) {
   } catch {
     requireThat(false)
   }
-  requireThat(next.tasks.length <= 2000 && next.lists.length <= 100, 422)
+  // A deleted parent hides its subtasks even when they have no deletedAt of their own.
+  requireThat(visibleTasks(next).length <= 2000 && next.lists.length <= 100, 422)
   const byId = new Map(next.tasks.map((task) => [task.id, task]))
   for (const t of next.tasks) {
     requireThat(t.repeat === 'none' || t.due || t.schedule)

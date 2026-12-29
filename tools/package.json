@@ -25,6 +25,7 @@
     "test:p3": "node --test test/sharedReads.test.mjs && node test/p3.mjs",
     "test:p3a": "node --test test/taskSaves.test.mjs && node test/taskReliability.mjs",
     "test:p3b": "node --test ../shared/tc/model.test.mjs && node test/calendarValidation.mjs && node test/dashboardMidnight.mjs",
+    "test:p3c": "node --test test/taskStorage.test.mjs && node test/taskStorage.mjs",
     "test": "node --test ../shared/tc/model.test.mjs test/zone.test.mjs && node test/run.mjs"
   },
   "devDependencies": {

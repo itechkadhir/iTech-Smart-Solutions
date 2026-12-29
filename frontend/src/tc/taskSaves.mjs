@@ -56,6 +56,13 @@ async function persist(adapter, previous, action) {
   } catch (error) {
     stale = error.code === 'conflict'
     if (error.code === 'paused') return { board: previous, error: 'Not saved. Please try again.' }
+    if (error.status === 422 && (action.type === 'new-list' || action.type === 'add-task' ||
+        (action.type === 'set-complete' && action.done))) {
+      const message = action.type === 'new-list'
+        ? 'This board has reached the limit of 100 lists. Remove an empty list before retrying.'
+        : 'This board has reached the limit of 2,000 tasks, including completed tasks and subtasks.'
+      return { board: previous, error: message }
+    }
     // Only the server knows whether a reopened task already has a successor.
     if (error.status === 400 && action.type === 'set-complete' && action.done) {
       const task = previous.tasks.find(item => item.id === action.id)

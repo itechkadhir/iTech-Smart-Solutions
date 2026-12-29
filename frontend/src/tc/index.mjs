@@ -3,6 +3,7 @@ import {
   reduce,
   openStars,
   tasksIn,
+  isListEmpty,
   weekSegments,
   today,
   MIN_TASK_DATE,
@@ -684,7 +685,7 @@ export async function mountTasksCalendar(
     const choices = [['', 'List actions'], ['calendar', 'Calendar']]
     if (canWrite && l) {
       choices.push(['rename', 'Rename list'])
-      if (!state.tasks.some(t => t.listId === l.id)) choices.push(['remove', 'Remove empty list'])
+      if (isListEmpty(state, l.id)) choices.push(['remove', 'Remove empty list'])
     }
     const menu = select(choices, '')
     menu.setAttribute('aria-label', 'List actions')

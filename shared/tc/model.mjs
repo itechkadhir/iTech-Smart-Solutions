@@ -113,6 +113,8 @@ export function visibleTasks({ tasks, lists }) {
 }
 export const tasksIn = (s, listId) =>
   visibleTasks(s).filter((t) => t.listId === listId)
+// Always check the whole list, including completed tasks, regardless of view filters.
+export const isListEmpty = (state, listId) => tasksIn(state, listId).length === 0
 export function openStars(s) {
   const stars = new Set(s.stars)
   return visibleTasks(s).filter((t) => stars.has(t.id) && !isDone(t))
@@ -224,10 +226,7 @@ export function reduce(s, a, now = new Date().toISOString()) {
       break
     case 'remove-list':
       list(a.id)
-      assert(
-        !d.tasks.some((t) => t.listId === a.id),
-        'Only completely empty lists can be removed.',
-      )
+      assert(isListEmpty(d, a.id), 'Only completely empty lists can be removed.')
       d.lists = d.lists.filter((x) => x.id !== a.id)
       break
     case 'reorder-list':
