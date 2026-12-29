@@ -14,6 +14,7 @@ import ProductSearch from './ProductSearch.jsx'
 import { request, useRead } from './useRecords.js'
 import { selectTax } from './reportPricing.js'
 import { newItem, newQuotation, productAmounts, quoteTotals } from './quotation.js'
+import { priceRevision } from '../../shared/quotationPricing.mjs'
 import { quotationOutput } from './quotationOutput.js'
 import './NewTicket.css'
 import './TicketCreate.css'
@@ -164,6 +165,7 @@ export default function Quotation({ active, ticket, onClose }) {
   const [error, setError] = useState('')
   const [refresh, setRefresh] = useState(0)
   const [revision, setRevision] = useState(0)
+  const [original, setOriginal] = useState(null)
   const [dirty, setDirty] = useState(false)
   const [notice, setNotice] = useState('')
   const [autofilled, setAutofilled] = useState(Boolean(ticket))
@@ -178,7 +180,10 @@ export default function Quotation({ active, ticket, onClose }) {
     setError('')
     setNotice('')
     setDirty(true)
-    setDraft(previous => ({ ...previous, signature: undefined, ...patch }))
+    setDraft(previous => {
+      const next = { ...previous, signature: undefined, ...patch }
+      return 'items' in patch || 'discount' in patch ? priceRevision(next, original) : next
+    })
   }
 
   function unlink(id = draft.ticketId) {
@@ -201,15 +206,16 @@ export default function Quotation({ active, ticket, onClose }) {
   }
 
   function openQuote(quote, version, link) {
-    const { totalPaise, ...editable } = quote
+    const editable = { ...quote }
     if (link) {
       editable.linkedNumber = link.id
       editable.ticketKey = link.ticketKey
       editable.ticketDate ??= link.ticketDate
     }
-    if (totalPaise != null) {
+    if (version === 0 && quote.id.startsWith('legacy-')) {
       editable.items = quote.items.map(item => ({ ...item, id: crypto.randomUUID() }))
     }
+    setOriginal(quote)
     setDraft(editable)
     setRevision(version)
     setCustomer(null)
@@ -222,7 +228,10 @@ export default function Quotation({ active, ticket, onClose }) {
   function closeEditor() {
     if (busy || (dirty && !window.confirm('Discard unsaved changes to this quotation?'))) return
     if (ticket) onClose()
-    else setDraft(null)
+    else {
+      setDraft(null)
+      setOriginal(null)
+    }
   }
 
   function field(key, label, options = {}) {
@@ -272,6 +281,7 @@ export default function Quotation({ active, ticket, onClose }) {
         })
         if (ticket) return onClose(draft.number)
         setDraft(null)
+        setOriginal(null)
         setRefresh(value => value + 1)
         setDirty(false)
         setNotice('Quotation ' + draft.number + ' saved.')

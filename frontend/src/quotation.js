@@ -1,6 +1,6 @@
 import { unitAmounts } from './reportPricing.js'
 import { currency, formatTotals, parsePrice } from './reportAmounts.js'
-import { reverseAmounts } from '../../shared/quotationPricing.mjs'
+import { pricingVersion, reverseAmounts } from '../../shared/quotationPricing.mjs'
 
 export const company = [
   'iTech Smart Solutions India (P) Ltd.',
@@ -22,7 +22,7 @@ export function newQuotation() {
   today.setUTCDate(today.getUTCDate() + 30)
   const id = crypto.randomUUID()
   return {
-    id, number: 'Q-' + date.replaceAll('-', '') + '-' + id.slice(0, 6).toUpperCase(),
+    id, pricingVersion, number: 'Q-' + date.replaceAll('-', '') + '-' + id.slice(0, 6).toUpperCase(),
     date, valid: today.toISOString().slice(0, 10), subject: '', reference: '',
     name: '', contact: '', address: '', mobile: '', email: '', gst: '',
     items: [newItem()], discount: '',
@@ -44,26 +44,55 @@ export function earlierDraft(quote) {
   }
 }
 
-export function productAmounts(item) {
-  const quantity = Number(item.quantity)
-  if (!Number.isSafeInteger(quantity) || quantity < 1) return null
-  if (item.inclusiveAmount !== undefined) {
-    const gross = parsePrice(item.inclusiveAmount)
-    if (gross === null) return null
-    return { ...item, ...reverseAmounts(gross, quantity, item.igst || item.sgst, item.cgst), gross }
+// Inclusive prices supply the total GST. Split it once, assigning any odd
+// paisa to SGST. A discount on another product must not disturb this split.
+function lineTaxes(row, base, exactTax) {
+  const { sgst, cgst, igst = 0 } = row
+  const inclusive = row.inclusiveAmount !== undefined || row.inclusive
+  const combined = exactTax ?? Math.round(base * (sgst + cgst + igst) / 100)
+  const taxes = []
+  for (const key of ['sgst', 'cgst', 'igst']) {
+    const rate = row[key]
+    if (!rate) continue
+    let value = Math.round(base * rate / 100)
+    if (inclusive) {
+      value = sgst && cgst
+        ? (key === 'sgst' ? Math.ceil(combined / 2) : Math.floor(combined / 2))
+        : combined
+    }
+    taxes.push([key.toUpperCase() + ' (' + rate + '%)', value])
   }
-  const price = parsePrice(item.price || '0')
-  if (price === null) return null
-  const unit = item.inclusive ? unitAmounts({ ...item, sgst: item.igst || item.sgst, price: item.price || '0' }).base : price
-  const amount = unit * quantity
-  const gross = item.inclusive ? price * quantity
-    : amount + Math.round(amount * (item.igst || item.sgst) / 100) + Math.round(amount * item.cgst / 100)
-  return { ...item, unit, amount, gross }
+  return taxes
 }
 
-export function quoteTotals({ items, discount, id, totalPaise }) {
+export function productAmounts(item, perLine = true) {
+  const quantity = Number(item.quantity)
+  if (!Number.isSafeInteger(quantity) || quantity < 1) return null
+  const { sgst, cgst, igst = 0 } = item
+  if (perLine && (![sgst, cgst].every(rate => [0, 9, 18].includes(rate)) ||
+      sgst + cgst > 18 || (igst !== 0 && (igst !== 18 || sgst || cgst)))) return null
+  const reversed = item.inclusiveAmount !== undefined
+  const price = parsePrice(reversed ? item.inclusiveAmount : item.price || '0')
+  if (price === null || (reversed && item.inclusive)) return null
+  if (reversed || (perLine && item.inclusive)) {
+    const gross = reversed ? price : price * quantity
+    if (!Number.isSafeInteger(gross * 118)) return null
+    const amounts = reverseAmounts(gross, quantity, igst || sgst, cgst)
+    return { ...item, ...amounts, gross, price: reversed ? amounts.price : item.price,
+      taxes: lineTaxes(item, amounts.amount, amounts.tax) }
+  }
+  const unit = item.inclusive ? unitAmounts({ ...item, sgst: igst || sgst, price: item.price || '0' }).base : price
+  const amount = unit * quantity
+  if (!Number.isSafeInteger(amount * 118)) return null
+  const taxes = lineTaxes(item, amount)
+  const gross = item.inclusive ? price * quantity : taxes.reduce((sum, [, tax]) => sum + tax, amount)
+  return { ...item, unit, amount, gross, taxes }
+}
+
+export function quoteTotals({ items, discount, id, totalPaise, pricingVersion: version }) {
+  const perLine = version === pricingVersion || (version == null && !id && totalPaise == null)
   const rebate = parsePrice(discount || '0')
-  const rows = items.map(productAmounts)
+  const rows = items.map(item => productAmounts(item, perLine))
   if (rows.includes(null) || rebate === null) return { error: 'Enter whole quantities and amounts with up to two decimal places.' }
   const subtotal = rows.reduce((sum, row) => sum + row.amount, 0)
   if (!Number.isSafeInteger(subtotal * 118)) return { error: 'The quotation amount is too large.' }
@@ -75,15 +104,20 @@ export function quoteTotals({ items, discount, id, totalPaise }) {
   const groups = new Map()
   for (const row of rows) {
     running += row.amount
-    const target = subtotal
-      ? Number((BigInt(running) * BigInt(taxable) + BigInt(subtotal) / 2n) / BigInt(subtotal))
-      : 0
+    const target = !rebate ? running
+      : Number((BigInt(running) * BigInt(taxable) + BigInt(subtotal) / 2n) / BigInt(subtotal))
+    const base = target - allocated
+    // Unversioned saved quotes used grouped rounding, and the earliest
+    // records used per-unit taxes. Reprints retain both original policies.
     const reversed = row.inclusiveAmount !== undefined
-    const legacy = !rebate && !reversed && !row.igst && id?.startsWith('legacy-')
-    if (legacy) {
-      for (const [label, value] of unitAmounts({ ...row, price: row.price || '0' }).taxes) {
+    const perUnit = !perLine && !rebate && !reversed && !row.igst && id?.startsWith('legacy-')
+    if (!perUnit) allocated = target
+    if (perLine || perUnit || (reversed && !rebate)) {
+      const taxes = perUnit ? unitAmounts({ ...row, price: row.price || '0' }).taxes
+        : base === row.amount || !rebate ? row.taxes : lineTaxes(row, base)
+      for (const [label, value] of taxes) {
         const group = groups.get(label) ?? { label, base: 0, rate: 0, amount: 0 }
-        group.amount += value * Number(row.quantity)
+        group.amount += perUnit ? value * Number(row.quantity) : value
         groups.set(label, group)
       }
       continue
@@ -93,21 +127,14 @@ export function quoteTotals({ items, discount, id, totalPaise }) {
       if (!rate) continue
       const label = key.toUpperCase() + ' (' + rate + '%)'
       const group = groups.get(label) ?? { label, base: 0, rate, amount: 0 }
-      if (reversed && !rebate) {
-        // Keep the entered total exact. Assign an odd paisa to SGST.
-        group.amount += row.sgst && row.cgst
-          ? (key === 'sgst' ? Math.ceil(row.tax / 2) : Math.floor(row.tax / 2))
-          : row.tax
-      } else {
-        group.base += target - allocated
-      }
+      group.rate = rate
+      group.base += base
       groups.set(label, group)
     }
-    allocated = target
   }
   const taxes = [...groups.values()].map(({ label, rate, base, amount }) => [label, amount + Math.round(base * rate / 100)])
   const tax = taxes.reduce((sum, [, value]) => sum + value, 0)
-  const adjustment = totalPaise == null ? 0 : Number(totalPaise) - taxable - tax
+  const adjustment = perLine || totalPaise == null ? 0 : Number(totalPaise) - taxable - tax
   if (adjustment) taxes.push(['Original adjustment', adjustment])
   const totals = formatTotals(taxable, tax + adjustment)
   return {

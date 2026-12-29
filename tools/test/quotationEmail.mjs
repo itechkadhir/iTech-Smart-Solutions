@@ -2,9 +2,26 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { chromium } from 'playwright-core'
 import { stage } from './stage.mjs'
-import { newQuotation } from '../../frontend/src/quotation.js'
+import { newItem, newQuotation } from '../../frontend/src/quotation.js'
+import { getDocument } from '../../frontend/node_modules/pdfjs-dist/legacy/build/pdf.mjs'
 
 const nodemailer = createRequire(new URL('../../backend/package.json', import.meta.url))('nodemailer')
+
+async function checkAttachment(bytes, tax, total) {
+  const task = getDocument({ data: new Uint8Array(bytes), verbosity: 0 })
+  try {
+    const document = await task.promise
+    const page = await document.getPage(1)
+    const { items } = await page.getTextContent()
+    const text = items.map((item) => item.str).join('').replace(/[\s₹]/g, '')
+    assert.equal(text.match(/118\.03/g)?.length, 2)
+    for (const component of ['SGST', 'CGST']) assert.ok(text.includes(component + '(9%)' + tax))
+    assert.ok(text.includes('GrandTotal' + total))
+    assert.ok(text.includes('SampleSignatory'))
+  } finally {
+    await task.destroy()
+  }
+}
 
 Object.assign(process.env, {
   AGREEMENT_SMTP_HOST: 'smtp.example.invalid',
@@ -52,7 +69,9 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     "INSERT INTO tickets (id,customer,name,contact,mobile,email,address,gst,department,priority,requestType,product,brand,model,issue,date,status) VALUES (?,?,?,?,'9000000000',?,?,'GST123','IT','Normal','Product sales','','','','Microtek Inverter','2026-12-28 04:30:00','Pending')",
     [quote.ticketId, quote.ticketCustomer, quote.name, quote.contact, quote.email, quote.address],
   )
-  Object.assign(quote.items[0], { name: 'Microtek Inverter', price: '5800' })
+  quote.items = ['Microtek Inverter', 'Battery'].map((name) => ({
+    ...newItem(), name, price: '100.03',
+  }))
   const path = '/' + quote.id + '/email'
   const save = async (revision) => {
     const res = await post('', { quote, revision })
@@ -142,7 +161,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     )
     await modal.getByText('Page 1 of 2').waitFor()
     assert.equal(await modal.locator('input[name=to]').inputValue(), quote.email)
-    assert.match(await modal.locator('textarea').inputValue(), /6,844\.00/)
+    assert.match(await modal.locator('textarea').inputValue(), /₹236\.06 including GST/)
     assert.ok(await modal.getByText('Authorized signature & seal').isVisible())
     if (process.env.EMAIL_SCREEN) await page.screenshot({ path: process.env.EMAIL_SCREEN })
     await button('Next PDF page').click()
@@ -178,6 +197,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     assert.equal(mail.attachments.length, 1)
     assert.equal(mail.attachments[0].filename, 'Quotation-Q-2026-0142.pdf')
     assert.ok(bytes.equals(mail.attachments[0].content))
+    await checkAttachment(mail.attachments[0].content, '18.00', '236.06')
     // Serialize the message with the production mail library, without opening a network socket.
     const stream = nodemailer.createTransport({ streamTransport: true, buffer: true })
     const { message, envelope } = await stream.sendMail(mail)
@@ -223,6 +243,29 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     await modal.getByText(/needs an authorized signature/).waitFor()
     assert.equal(await button('Send Email').count(), 0)
     await button('Close').click()
+
+    // A signed quote saved before per-line GST must still send its original total.
+    const previous = { ...rest, id: crypto.randomUUID(), number: 'Q-HISTORICAL' }
+    delete previous.pricingVersion
+    await admin.execute(
+      "INSERT INTO quotation_records (id,quoteNumber,details,searchText) VALUES (?,?,?,'')",
+      [previous.id, previous.number, JSON.stringify(previous)],
+    )
+    await page.reload()
+    const olderPreview = page.waitForResponse(
+      (r) => r.url().endsWith('/' + previous.id + '/email/preview') && r.ok(),
+    )
+    await page.getByLabel('Actions for quotation ' + previous.number, { exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Send Email', exact: true }).click()
+    const historicalBytes = await (await olderPreview).body()
+    assert.match(await modal.locator('textarea').inputValue(), /₹236\.08 including GST/)
+    await button('Send Email').click()
+    await modal.getByText(/Mail server accepted the email/).waitFor()
+    assert.equal(sent.length, 3)
+    assert.match(sent[2].text, /₹236\.08 including GST/)
+    assert.ok(historicalBytes.equals(sent[2].attachments[0].content))
+    await checkAttachment(historicalBytes, '18.01', '236.08')
+    console.log('PASS current and historical rounding in quotation email text and exact signed PDFs')
     console.log(
       'Quotation email, exact signed attachment, preview pages, responsive layout, rejection, resend and revision checks passed',
     )

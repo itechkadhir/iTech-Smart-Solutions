@@ -2,8 +2,10 @@ import { transaction } from './recordVersions.js'
 import {
   hasEarlierRecords, resolveQuotationLink, sameCustomer, saveQuotationLink, ticketDay, unmodified,
 } from './quotationLinks.js'
-import { reverseAmounts } from '../shared/quotationPricing.mjs'
-import { validateInk } from './signing/validation.js'
+import { priceRevision, reverseAmounts } from '../shared/quotationPricing.mjs'
+import { quoteTotals } from '../frontend/src/quotation.js'
+import { parsePrice } from '../frontend/src/reportAmounts.js'
+import { decode, validateInk } from './signing/validation.js'
 import { renderQuotation } from './quotationPdf.js'
 import { registerQuotationEmail } from './quotationEmail.js'
 
@@ -35,11 +37,10 @@ function quotation(input, { check, read }, preview = false) {
   }
   check(Array.isArray(input.items) && input.items.length, 'Add at least one product.')
   const ids = new Set()
-  let subtotal = 0
   function price(value) {
-    check(typeof value === 'string' && value.length <= 32 && /^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(value),
-      'Enter a non-negative price with up to two decimal places.')
-    return Math.round(Number(value) * 100)
+    const paise = parsePrice(value)
+    check(paise !== null, 'Enter a non-negative price with up to two decimal places.')
+    return paise
   }
   q.items = input.items.map(item => {
     check(item && (preview || (typeof item.id === 'string' && uuid.test(item.id) && !ids.has(item.id))), 'Invalid product ID.')
@@ -53,18 +54,16 @@ function quotation(input, { check, read }, preview = false) {
     check([sgst, cgst].every(rate => [0, 9, 18].includes(rate)) && sgst + cgst <= 18, 'Check the tax rates.')
     if (item.inclusiveAmount !== undefined) {
       const gross = price(item.inclusiveAmount)
-      check(Number.isSafeInteger(gross * 118) && !item.inclusive, 'Check the tax-inclusive amount.')
+      check(!item.inclusive, 'Check the tax-inclusive amount.')
       const line = reverseAmounts(gross, Number(quantity), igst || sgst, cgst)
-      subtotal += line.amount
       return { id, name, quantity, price: line.price, sgst, cgst, ...integrated, inclusiveAmount: item.inclusiveAmount,
         description: read(item, 'description', 1000) }
     }
-    subtotal += price(item.price) * Number(quantity)
+    price(item.price)
     return { ...(item.inclusive === true && { inclusive: true }), ...integrated, id, name, quantity, price: item.price, sgst, cgst, description: read(item, 'description', 1000) }
   })
   q.discount = input.discount ?? ''
-  check(Number.isSafeInteger(subtotal * 118) && price(q.discount === '' ? '0' : q.discount) <= subtotal,
-    'Check the quotation subtotal and discount.')
+  if (q.discount !== '') price(q.discount)
   return q
 }
 
@@ -95,12 +94,32 @@ export function registerQuotations(app, db, validation) {
     res.json(rows)
   })
 
-  async function pdf(input, print = false) {
-    const q = quotation(input, validation, true)
-    if (earlierId.test(q.id) && input.totalPaise != null) {
-      check(Number.isSafeInteger(Number(input.totalPaise)), 'Check the original total.')
-      q.totalPaise = Number(input.totalPaise)
+  // Resolve the rounding policy and any original adjustment from storage.
+  // A browser may preview an unsaved draft but cannot set its final total.
+  async function savedPricing(connection, id, revision) {
+    if (revision !== 0) {
+      const [[row]] = await connection.execute(
+        'SELECT details, revision FROM quotation_records WHERE id=? AND revision>0', [id],
+      )
+      if (revision !== undefined) {
+        check(row && Number(row.revision) === revision, 'Quotation changed. Reopen it from history before saving again.', 409)
+      }
+      if (row) return decode(row.details)
     }
+    const match = earlierId.exec(id)
+    if (!match) return null
+    if (!await hasEarlierRecords(connection)) {
+      check(revision !== 0, 'Invalid earlier quotation.')
+      return null
+    }
+    const [[row]] = await connection.execute('SELECT products, totalPaise FROM quotations WHERE id=?', [match[1]])
+    check(row || revision !== 0, 'Quotation not found.', 404)
+    return row && { items: decode(row.products), totalPaise: row.totalPaise }
+  }
+
+  async function pdf(input, print = false, saved) {
+    const draft = quotation(input, validation, true)
+    const q = priceRevision(draft, saved ?? await savedPricing(db, draft.id))
     if (input.ticketId && validDay(input.ticketDate)) {
       // Saved quotations retain the date shown when linked, even if the ticket is later removed.
       q.ticketId = read(input, 'ticketId', 100)
@@ -118,7 +137,8 @@ export function registerQuotations(app, db, validation) {
     }
     return renderQuotation(q, print)
   }
-  registerQuotationEmail(app, db, validation, pdf)
+  // Email already loaded the exact signed revision.
+  registerQuotationEmail(app, db, validation, saved => pdf(saved, false, saved))
   app.post('/api/quotations/pdf', async (req, res) => {
     const bytes = await pdf(req.body?.quote, req.body.print === true)
     res.type('application/pdf').send(bytes)
@@ -151,11 +171,13 @@ export function registerQuotations(app, db, validation) {
   })
 
   app.post('/api/quotations', async (req, res) => {
-    const q = quotation(req.body?.quote, validation)
+    const draft = quotation(req.body?.quote, validation)
     const revision = req.body.revision
     check(Number.isSafeInteger(revision) && revision >= 0, 'Invalid quotation revision.')
-    if (revision === 0 && earlierId.test(q.id)) await verifyEarlier(q.id)
     await transaction(db, async connection => {
+      const q = priceRevision(draft, await savedPricing(connection, draft.id, revision))
+      const totals = quoteTotals(q)
+      check(!totals.error, totals.error)
       const link = await resolveQuotationLink(connection, q, req.body.quote,
         revision > 0 || earlierId.test(q.id), validation)
       const search = [q.number, q.name, q.contact, q.email, q.mobile, q.subject, q.reference, q.ticketId,
@@ -202,7 +224,7 @@ export function registerQuotations(app, db, validation) {
       rows: rows.map(row => ({
         legacy: Number(row.legacy) === 1, revision: Number(row.revision),
         link: row.linkedId ? { id: row.linkedId, ticketKey: row.ticketKey, ticketDate: row.ticketDate } : null,
-        quote: typeof row.details === 'string' ? JSON.parse(row.details) : row.details,
+        quote: decode(row.details),
       })),
     })
   })
