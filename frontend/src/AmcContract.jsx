@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom'
 import { FileText } from 'lucide-react'
 import CustomerDialog from './CustomerDialog.jsx'
 import AmcEdit from './AmcEdit.jsx'
+import { nextPeriod } from './AmcLookup.jsx'
+import { RenewalConfirmation } from './AmcRegistration.jsx'
 import { request, useRead } from './useRecords.js'
 import { useDiscardGuard } from './useDiscardGuard.js'
 import { DeviceDialog } from './signing/DeviceReview.jsx'
@@ -11,16 +13,17 @@ import { ticketMark } from './signing/ticketMark.js'
 import { currency } from './reportAmounts.js'
 import './ServiceReport.css'
 
-import { amcTotals, period, categories } from '../../shared/amc.mjs'
+import { amcTotals, period, categories, renewalKey } from '../../shared/amc.mjs'
 const roles = { customer: 'Customer', authorized: 'Authorized signatory' }
 const dialog = { icon: FileText, className: 'service-report amc-contract' }
 const blank = { description: '', serial: '', quantity: '1', hsn: '', rate: '', model: '' }
 
-function initialDraft(d) {
+function initialDraft({ contract: d, previousExpiry }) {
   if (d.number) return d
   const now = new Date(Date.now() + 330 * 60000).toISOString()
   return {
     ...d,
+    ...(d.type === 'Renewal' && previousExpiry && !d.start && nextPeriod(previousExpiry)),
     date: now.slice(0, 10),
     time: now.slice(11, 16),
     items: d.items.length ? d.items : [blank],
@@ -112,26 +115,64 @@ function Editor({ initial, path, onClose, initialRole, initialSeal, onChanged, e
   const [seal, setSeal] = useState(initialSeal ?? false)
   const [saved, setSaved] = useState(() => ({
     ...initial,
-    contract: initialDraft(initial.contract),
+    contract: initialDraft(initial),
   }))
-  const [d, setDraft] = useState(saved.contract)
+  const [d, setDetails] = useState(saved.contract)
+  const [confirmed, setConfirmed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [role, setRole] = useState('')
-  // The contract dialog must enter the browser's modal stack before the signature pad.
-  useEffect(() => {
-    if (initialRole && !initial.contract[initialRole + 'Ink']) setRole(initialRole)
-  }, [initialRole, initial.contract])
   const dirty = d !== saved.contract
   const { close } = useDiscardGuard(onClose, dirty)
   const locked = Boolean(saved.linked || d.authorizedInk || d.customerInk)
   const final = d.authorizedInk && d.customerInk
+  const renewal = d.type === 'Renewal'
+  const minStart =
+    renewal && saved.previousExpiry ? nextPeriod(saved.previousExpiry).start : undefined
+  const dateError =
+    minStart && d.start && d.start < minStart
+      ? 'Start the renewal after the previous expiry date.'
+      : renewal && d.expiry && d.expiry < d.start
+        ? 'Expiry cannot precede the start date.'
+        : ''
+  const validDates = !renewal || Boolean(d.start && d.expiry && !dateError)
+  const message = (!locked && dateError) || error
+  const needsConfirmation =
+    renewal && (!saved.contract.confirmedAt || renewalKey(saved.contract) !== renewalKey(d))
   const ready = d.number && !busy && !dirty
+  const signable = validDates && !needsConfirmation && !saved.linked
+  const canSave =
+    !busy && !locked && validDates && (needsConfirmation ? confirmed : !d.number || dirty)
+  // The contract dialog must enter the browser's modal stack before the signature pad.
+  useEffect(() => {
+    if (
+      initialRole &&
+      !dirty &&
+      initial.revision === saved.revision &&
+      signable &&
+      !initial.contract[initialRole + 'Ink']
+    )
+      setRole(initialRole)
+  }, [initialRole, initial, saved.revision, signable, dirty])
   const pdf = '/api' + path + '/pdf?revision=' + encodeURIComponent(saved.revision)
   const totals = amcTotals(d.items)
   const calls = [d.visits, d.breakdowns].every((v) => /^\d{1,5}$/.test(v))
     ? Number(d.visits) + Number(d.breakdowns)
     : '—'
+  function setDraft(next) {
+    if (confirmed && renewalKey(next) !== renewalKey(d)) setConfirmed(false)
+    setDetails(next)
+  }
+  function save() {
+    if (canSave) submit({ action: 'save', details: d, ...(needsConfirmation && { confirmed }) })
+  }
+  const confirmation = needsConfirmation && !locked && (
+    <RenewalConfirmation
+      confirmed={confirmed}
+      setConfirmed={setConfirmed}
+      disabled={busy || !validDates}
+    />
+  )
   async function submit(change) {
     if (
       busy ||
@@ -148,7 +189,8 @@ function Editor({ initial, path, onClose, initialRole, initialSeal, onChanged, e
       })
       setSaved(result)
       onChanged?.()
-      setDraft(result.contract)
+      setConfirmed(false)
+      setDetails(result.contract)
       setRole('')
     } catch (reason) {
       setError(reason.message)
@@ -177,9 +219,11 @@ function Editor({ initial, path, onClose, initialRole, initialSeal, onChanged, e
   if (edit && !locked && d.number) {
     return (
       <AmcEdit
-        {...{ d, profile, setDraft, totals, calls, ready, busy, dirty, close, seal, setSeal }}
-        error={!role && error}
-        save={() => submit({ action: 'save', details: d })}
+        {...{ d, profile, setDraft, totals, calls, minStart, busy, canSave, close, seal, setSeal }}
+        confirmation={confirmation}
+        ready={ready && signable}
+        error={!role && message}
+        save={save}
         sign={(key) => {
           setError('')
           setRole(key)
@@ -212,6 +256,7 @@ function Editor({ initial, path, onClose, initialRole, initialSeal, onChanged, e
         ) : (
           <input
             type={type}
+            min={key === 'start' ? minStart : key === 'expiry' && renewal ? d.start : undefined}
             {...props}
             inputMode={key === 'rate' ? 'decimal' : key === 'quantity' ? 'numeric' : undefined}
           />
@@ -322,6 +367,11 @@ function Editor({ initial, path, onClose, initialRole, initialSeal, onChanged, e
         <a href="/api/amc-terms" target="_blank" rel="noopener noreferrer">
           AMC Terms and Conditions
         </a>
+        {confirmation && (
+          <div className="amc-registration">
+            <div className="ticket-section">{confirmation}</div>
+          </div>
+        )}
         <p>
           {saved.linked
             ? 'Read only. Open the original ticket to manage this contract.'
@@ -358,7 +408,7 @@ function Editor({ initial, path, onClose, initialRole, initialSeal, onChanged, e
                   <div>
                     <button
                       className="secondary"
-                      disabled={!ready}
+                      disabled={!ready || !signable}
                       onClick={() => {
                         setError('')
                         setRole(key)
@@ -374,7 +424,7 @@ function Editor({ initial, path, onClose, initialRole, initialSeal, onChanged, e
         </div>
       </div>
       <div className="report-actions">
-        {!role && error && <span role="alert">{error}</span>}
+        {!role && message && <span role="alert">{message}</span>}
         <span role="status">
           {busy ? 'Please wait…' : dirty ? 'Unsaved changes' : d.number ? 'Saved' : ''}
         </span>
@@ -388,11 +438,7 @@ function Editor({ initial, path, onClose, initialRole, initialSeal, onChanged, e
           Export PDF
         </button>
         {!locked && (
-          <button
-            className="primary"
-            disabled={busy || Boolean(d.number && !dirty)}
-            onClick={() => submit({ action: 'save', details: d })}
-          >
+          <button className="primary" disabled={!canSave} onClick={save}>
             Save contract
           </button>
         )}

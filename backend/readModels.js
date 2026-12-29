@@ -1,4 +1,5 @@
 import { legacyTicketMatch } from './customerLookup.js'
+import { currentAmcs } from './amcCoverage.js'
 import { customerActivitySize, recordPageSize } from '../shared/recordOptions.mjs'
 import { orderBy, seekAfter, ticketFilters, ticketOrder, ticketStatusSql } from './recordOrder.js'
 
@@ -36,7 +37,7 @@ export async function ticketRows(db, view, format) {
       ? 'id, customer, name, mobile, email, historyKey, department, priority, requestType, issue, date, status'
       : '*'
   const [rows] = await db.query(`SELECT ${fields} FROM tickets WHERE archivedAt IS NULL ORDER BY createdAt DESC`)
-  return rows.map(format)
+  return (view === 'list' ? rows : await currentAmcs(db, rows)).map(format)
 }
 
 export function ticketTimestamp(date) {

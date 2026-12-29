@@ -33,7 +33,9 @@ export default function AmcEdit({
   calls,
   ready,
   busy,
-  dirty,
+  canSave,
+  minStart,
+  confirmation,
   close,
   seal,
   setSeal,
@@ -53,14 +55,14 @@ export default function AmcEdit({
   }, [])
 
   function update(key, value) {
-    setDraft((previous) => ({ ...previous, [key]: value }))
+    setDraft({ ...d, [key]: value })
   }
   function bind(key) {
     return { value: d[key] ?? '', onChange: (event) => update(key, event.target.value) }
   }
   function submit(event) {
     event.preventDefault()
-    if (dirty && !busy) save()
+    save()
   }
   function party(role, key, label) {
     return (
@@ -177,7 +179,7 @@ export default function AmcEdit({
             <Fixed label="AMC contract number" value={d.number} />
             <label data-display={amcDate(d.start)}>
               Start date
-              <input type="date" required {...bind('start')} />
+              <input type="date" required min={minStart} {...bind('start')} />
             </label>
             <label data-display={amcDate(d.expiry)}>
               Expiry date
@@ -221,6 +223,7 @@ export default function AmcEdit({
                 AMC Terms and Conditions
               </a>
             </h3>
+            {confirmation}
             {party('customer', 'receiver', 'Customer signatory')}
             {party('authorized', 'person', 'Authorized signatory')}
             <p className="full amc-edit-note">
@@ -234,7 +237,7 @@ export default function AmcEdit({
           <button type="button" disabled={busy} onClick={close}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || !dirty}>
+          <button type="submit" className="primary" disabled={!canSave}>
             <Check size={17} />
             {busy ? 'Saving…' : 'Save changes'}
           </button>

@@ -3,6 +3,7 @@ import { linkedTickets } from './customerLookup.js'
 import { ticketProducts } from './products/tickets.js'
 import { checkVersion, customerVersion, ticketVersion, transaction } from './recordVersions.js'
 import { hasEarlierRecords, linkedQuotationKeys } from './quotationLinks.js'
+import { currentAmc } from './amcCoverage.js'
 
 // A saved draft, expired invitation or partially signed document also carries history.
 // Select only keys and revision metadata. Never transfer drawing data, tokens or PDF bytes.
@@ -60,7 +61,7 @@ export function registerProtection(app, db, check) {
       const ids = customer ? await linkedTickets(connection, row.serial, lock) : [row.id]
       const version = customer
         ? customerVersion(row)
-        : ticketVersion(row, await ticketProducts(connection, row))
+        : ticketVersion(await currentAmc(connection, row, lock), await ticketProducts(connection, row))
       checkVersion(req, version)
       return impact(connection, customer, row[key], version, ids)
     }

@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto'
 import { ticketVersion } from './recordVersions.js'
 import { decode, text, validateInk } from './signing/validation.js'
 import { warrantyVersion } from '../frontend/src/warrantyTerms.js'
-import { amcCoverage } from './amcCoverage.js'
 
 // Status and priority are internal workflow fields, not part of the signed document.
 function contentVersion(row, products) {
@@ -18,7 +17,7 @@ export async function loadEngineer(db, row, products) {
 }
 
 // Caller holds the parent ticket lock. A separate revision protects seal edits and clearing.
-export async function updateEngineer(db, row, products, input, check) {
+export async function updateEngineer(db, row, products, input, check, currentTicket) {
   const current = await loadEngineer(db, row, products)
   check(input?.revision === (current?.revision ?? null), 'Signature changed. Reopen the ticket.', 409)
   if (input.action === 'clear') {
@@ -40,7 +39,10 @@ export async function updateEngineer(db, row, products, input, check) {
         signedAt: new Date().toISOString(),
         sealed: input.sealed,
         ...(row.requestType === 'Warranty' && { warrantyVersion }),
-        ...(row.requestType === 'AMC' && { amc: await amcCoverage(db, row) }),
+        ...(row.requestType === 'AMC' && {
+          amc: currentTicket.amc,
+          amcReference: { number: currentTicket.amcNumber, expiry: currentTicket.amcExpiry },
+        }),
       }
     } catch (error) {
       if (error.safe) check(false, error.message)

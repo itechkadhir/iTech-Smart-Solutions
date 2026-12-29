@@ -41,10 +41,11 @@ function requestRows(ticket, service) {
   if (service === 'AMC') {
     const renewal = ticket.amcType === 'AMC Renewal'
     const amc = ticketAmc(ticket)
+    const reference = ticket.signedAmcReference ?? { number: ticket.amcNumber, expiry: ticket.amcExpiry }
     return [
       ['AMC Type', ticket.amcType],
-      [renewal ? 'Previous AMC Number' : 'AMC Number', renewal ? ticket.amcNumber : amc?.number || ticket.amcNumber],
-      [renewal ? 'Previous Expiry Date' : 'Expiry Date', calendarDate(renewal ? ticket.amcExpiry : amc?.expiry || ticket.amcExpiry)],
+      [renewal ? 'Previous AMC Number' : 'AMC Number', renewal ? reference.number : amc?.number || reference.number],
+      [renewal ? 'Previous Expiry Date' : 'Expiry Date', calendarDate(renewal ? reference.expiry : amc?.expiry || reference.expiry)],
       ...(amc ? [
         ['Renewal AMC Number', renewal ? amc.number : null],
         ['Start Date', calendarDate(amc.start)],

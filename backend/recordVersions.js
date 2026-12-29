@@ -63,6 +63,9 @@ export function ticketVersion(row, products) {
     products,
     // Keep pre-upgrade version strings valid until the first material edit.
     ...(row.approvalRevision ? [row.approvalRevision] : []),
+    // Only projected screen reads include live coverage. Signed snapshots
+    // retain the original content version calculated from the stored ticket.
+    ...(row.amc ? [row.amc, row.coverageRevision] : []),
   ])
 }
 

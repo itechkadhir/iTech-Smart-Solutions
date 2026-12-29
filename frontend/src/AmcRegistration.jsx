@@ -31,6 +31,22 @@ const emptyCustomer = {
   gst: '',
 }
 
+export function RenewalConfirmation({ confirmed, setConfirmed, disabled }) {
+  return (
+    <label className="full amc-seal">
+      <input
+        type="checkbox"
+        required
+        name="confirmed"
+        checked={confirmed}
+        disabled={disabled}
+        onChange={(event) => setConfirmed(event.target.checked)}
+      />
+      I confirm the renewed coverage, dates, charges and AMC terms.
+    </label>
+  )
+}
+
 export function ProductFields({ items, setItems, totals, renewal, editing = false }) {
   function input(i, key, label, maxLength, props = {}) {
     const Control = editing && ['description', 'serial'].includes(key) ? 'textarea' : 'input'
@@ -293,7 +309,11 @@ export default function AmcRegistration({ ticket, preview, onSave, onSaved, onCl
         <form
           onSubmit={submit}
           onChangeCapture={(event) => {
-            if (renewal && !event.target.closest('.amc-party') && event.target.name !== 'confirmed')
+            if (
+              renewal &&
+              event.target.type !== 'checkbox' &&
+              !['id', 'person'].includes(event.target.name)
+            )
               setConfirmed(false)
             changed.current = true
           }}
@@ -488,16 +508,11 @@ export default function AmcRegistration({ ticket, preview, onSave, onSaved, onCl
                     </a>
                   </h3>
                   {renewal && (
-                    <label className="full amc-seal">
-                      <input
-                        type="checkbox"
-                        required
-                        name="confirmed"
-                        checked={confirmed}
-                        onChange={(e) => setConfirmed(e.target.checked)}
-                      />
-                      I confirm the renewed coverage, dates, charges and AMC terms.
-                    </label>
+                    <RenewalConfirmation
+                      confirmed={confirmed}
+                      setConfirmed={setConfirmed}
+                      disabled={!source || start <= source.expiry || expiry < start}
+                    />
                   )}
                   <div className="amc-party">
                     <label>

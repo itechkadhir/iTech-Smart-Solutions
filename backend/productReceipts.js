@@ -15,7 +15,7 @@ const stale = 'The ticket or receipt changed. Close and reopen the receipt.'
 
 // A handover records custody. Even a current contract may exclude this product or repair.
 async function receiptException(db, ticket, createdAt) {
-  const amc = await amcCoverage(db, ticket)
+  const amc = await amcCoverage(db, ticket, true)
   const reference = [
     'AMC coverage exceptions',
     amc.number,

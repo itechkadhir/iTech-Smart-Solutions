@@ -23,7 +23,7 @@ export async function reportState(db, id, check, lock = false) {
   // A new report follows the current ticket even when staff opened an older history view.
   if (!state.report) state.ticketServiceType = reportServiceType(requestType)
   if (requestType === 'AMC')
-    state.amc = await amcCoverage(db, { id, requestType, customer, amcType, amcNumber, amcExpiry })
+    state.amc = await amcCoverage(db, { id, requestType, customer, amcType, amcNumber, amcExpiry }, lock)
   if (signatures) {
     const { snapshot, hash } = snapshotOf({ ...ticket, details: report })
     if (signatures.hash === hash.toString('hex')) {

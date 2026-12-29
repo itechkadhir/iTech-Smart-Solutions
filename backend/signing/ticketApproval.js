@@ -4,6 +4,7 @@ import { ticketVersion, transaction } from '../recordVersions.js'
 import { agreementRecipient } from './mail.js'
 import { currentCreation, matchesReview, reviewOf, signatureCustomer } from './approvalReview.js'
 import { check, decode, invalid, tokenHash } from './validation.js'
+import { currentAmc, currentAmcs } from '../amcCoverage.js'
 
 // Check one bounded search batch at a time. Never select drawings or link tokens for the register.
 export async function addTicketApprovals(db, rows) {
@@ -26,7 +27,7 @@ export async function addTicketApprovals(db, rows) {
   const states = new Map()
   const candidates = records.filter(row => row.contentHash || row.signedAt || row.waiting)
   const products = await ticketProductBatch(db, candidates)
-  for (const record of candidates) {
+  for (const record of await currentAmcs(db, candidates)) {
     const review = reviewOf(record, products.get(record.id))
     if (currentCreation(record, record, review)) states.set(record.id, 'approved')
     else if ((record.signedAt || record.waiting) && matchesReview(record, review)) {
@@ -81,7 +82,8 @@ async function lockedTicket(connection, id) {
   const [[ticket]] = await connection.execute('SELECT * FROM tickets WHERE id = ? AND archivedAt IS NULL FOR UPDATE', [id])
   check(ticket, invalid, 410)
   const lines = await ticketProducts(connection, ticket)
-  return { ticket, lines, review: reviewOf(ticket, lines) }
+  const current = await currentAmc(connection, ticket, true)
+  return { ticket: current, lines, review: reviewOf(current, lines) }
 }
 
 export function ticketApprovals(db, hours) {

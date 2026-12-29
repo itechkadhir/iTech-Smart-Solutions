@@ -72,6 +72,7 @@ export function reviewOf(ticket, lines) {
   // The public signing response contains only summary and consent. The remaining
   // fields bind it to one saved ticket, customer and edit, even after an undo.
   const details = { customer, createdAt: ticket.createdAt, revision: ticket.approvalRevision, summary }
+  if (ticket.coverageRevision) details.coverageRevision = ticket.coverageRevision
   const hash = digest(JSON.stringify({ ...details, consent }))
   return { summary, consent, details, hash }
 }
@@ -97,7 +98,7 @@ export function matchesReview(row, review) {
   // Existing email approvals and invitations had a full review hash but no
   // revision. They may match only until the first customer-facing edit.
   const { customer, createdAt, revision, summary } = review.details
-  return revision === 0 && row.reviewHash.equals(digest(JSON.stringify([
+  return revision === 0 && !review.details.coverageRevision && row.reviewHash.equals(digest(JSON.stringify([
     customer.key, customer.email, customer.address, customer.mobile, createdAt, summary, review.consent,
   ])))
 }

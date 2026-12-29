@@ -177,7 +177,7 @@ export async function prepare(dir) {
   put('shared/customerKey.mjs', source('shared/customerKey.mjs'))
   put('shared/recordOptions.mjs', source('shared/recordOptions.mjs'))
   put('shared/amc.mjs', source('shared/amc.mjs'))
-  for (const file of ['amcContracts.js', 'amcHistory.js', 'amcPdf.js', 'amcTerms.pdf', 'amcCoverage.js']) {
+  for (const file of ['amcContracts.js', 'amcHistory.js', 'amcPdf.js', 'amcTerms.pdf', 'amcCoverage.js', 'amcRenewals.js']) {
     cpSync('../backend/' + file, join(back, file))
   }
   put('shared/quotationPricing.mjs', source('shared/quotationPricing.mjs'))

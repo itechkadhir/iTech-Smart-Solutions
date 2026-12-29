@@ -31,7 +31,7 @@ import { sameReportProducts, validateReport } from './serviceReports.js'
 import { reportState, signedReport } from './reportSignatures.js'
 import { loadEngineer, updateEngineer } from './ticketEngineer.js'
 import { addTicketApprovals, approvalDetails } from './signing/ticketApproval.js'
-import { amcCoverage } from './amcCoverage.js'
+import { currentAmc } from './amcCoverage.js'
 import { isAmc, unverifiedAmc } from '../frontend/src/amcCoverage.js'
 import { registerReceipts } from './productReceipts.js'
 import { registerReportEmail } from './reportEmail.js'
@@ -276,7 +276,7 @@ function ticket(data, previousId) {
   }
 }
 
-function formatTicket({ archivedAt, approvalRevision, ...row }) {
+function formatTicket({ archivedAt, approvalRevision, coverageRevision, ...row }) {
   return {
     ...row,
     ...(row.status === 'New' && { status: 'Pending' }),
@@ -297,17 +297,19 @@ app.post('/api/amc-references', async (req, res) => {
   const customer = read(req.body, 'customer')
   if (!customer || !term) return res.json([])
   const [rows] = await db.execute(
-    `SELECT amcNumber, MAX(amcExpiry) AS amcExpiry FROM (
-       SELECT amcNumber, amcExpiry FROM tickets WHERE archivedAt IS NULL AND customer = ? AND requestType = 'AMC'
+    `SELECT amcNumber, amcExpiry, amcLinked FROM (
+       SELECT amcNumber, MAX(amcExpiry) AS amcExpiry, 0 AS amcLinked FROM tickets t
+       WHERE t.archivedAt IS NULL AND t.customer = BINARY ? AND t.requestType = 'AMC'
+         AND NOT EXISTS (SELECT 1 FROM amc_contracts c WHERE c.contractNo=t.amcNumber)
+       GROUP BY amcNumber
        UNION ALL
-       SELECT contractNo, JSON_UNQUOTE(JSON_EXTRACT(details,'$.expiry')) FROM amc_contracts
-       WHERE JSON_UNQUOTE(JSON_EXTRACT(details,'$.customer.key')) = ?
+       SELECT c.contractNo, JSON_UNQUOTE(JSON_EXTRACT(c.details,'$.expiry')), 1 FROM amc_contracts c
+       JOIN tickets t ON t.id=c.ticketId
+       WHERE JSON_UNQUOTE(JSON_EXTRACT(c.details,'$.customer.key')) = BINARY ?
+         AND t.customer=BINARY JSON_UNQUOTE(JSON_EXTRACT(c.details,'$.customer.key'))
+         AND JSON_EXTRACT(c.details,'$.deletedAt') IS NULL
      ) refs WHERE LOCATE(?, amcNumber) > 0
-       AND NOT EXISTS (
-         SELECT 1 FROM amc_contracts removed WHERE removed.contractNo=refs.amcNumber
-         AND JSON_EXTRACT(removed.details,'$.deletedAt') IS NOT NULL
-       )
-     GROUP BY amcNumber ORDER BY amcNumber LIMIT 10`, [customer, customer, term],
+     ORDER BY amcNumber LIMIT 10`, [customer, customer, term],
   )
   res.json(rows)
 })
@@ -449,16 +451,20 @@ app.get('/api/tickets/:id', async (req, res) => {
     )
     check(row, 'Ticket no longer exists. Refresh the page.', 404)
     const products = await ticketProducts(connection, row)
-    row.editVersion = ticketVersion(row, products)
+    const current = await currentAmc(connection, row)
+    current.editVersion = ticketVersion(current, products)
     if (req.query.view === 'history') {
-      Object.assign(row, await approvalDetails(connection, row, products))
+      Object.assign(current, await approvalDetails(connection, current, products))
       if (serviceRequests.includes(currentRequestType(row.requestType))) {
-        row.engineerSignature = await loadEngineer(connection, row, products)
-        if (row.requestType === 'AMC' && !row.engineerSignature) row.amc = await amcCoverage(connection, row)
+        current.engineerSignature = await loadEngineer(connection, row, products)
+        if (current.engineerSignature && row.requestType === 'AMC') {
+          current.signedAmcReference = current.engineerSignature.amcReference ??
+            { number: row.amcNumber, expiry: row.amcExpiry }
+        }
       }
     }
-    if (products.length) row.products = products
-    return formatTicket(row)
+    if (products.length) current.products = products
+    return formatTicket(current)
   }))
 })
 
@@ -715,16 +721,17 @@ async function changeTicket(req, work) {
     const [[row]] = await connection.execute('SELECT * FROM tickets WHERE id = ? AND archivedAt IS NULL FOR UPDATE', [req.params.id])
     check(row, 'Ticket no longer exists.', 404)
     const lines = await ticketProducts(connection, row)
-    checkVersion(req, ticketVersion(row, lines))
-    return work(connection, row, lines)
+    const current = await currentAmc(connection, row, true)
+    checkVersion(req, ticketVersion(current, lines))
+    return work(connection, current, lines, row)
   })
 }
 
 app.put('/api/tickets/:id/engineer-signature', async (req, res) => {
   check(req.get('X-Record-Version'), 'Reopen the ticket before signing.', 409)
-  const signature = await changeTicket(req, (connection, row, lines) => {
+  const signature = await changeTicket(req, (connection, current, lines, row) => {
     check(serviceRequests.includes(currentRequestType(row.requestType)), 'Only service tickets support engineer signatures.')
-    return updateEngineer(connection, row, lines, req.body, check)
+    return updateEngineer(connection, row, lines, req.body, check, current)
   })
   res.json({ signature })
 })

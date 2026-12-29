@@ -75,6 +75,12 @@ function ServiceDetails({ ticket, kind }) {
       <Field label="AMC type">{ticket.amcType}</Field>
       <Field label={renewal ? 'Previous AMC number' : 'AMC number'}>{ticket.amcNumber}</Field>
       <Field label={renewal ? 'Previous expiry date' : 'Expiry date'}>{calendarDate(ticket.amcExpiry)}</Field>
+      {renewal && ticket.amc?.number && <>
+        <b>Renewal</b>
+        <Field label="Renewal AMC number">{ticket.amc.number}</Field>
+        <Field label="Start date">{calendarDate(ticket.amc.start)}</Field>
+        <Field label="Expiry date">{calendarDate(ticket.amc.expiry)}</Field>
+      </>}
     </div>
   )
 }
@@ -99,7 +105,7 @@ function SavedProduct({ product, index, count, kind }) {
   )
 }
 
-export default function TicketView({ kind, ticket, products, approval, onUpdate, onReport, onQuote, children }) {
+export default function TicketView({ kind, ticket, products, approval, onUpdate, onReport, onQuote, onAmcChanged, children }) {
   const [quoteRevision, setQuoteRevision] = useState(0)
   const newQuote = () => onQuote(ticket, () => setQuoteRevision(n => n + 1))
   const [receiptOpen, setReceiptOpen] = useState(false)
@@ -167,7 +173,10 @@ export default function TicketView({ kind, ticket, products, approval, onUpdate,
       {!challanOpen && <SavedDeliveryChallans ticketId={ticket.id} />}
       <LinkedQuotations key={quoteRevision} ticketId={ticket.id} />
       {receiptOpen && <ProductReceipt id={ticket.id} onClose={() => setReceiptOpen(false)} />}
-      {amcOpen && <AmcContract id={ticket.id} onClose={() => setAmcOpen(false)} />}
+      {amcOpen && <AmcContract id={ticket.id} onChanged={() => setAmcOpen('changed')} onClose={() => {
+        setAmcOpen(false)
+        if (amcOpen === 'changed') onAmcChanged()
+      }} />}
       {challanOpen && (kind === 'Project'
         ? <ProjectChallans id={ticket.id} onClose={() => setChallanOpen(false)} />
         : <DeliveryChallan id={ticket.id} onClose={() => setChallanOpen(false)} />)}

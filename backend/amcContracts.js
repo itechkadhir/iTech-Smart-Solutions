@@ -6,8 +6,9 @@ import { ticketProducts } from './products/tickets.js'
 import { financialYear } from './ticketRequests.js'
 import { check, decode, text, validateInk } from './signing/validation.js'
 import { amcPdf, termsFile } from './amcPdf.js'
-import { amcTotals, categories } from '../shared/amc.mjs'
+import { amcTotals, categories, renewalKey } from '../shared/amc.mjs'
 import { searchContracts } from './amcHistory.js'
+import { confirmedRenewal, confirmRenewal, lockCoverage, previousExpiry } from './amcRenewals.js'
 
 async function nextNumber(db) {
   const year = financialYear()
@@ -24,7 +25,7 @@ function draft(ticket, products, prior) {
   return {
     ticketId: ticket.id,
     type: renewal ? 'Renewal' : ticket.amcType === 'Existing AMC' ? 'Existing' : 'New',
-    previous: renewal ? ticket.amcNumber : '',
+    previous: renewal ? prior?.number || ticket.amcNumber : '',
     assigned: renewal ? '' : ticket.amcNumber || '',
     customer: {
       key: ticket.customer,
@@ -120,6 +121,31 @@ function sign(d, body) {
   }
 }
 
+function applyChanges(d, body, coverage) {
+  const renewal = d.type === 'Renewal'
+  if (body.action === 'save') {
+    const savedExpiry = d.expiry
+    const confirmed = renewal && confirmedRenewal(d) && renewalKey(d)
+    edit(d, body.details)
+    coverage?.validate(d.start, d.expiry)
+    if (renewal && confirmed !== renewalKey(d)) confirmRenewal(d, body.confirmed)
+    // Prevent an edit followed by an undo from restoring an old ticket approval.
+    if (d.number && savedExpiry !== d.expiry) d.coverageRevision = randomUUID()
+    return
+  }
+  if (body.action === 'sign') {
+    coverage?.validate(d.start, d.expiry)
+    check(!renewal || confirmedRenewal(d), 'Confirm the renewal details before signing.', 409)
+  }
+  sign(d, body)
+}
+
+function editorContract(d, finalized) {
+  const { confirmationHash, coverageRevision, ...details } = d
+  if (!finalized && d.type === 'Renewal' && !confirmedRenewal(d)) delete details.confirmedAt
+  return details
+}
+
 async function insertContract(connection, d, next) {
   d.number = d.assigned
   while (!d.number) {
@@ -150,7 +176,8 @@ export async function prepareLinkedAmc(connection, ticket, data, input, validate
   ticket.amcExpiry = original.expiry
   if (ticket.amcType === 'AMC Renewal') {
     validate(input.confirmed === true, 'Confirm the renewal details and AMC terms.')
-    validate(input.start > original.expiry, 'Start the renewal after the previous expiry date.')
+    const coverage = await lockCoverage(connection, null, original.number, ticket.customer, validate)
+    coverage.validate(input.start, input.expiry)
     return
   }
   validate(ticket.issue, 'Enter the problem reported by the customer.')
@@ -182,7 +209,7 @@ export async function createRegistration(connection, ticket, input, publicCheck)
     )
     const d = draft(ticket, [])
     edit(d, { ...input, address: d.address, gst: d.gst })
-    if (d.previous) d.confirmedAt = new Date().toISOString()
+    if (d.previous) confirmRenewal(d, input.confirmed)
     await insertContract(connection, d, randomUUID())
     // Renewal tickets retain the previous number and expiry. The new contract has its own number.
     if (d.previous) return
@@ -251,7 +278,7 @@ export function registerContracts(app, db, publicCheck) {
       'Enter the AMC number.',
     )
     const [[row]] = await db.execute(
-      `SELECT c.details,c.revision,t.type,t.contact,t.customer FROM amc_contracts c
+      `SELECT c.details,c.revision,c.ticketId,t.type,t.contact,t.customer FROM amc_contracts c
        JOIN tickets t ON t.id=c.ticketId WHERE c.contractNo=? AND JSON_EXTRACT(c.details,'$.deletedAt') IS NULL`,
       [number.trim()],
     )
@@ -267,7 +294,6 @@ export function registerContracts(app, db, publicCheck) {
       visits,
       breakdowns,
       items,
-      ticketId,
     } = decode(row.details)
     publicCheck(
       row.customer === customer.key && (!req.body.customer || req.body.customer === customer.key),
@@ -277,7 +303,7 @@ export function registerContracts(app, db, publicCheck) {
     res.json({
       number: contractNo,
       revision: row.revision,
-      ticketId,
+      ticketId: row.ticketId,
       start,
       expiry,
       category,
@@ -307,14 +333,16 @@ export function registerContracts(app, db, publicCheck) {
           check(ticket, 'Ticket not found.', 404)
           check(method === 'get' || !ticket.archivedAt, 'Restore the archived ticket before changing its AMC.', 409)
           check(ticket.requestType === 'AMC', 'Select an AMC ticket.', 409)
-          const fields =
-            'SELECT details,revision' + (suffix ? ',signedPdf' : '') + ' FROM amc_contracts WHERE '
-          let [[row]] = await connection.execute(fields + 'ticketId=?', [ticket.id])
-          let prior
+          const fields = 'SELECT ticketId,details,revision,signedPdf IS NOT NULL AS finalized' +
+            (suffix ? ',signedPdf' : '') + ' FROM amc_contracts WHERE '
+          const lock = method === 'put' ? ' FOR UPDATE' : ''
+          let [[row]] = await connection.execute(fields + 'ticketId=?' + lock, [ticket.id])
+          let prior, priorRevision
           if (!row && ticket.amcNumber) {
-            const [[match]] = await connection.execute(fields + 'contractNo=?', [ticket.amcNumber])
+            const [[match]] = await connection.execute(fields + 'contractNo=?' + lock, [ticket.amcNumber])
             if (match) {
               prior = decode(match.details)
+              priorRevision = match.revision
               check(!prior.deletedAt, 'This AMC has been deleted.', 410)
               check(
                 prior.customer.key === ticket.customer,
@@ -326,19 +354,32 @@ export function registerContracts(app, db, publicCheck) {
                 check(ticket.amcType === 'AMC Renewal', 'This AMC number is already assigned.', 409)
             }
           }
+          const saved = row && decode(row.details)
+          const linked = Boolean(row && row.ticketId !== ticket.id)
+          const predecessor = saved ? saved.previous : prior?.number
+          let coverage
+          if (method === 'put') {
+            check(!linked, 'Use the original ticket to change this contract.', 409)
+            check(!row?.finalized, 'The signed contract is final.', 409)
+            if (req.body?.action !== 'clear') {
+              const renewal = saved ? saved.type === 'Renewal' : ticket.amcType === 'AMC Renewal'
+              check(!renewal || predecessor, 'Find the previous AMC before renewing.', 409)
+              coverage = await lockCoverage(connection, saved?.number, predecessor, ticket.customer)
+            }
+          }
           const products = row ? null : await ticketProducts(connection, ticket)
-          const d = row ? decode(row.details) : draft(ticket, products, prior)
+          const d = saved || draft(ticket, products, prior)
           check(!d.deletedAt, 'This AMC has been deleted.', 410)
           check(
             d.customer.key === ticket.customer,
             'The contract belongs to the original customer.',
             409,
           )
-          const linked = d.ticketId !== ticket.id
           const revision =
             row?.revision ??
             createHash('sha256')
               .update(ticketVersion(ticket, products))
+              .update(priorRevision || '')
               .update(JSON.stringify(d))
               .digest('hex')
           if (method === 'put' || suffix)
@@ -348,10 +389,12 @@ export function registerContracts(app, db, publicCheck) {
               409,
             )
           if (suffix) check(row, 'Save the contract first.', 409)
-          if (method === 'get') return { contract: d, revision, linked, pdf: row?.signedPdf }
-          check(!linked, 'Use the original ticket to change this contract.', 409)
-          if (req.body.action === 'save') edit(d, req.body.details)
-          else sign(d, req.body)
+          if (method === 'get') {
+            if (suffix) return { contract: d, pdf: row.signedPdf }
+            const expiry = prior && !row ? prior.expiry : await previousExpiry(connection, d.previous, ticket.customer)
+            return { contract: editorContract(d, row?.finalized), revision, linked, previousExpiry: expiry }
+          }
+          applyChanges(d, req.body, coverage)
           const next = randomUUID()
           if (!row) {
             await insertContract(connection, d, next)
@@ -362,7 +405,8 @@ export function registerContracts(app, db, publicCheck) {
               [JSON.stringify(d), next, pdf, ticket.id],
             )
           }
-          return { contract: d, revision: next }
+          const expiry = coverage?.previousExpiry ?? await previousExpiry(connection, d.previous, ticket.customer)
+          return { contract: editorContract(d, d.customerInk && d.authorizedInk), revision: next, previousExpiry: expiry }
         })
         if (!suffix) return res.json(state)
         const filename = state.contract.number.replace(/[^A-Za-z0-9_-]/g, '-') + '.pdf'

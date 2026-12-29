@@ -103,6 +103,7 @@ function AmcFields({ customer, editing, markChanged, onRegister }) {
   const [mode, setMode] = useState(editing?.requestType === 'AMC' ? editing.amcType ?? '' : 'New AMC')
   const [number, setNumber] = useState(editing?.amcNumber || '')
   const [expiry, setExpiry] = useState(editing?.amcExpiry || '')
+  const [linked, setLinked] = useState(Boolean(editing?.amcLinked))
   const [searching, setSearching] = useState(false)
   const numberOptional = !mode || mode === 'New AMC'
   const lookup = searching && !numberOptional && Boolean(number.trim() && customer)
@@ -120,6 +121,7 @@ function AmcFields({ customer, editing, markChanged, onRegister }) {
             setExpiry('')
           }
           setMode(next)
+          setLinked(false)
           setSearching(false)
         }} />
       {!editing && (
@@ -134,7 +136,7 @@ function AmcFields({ customer, editing, markChanged, onRegister }) {
         <input name="amcNumber" type="search" autoComplete="off" maxLength={100}
           required={!numberOptional} pattern={numberOptional ? undefined : '.*\\S.*'} value={number}
           placeholder={numberOptional ? 'Enter if assigned' : 'Search or enter AMC number'}
-          onChange={event => { setSearching(true); setNumber(event.target.value); setExpiry('') }} />
+          onChange={event => { setSearching(true); setNumber(event.target.value); setExpiry(''); setLinked(false) }} />
       </label>
       {lookup && <div className="full amc-results" aria-live="polite">
         {error || (!data ? 'Searching…' : !data.length ? 'No saved match for this customer. Verify the number before saving.' :
@@ -143,11 +145,14 @@ function AmcFields({ customer, editing, markChanged, onRegister }) {
               markChanged()
               setNumber(item.amcNumber)
               setExpiry(item.amcExpiry || '')
+              setLinked(Boolean(item.amcLinked))
               setSearching(false)
             }}>{item.amcNumber} · {item.amcExpiry || 'No expiry recorded'}</button>))}
       </div>}
       <label className="amc-date">{mode === 'AMC Renewal' ? 'Previous expiry date' : 'Expiry date'}
-        <input type="date" name="amcExpiry" value={expiry} onChange={event => setExpiry(event.target.value)} />
+        <input type="date" name="amcExpiry" value={expiry} readOnly={linked}
+          title={linked ? 'Update the expiry date in Edit AMC.' : undefined}
+          onChange={event => setExpiry(event.target.value)} />
       </label>
       {expiry && <strong className="amc-expiry" role="status">
         {editing && (expired ? <CircleAlert size={18} /> : <CircleCheck size={18} />)}

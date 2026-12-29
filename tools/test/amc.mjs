@@ -183,11 +183,13 @@ await stage(async ({ admin, host, serve, hostPool }) => {
           expiry: '2028-12-31',
           items: Array(18).fill(other.contract.items[0]),
         }
-        const renewed = await fetch(path(1), {
+        const saveRenewal = (confirmed) => fetch(path(1), {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'save', revision: other.revision, details }),
+          body: JSON.stringify({ action: 'save', revision: other.revision, details, confirmed }),
         })
+        assert.equal((await saveRenewal(false)).status, 400)
+        const renewed = await saveRenewal(true)
         assert.equal(renewed.status, 200)
         const result = await renewed.json()
         assert.ok(result.contract.number.endsWith('/AMC-0002'))

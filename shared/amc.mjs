@@ -1,5 +1,21 @@
 export const categories = ['Comprehensive', 'Non-Comprehensive']
 
+// Match the values the customer reviews, independent of property order,
+// money formatting, registration time and the internal signatory.
+export function renewalKey(d) {
+  const clean = value => String(value ?? '').trim()
+  const customer = d.customer ?? {}
+  return JSON.stringify([
+    d.previous, customer.key, customer.name, customer.mobile, customer.email,
+    clean(d.address), clean(d.gst), clean(d.receiver), d.category, d.start, d.expiry,
+    Number(d.visits), Number(d.breakdowns),
+    d.items.map(item => [
+      clean(item.description), clean(item.model), clean(item.serial), clean(item.hsn),
+      Number(item.quantity), Math.round(Number(item.rate) * 100),
+    ]),
+  ])
+}
+
 export function amcTotals(items) {
   const amounts = items.map(({ rate, quantity }) => {
     if (!/^\d{1,9}(\.\d{1,2})?$/.test(rate) || !/^[1-9]\d{0,4}$/.test(quantity)) return NaN

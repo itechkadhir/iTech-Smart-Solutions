@@ -32,7 +32,9 @@ export default function SavedServiceReport({ ticket }) {
       throw new Error('The report changed. Check the updated report and try again.')
     }
 
-    const { report, signatures, snapshot } = saved
+    const { signatures, snapshot } = saved
+    const report = !signatures && saved.report.amc && saved.amc
+      ? { ...saved.report, amc: saved.amc } : saved.report
     const amounts = pricedAmounts(report, current.advanceAmount)
     if (!amounts) throw new Error('Check the saved report charges before preparing the PDF.')
     if (signatures && JSON.stringify(reportView(current, report, amounts)) !== JSON.stringify(snapshot)) {

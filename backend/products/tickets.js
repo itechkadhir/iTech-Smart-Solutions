@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { onCallRequest, ticketSuffix } from '../../shared/recordOptions.mjs'
 import { creationHash, reviewOf, signatureCustomer } from '../signing/approvalReview.js'
 import { nextTicketPrefix } from '../ticketRequests.js'
+import { currentAmc } from '../amcCoverage.js'
 import {
   lockCustomers, releaseCustomers, registerTicketCustomer, ticketProfile,
 } from '../customerLookup.js'
@@ -286,6 +287,7 @@ export async function saveTicket(db, values, data, previousId, validation) {
     }
     let saved = []
     let previousReview, signature
+    let previousAmc
     if (previousId) {
       const [[row]] = await connection.execute(
         'SELECT * FROM tickets WHERE id = ? AND archivedAt IS NULL FOR UPDATE',
@@ -299,7 +301,25 @@ export async function saveTicket(db, values, data, previousId, validation) {
         )
         check(!archived?.archivedAt, 'Customer archived. Select an active customer.', 409)
       }
-      validation.verifyEdit?.(row, saved)
+      const current = await currentAmc(connection, row, true)
+      validation.verifyEdit?.(current, saved)
+      if (row.requestType === 'AMC') {
+        const sameReference = values.requestType === 'AMC' && values.customer === row.customer &&
+          (values.amcNumber === undefined || values.amcNumber === current.amcNumber || values.amcNumber === row.amcNumber)
+        const sameType = !row.amcType || values.amcType === undefined || values.amcType === row.amcType
+        check(
+          !current.amcOwned || (sameReference && sameType),
+          'This ticket owns a saved AMC. Keep its customer, service type and contract reference.',
+          409,
+        )
+        if (current.amcLinked && sameReference) {
+          // The form displays the live expiry. An unrelated edit must never copy
+          // that date over the original ticket used for a signed document.
+          values.amcNumber = row.amcNumber
+          values.amcExpiry = row.amcExpiry
+        }
+        previousAmc = row
+      }
       previousReview = reviewOf(row, saved)
     }
     if (!previousId && validation.beforeCreate) await validation.beforeCreate(connection, values, data)
@@ -330,6 +350,13 @@ export async function saveTicket(db, values, data, previousId, validation) {
     }
     if (!previousId) await validation.afterCreate?.(connection, values)
     if (previousReview || signature) await saveApproval(connection, values.id, previousReview, signature)
+    if (values.requestType === 'AMC') {
+      const current = await currentAmc(connection, {
+        amcType: previousAmc?.amcType, amcNumber: previousAmc?.amcNumber, amcExpiry: previousAmc?.amcExpiry,
+        ...values,
+      }, true)
+      Object.assign(values, current)
+    }
     await connection.commit()
   } catch (error) {
     await connection.rollback()

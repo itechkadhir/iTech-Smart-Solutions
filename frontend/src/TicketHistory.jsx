@@ -86,7 +86,7 @@ const timeFormat = new Intl.DateTimeFormat('en-US', { hour: '2-digit', minute: '
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' })
 const addressFields = contactFields.map(([key, label]) => [key, key === 'email' ? 'Email ID' : label])
 
-function HistoryEntry({ ticket, expanded, locate, onUpdate, onReport, onQuote }) {
+function HistoryEntry({ ticket, expanded, locate, onUpdate, onReport, onQuote, onAmcChanged }) {
   const [loaded, setLoaded] = useState(null)
   const entry = useRef(null)
   const info = ticket.editVersion ? ticket : loaded ?? ticket
@@ -146,6 +146,7 @@ function HistoryEntry({ ticket, expanded, locate, onUpdate, onReport, onQuote })
             <HistoryInfo
               ticket={detail}
               initialReview={review}
+              onAmcChanged={onAmcChanged}
               onReport={onReport}
               onQuote={onQuote}
               onUpdate={onUpdate}
@@ -253,7 +254,7 @@ function TicketActions({ ticket, amounts, onReport, refresh }) {
   )
 }
 
-function HistoryInfo({ ticket, initialReview, onReport, onUpdate, onQuote }) {
+function HistoryInfo({ ticket, initialReview, onReport, onUpdate, onQuote, onAmcChanged }) {
   const approval = useTicketReview(ticket, initialReview)
   const type = requestLabel(ticket.requestType)
   const service = type === 'Service' && serviceLabel(ticket.requestType)
@@ -269,7 +270,7 @@ function HistoryInfo({ ticket, initialReview, onReport, onUpdate, onQuote }) {
   if (ticketIcons.has(kind)) {
     return (
       <TicketView kind={kind} ticket={ticket} products={products} approval={approval}
-        onUpdate={onUpdate} onReport={onReport} onQuote={onQuote}>
+        onUpdate={onUpdate} onReport={onReport} onQuote={onQuote} onAmcChanged={onAmcChanged}>
         <TicketActions ticket={ticket} amounts={amounts} refresh={approval.refresh} />
       </TicketView>
     )
@@ -413,6 +414,7 @@ export default function TicketHistory({
             expanded={selectedId ? ticket.id === selectedId : index === 0}
             locate={index > 0 && ticket.id === selectedId}
             onUpdate={update}
+            onAmcChanged={() => setRevision(value => value + 1)}
             onQuote={onQuote}
             onReport={onReport}
           />
