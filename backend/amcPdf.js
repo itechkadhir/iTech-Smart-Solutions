@@ -246,7 +246,7 @@ export async function amcPdf(d) {
         stack: [
           { columns: [signature(d, false), signature(d, true)], columnGap: 26, marginTop: 10 },
           {
-            text: 'Please refer to the AMC Terms and Conditions on the following pages.',
+            text: 'Please refer to the AMC Terms and Conditions on the following page.',
             alignment: 'center',
             fontSize: 9,
             marginTop: 8,

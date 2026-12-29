@@ -7,6 +7,7 @@ import { reportDefinition } from './reportDefinition.js'
 import { ticketDefinition } from './ticketDefinition.js'
 import { reportTerms } from './signing/reportView.js'
 import { appendAmcPages } from './amcPdfPages.js'
+import amcDisplay from './assets/terms/amcTerms.pdf?inline'
 
 pdfMake.addVirtualFileSystem({
   'regular.woff': regular.split(',')[1],
@@ -30,7 +31,7 @@ function output({ amcVersion, ...body }) {
       import('pdf-lib'), pdf.getBuffer(), fetch('/api/amc-terms?original=1'),
     ])
     if (!response.ok) throw Error('AMC terms unavailable')
-    const merged = await appendAmcPages({ PDFDocument, rgb }, bytes, await response.arrayBuffer(), amcVersion)
+    const merged = await appendAmcPages({ PDFDocument, rgb }, bytes, await response.arrayBuffer(), amcVersion, amcDisplay)
     return new Blob([merged], { type: 'application/pdf' })
   }
   // pdfMake's print and download methods both use getBlob after preparing the stream.

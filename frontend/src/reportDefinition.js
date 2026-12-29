@@ -236,10 +236,28 @@ function detailsTable(rows, compact = false, amc = false) {
 }
 
 export function termsPage(serviceTerms, warranty = false) {
+  if (warranty) {
+    // Keep the original signed snapshot's wording and numbering in reading order.
+    const clauses = serviceTerms.map(({ title, description }, i) => ({
+      text: [{ text: (i + 1) + '. ' + title + ': ', bold: true }, description],
+      marginBottom: 5,
+    }))
+    const split = Math.ceil(clauses.length / 2)
+    return {
+      pageBreak: 'before',
+      stack: [
+        heading('Warranty Terms and Conditions'),
+        {
+          columns: [{ stack: clauses.slice(0, split) }, { stack: clauses.slice(split) }],
+          columnGap: 16, fontSize: 8.5, lineHeight: 1.02,
+        },
+      ],
+    }
+  }
   return {
     pageBreak: 'before',
     stack: [
-      heading(warranty ? 'Warranty Terms and Conditions' : 'Service Terms and Conditions'),
+      heading('Service Terms and Conditions'),
       {
         ol: serviceTerms.map(({ title, description }) => ({
           text: [{ text: title + ': ', bold: true }, description],
@@ -315,8 +333,8 @@ function signatureBlock(customer, engineer, report) {
     id: 'signature-block', unbreakable: true, marginTop: 15,
     stack: [
       { columns: [signatureColumn(customer, false), signatureColumn(engineer, true)], columnGap: 20 },
-      { text: report.amc ? '(Refer to the AMC Terms and Conditions on the following pages.)' :
-          report.warrantyVersion ? '(Refer to the Warranty Terms and Conditions on the following pages.)' :
+      { text: report.amc ? '(Refer to the AMC Terms and Conditions on the following page.)' :
+          report.warrantyVersion ? '(Refer to the Warranty Terms and Conditions on the following page.)' :
           '(Refer to the Service Terms and Conditions on the following page.)',
         alignment: 'center', fontSize: 9, marginTop: 15 },
     ],

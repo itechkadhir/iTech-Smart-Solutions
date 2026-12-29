@@ -297,8 +297,7 @@ export async function challanPdf(d) {
             text:
               '(Refer to the ' +
               (d.sale ? 'New Product' : variant) +
-              ' Delivery Terms and Conditions on the following ' +
-              (d.sale ? 'pages.)' : 'page.)'),
+              ' Delivery Terms and Conditions on the following page.)',
             alignment: 'center',
             fontSize: 9,
             marginTop: projectDraft ? 20 : 12,

@@ -27,7 +27,8 @@ export async function renderReceipt(definition) {
   const bytes = await pdfMake.createPdf({ ...body, images: { logo } }).getBuffer()
   if (!amcVersion) return bytes
   const terms = readFileSync(new URL('../amcTerms.pdf', import.meta.url))
-  return Buffer.from(await appendAmcPages({ PDFDocument, rgb }, bytes, terms, amcVersion))
+  const display = readFileSync(new URL('../../frontend/src/assets/terms/amcTerms.pdf', import.meta.url))
+  return Buffer.from(await appendAmcPages({ PDFDocument, rgb }, bytes, terms, amcVersion, display))
 }
 
 export async function preparePdf({ ticket, report, amounts, terms }) {

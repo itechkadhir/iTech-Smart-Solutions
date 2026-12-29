@@ -14,7 +14,8 @@ async function pages(bytes) {
     const result = []
     for (let i = 1; i <= doc.numPages; i++) {
       const page = await doc.getPage(i)
-      result.push((await page.getTextContent()).items.map(i => i.str).join(' ').replace(/\s+/g, ' ').trim())
+      result.push((await page.getTextContent()).items.map(i => i.str).join(' ')
+        .replace(/\s+/g, ' ').replaceAll('\uf0b7', '•').trim())
     }
     return result
   } finally {
@@ -24,13 +25,18 @@ async function pages(bytes) {
 const terms = await pages(original)
 assert.equal(terms.length, 4)
 assert.equal(amcTerms.length, 27)
-assert.equal(terms.join(' ').replaceAll('\uf0b7', '•').replace(/^.*?TERMS & CONDITIONS /, ''),
+const fullText = terms.join(' ')
+assert.equal(fullText.replace(/^.*?TERMS & CONDITIONS /, ''),
   amcTerms.map((t, i) => (i + 1) + '. ' + t.title + ' ' + t.description).join(' '))
 
-export async function checkAmcPdf(bytes) {
+export async function checkAmcTerms(bytes) {
   const result = await pages(bytes)
-  assert.deepEqual(result.slice(-4), terms)
-  const body = result.slice(0, -4).join(' ')
+  assert.equal(result.pop(), fullText)
+  return result
+}
+
+export async function checkAmcPdf(bytes) {
+  const body = (await checkAmcTerms(bytes)).join(' ')
   assert.match(body, /Refer to the AMC Terms and Conditions/)
   assert.doesNotMatch(body, /Service Visit Charges|No Warranty on Services/)
   return body

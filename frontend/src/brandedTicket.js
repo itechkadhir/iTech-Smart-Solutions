@@ -154,8 +154,8 @@ export function brandedTicket(ticket, logo, type, service, strokes, signedAt) {
             onCall || approved ? signedColumn('Customer e-signature', approval, true) : { text: '' },
             signedColumn('Service Engineer Signature & Seal', ticket.engineerSignature),
           ], columnGap: 30, marginTop: 14 },
-          { text: amc ? '(Refer to the AMC Terms and Conditions on the following pages.)' :
-              warranty ? '(Refer to the Warranty Terms and Conditions on the following pages.)' :
+          { text: amc ? '(Refer to the AMC Terms and Conditions on the following page.)' :
+              warranty ? '(Refer to the Warranty Terms and Conditions on the following page.)' :
               '(Refer to the Service Terms and Conditions on the reverse side.)',
             alignment: 'center', fontSize: 9, marginTop: 12 },
         ],

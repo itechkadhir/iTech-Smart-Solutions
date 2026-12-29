@@ -134,7 +134,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
       await card.getByText(saved.challan.number, { exact: true }).waitFor()
       await card.getByText('Pending', { exact: true }).waitFor()
       assert.equal(await card.locator('time').getAttribute('datetime'), saved.challan.date)
-      assert.equal((await PDFDocument.load(await exportPdf())).getPageCount(), n ? 3 : 2)
+      assert.equal((await PDFDocument.load(await exportPdf())).getPageCount(), 2)
       await open()
       await editor.getByLabel('Serial number').waitFor()
       assert.equal(await editor.getByLabel('Serial number').inputValue(), '852963741')
@@ -170,7 +170,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
       const pdf = Buffer.from(
         await (await fetch(path(n) + '/pdf?revision=' + final.revision)).arrayBuffer(),
       )
-      assert.equal((await PDFDocument.load(pdf)).getPageCount(), n ? 3 : 2)
+      assert.equal((await PDFDocument.load(pdf)).getPageCount(), 2)
       const download = await fetch(path(n) + '/pdf?download=1&revision=' + final.revision)
       assert.match(download.headers.get('content-disposition'), /^attachment/)
       assert.deepEqual(Buffer.from(await download.arrayBuffer()), pdf)
@@ -193,7 +193,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
         if (name === 'View Challan') assert.deepEqual(bytes, pdf)
         else {
           const copy = await PDFDocument.load(bytes)
-          assert.equal(copy.getPageCount(), n ? 3 : 2)
+          assert.equal(copy.getPageCount(), 2)
           assert.equal(copy.catalog.lookup(PDFName.of('OpenAction')).get(PDFName.of('N')).toString(), '/Print')
         }
       }

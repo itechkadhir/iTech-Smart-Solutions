@@ -1,9 +1,7 @@
 import { stage } from './stage.mjs'
 import { chromium } from 'playwright-core'
 import assert from 'node:assert/strict'
-import { createRequire } from 'node:module'
-import { resolve } from 'node:path'
-const { PDFDocument } = createRequire(resolve('../backend/package.json'))('pdf-lib')
+import { checkAmcTerms } from './amcPages.mjs'
 
 await stage(async ({ admin, host, serve, hostPool }) => {
   assert.equal((await admin.query('SELECT DATABASE() db'))[0][0].db, 'synthetic')
@@ -128,7 +126,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     const pdf = Buffer.from(
       await (await fetch(path(n) + '/pdf?revision=' + final.revision)).arrayBuffer(),
     )
-    assert.equal((await PDFDocument.load(pdf)).getPageCount(), 5)
+    assert.equal((await checkAmcTerms(pdf)).length, 1, 'Expected one contract page before the terms')
     const download = await fetch(path(n) + '/pdf?download=1&revision=' + final.revision)
     assert.match(download.headers.get('content-disposition'), /^attachment/)
     assert.deepEqual(Buffer.from(await download.arrayBuffer()), pdf)
@@ -194,7 +192,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
         const result = await renewed.json()
         assert.ok(result.contract.number.endsWith('/AMC-0002'))
         const long = await fetch(path(1) + '/pdf?revision=' + result.revision)
-        assert.ok((await PDFDocument.load(await long.arrayBuffer())).getPageCount() > 5)
+        assert.ok((await checkAmcTerms(await long.arrayBuffer())).length > 1, 'Expected multiple contract pages')
       }
     }
     console.log(

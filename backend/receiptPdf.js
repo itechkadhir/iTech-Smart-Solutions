@@ -82,9 +82,9 @@ export async function receiptPdf(receipt) {
           { text: exception.terms, fontSize: 10, marginTop: 2 },
         ] : []),
         { columns: [signBlock(receipt.customerInk, false), signBlock(receipt.engineerInk, true)], columnGap: 22, marginTop: exception ? 12 : 32 },
-        { text: receipt.warrantyVersion ? '(Refer to the Warranty Product Terms and Conditions on the following pages.)' :
+        { text: receipt.warrantyVersion ? '(Refer to the Warranty Product Terms and Conditions on the following page.)' :
           exception ? '(The following Product Receipt Service Terms are subject to the AMC coverage exceptions above.)' :
-          '(Refer to the Product Receipt Service Terms and Conditions on the following pages.)',
+          '(Refer to the Product Receipt Service Terms and Conditions on the following page.)',
           alignment: 'center', fontSize: 9, marginTop: 18 },
       ] },
     ],

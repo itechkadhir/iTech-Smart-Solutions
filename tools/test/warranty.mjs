@@ -58,7 +58,10 @@ const reportMail = message(
   'sender@example.invalid',
 )
 assert.deepEqual(reportMail.attachments[0].content, original)
-const reportText = (await pages((await preparePdf(snapshot)).pdf)).join(' ')
+const [reportBody, ...reportTerms] = await pages((await preparePdf(snapshot)).pdf)
+assert.match(reportBody, /Refer to the Warranty Terms and Conditions/)
+assert.equal(reportTerms.length, 1)
+const [reportText] = reportTerms
 assert.match(reportText, /Warranty Terms and Conditions/i)
 // PDF.js separates the text runs immediately after hyphens in justified lines.
 const normalized = reportText.replace(/-\s+/g, '-').replace(/\b\d+\. /g, '')
@@ -223,7 +226,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     assert.ok(token)
     assert.equal(outbox[0].to, 'demo@example.invalid')
     const attachment = outbox[0].attachments[0].content
-    assert.deepEqual(await pages(attachment), terms)
+    assert.deepEqual(await pages(attachment), [terms.join(' ')])
     assert.deepEqual(attachment, Buffer.from(await (await fetch(signing.origin + '/sign/warranty-terms.pdf')).arrayBuffer()))
     const publicPost = (action, data, from = signing.origin) =>
       fetch(signing.origin + '/sign/warranty/' + action, {
@@ -268,7 +271,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
       await (await fetch(path(1) + '/pdf?revision=' + final.revision)).arrayBuffer(),
     )
     assert.deepEqual(pdf, sent[0].bytes)
-    assert.deepEqual((await pages(pdf)).slice(-3), terms)
+    assert.deepEqual((await pages(pdf)).slice(1), [terms.join(' ')])
     console.log(
       'PASS emailed invitation, private review, signature return, staff refresh, automatic final signed PDF and replay rejection',
     )

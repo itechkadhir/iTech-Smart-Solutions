@@ -11,7 +11,8 @@ async function pages(bytes) {
   const output = []
   for (let n = 1; n <= pdf.numPages; n++) {
     const page = await pdf.getPage(n)
-    output.push((await page.getTextContent()).items.map(item => item.str).join(' ').replace(/\s+/g, ' '))
+    output.push((await page.getTextContent()).items.map(item => item.str).join(' ')
+      .replace(/\s+/g, ' ').replace(/-\s+/g, '-').trim())
   }
   await task.destroy()
   return output
@@ -135,9 +136,10 @@ await stage(async ({ admin, host, serve, hostPool }) => {
   assert.match(front, /Clause 11 does not apply to covered work/)
   assert.match(front, /Customer Name & Signature/)
   assert.match(front, /Service Engineer Signature/)
-  assert.equal(terms.length, 5)
-  assert.deepEqual(terms, await pages(readFileSync('../backend/productReceiptTerms.pdf')))
-  console.log('PASS on-device signing, frozen notice, reload, original five pages and identical emailed PDF')
+  const source = await pages(readFileSync('../backend/productReceiptTerms.pdf'))
+  assert.equal(source.length, 5)
+  assert.deepEqual(terms, [source.join(' ')])
+  console.log('PASS on-device signing, frozen notice, reload, all terms on one page and identical emailed PDF')
 
   // Model a pre-upgrade receipt with only the engineer signature.
   const legacy = { ...final.receipt }

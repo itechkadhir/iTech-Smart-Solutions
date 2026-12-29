@@ -30,7 +30,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     const task = getDocument({ data: new Uint8Array(await pdf(state)), verbosity: 0 })
     try {
       const document = await task.promise
-      assert.equal(document.numPages, 3, 'Short handover and signatures should fit before the two terms pages')
+      assert.equal(document.numPages, 2, 'Short handover and signatures should fit before the single terms page')
       const pageText = async number => {
         const page = await document.getPage(number)
         const content = await page.getTextContent()
@@ -45,8 +45,9 @@ await stage(async ({ admin, host, serve, hostPool }) => {
       const labels = ['Ordered', 'Previously delivered', 'Delivered today', 'Remaining']
       assert.ok(body.includes(labels.map((label, i) => label + ': ' + quantities[i]).join(' ')), body)
       assert.match(body, /New Product Delivery Terms and Conditions/)
-      assert.match(await pageText(2), /1\.\s*Product Verification/)
-      assert.match(await pageText(3), /15\.\s*Acceptance/)
+      const terms = await pageText(2)
+      assert.match(terms, /1\.\s*Product Verification/)
+      assert.match(terms, /15\.\s*Acceptance/)
     } finally {
       await task.destroy()
     }

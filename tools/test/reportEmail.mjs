@@ -165,7 +165,7 @@ await stage(async ({ admin, host, hostPool, serve }) => {
     const bytes = await response.body()
     assert.equal(response.status(), 200)
     const pdf = await PDFDocument.load(bytes)
-    assert.equal(pdf.getPageCount(), amc ? 5 : 2)
+    assert.equal(pdf.getPageCount(), 2)
     if (amc) assert.match(await checkAmcPdf(bytes), /AMC-TEST/)
     const editor = page.locator('dialog.signed-delivery')
     const send = editor.getByRole('button', { name: 'Send Email' })

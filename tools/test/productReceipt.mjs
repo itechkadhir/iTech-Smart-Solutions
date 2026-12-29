@@ -85,7 +85,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     assert.ok(final.receipt.engineerInk.sealed && final.receipt.customerInk)
     assert.equal((await write(final.revision, { action: 'clear', role: 'customer' })).status, 409)
     const pdf = Buffer.from(await (await fetch(path(0) + '/pdf?revision=' + final.revision)).arrayBuffer())
-    assert.equal((await PDFDocument.load(pdf)).getPageCount(), 6)
+    assert.equal((await PDFDocument.load(pdf)).getPageCount(), 2)
     assert.ok(final.emailedAt && final.delivery.automatic)
     assert.equal(await editor.getByText('Send email',{exact:true}).count(),0)
     await editor.getByText('Done',{exact:true}).click()
@@ -105,7 +105,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
       if (name === 'View Receipt') assert.deepEqual(bytes, pdf)
       else {
         const copy = await PDFDocument.load(bytes)
-        assert.equal(copy.getPageCount(), 6)
+        assert.equal(copy.getPageCount(), 2)
         assert.equal(copy.catalog.get(PDFName.of('OpenAction')).get(PDFName.of('N')).toString(), '/Print')
       }
     }
@@ -122,7 +122,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     assert.equal(sent.length, 1)
     assert.deepEqual(sent[0].pdf, pdf)
     assert.equal(sent[0].receipt.customer.email, 'demo@example.invalid')
-    console.log('PASS service access, save/reopen, narrow layout, signatures, locking, six-page PDF and simulated email')
+    console.log('PASS service access, save/reopen, narrow layout, signatures, locking, two-page PDF and simulated email')
     const warranty = await (await fetch(path(1))).json()
     const item = { ...warranty.receipt.items[0], serial: 'A'.repeat(250), problem: 'Long description. '.repeat(150) }
     const long = await fetch(path(1), {
@@ -134,7 +134,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     assert.match(next.receipt.number, /\/0002$/)
     const pages = await fetch(path(1) + '/pdf?revision=' + next.revision)
     assert.ok(next.receipt.warrantyVersion)
-    assert.ok((await PDFDocument.load(await pages.arrayBuffer())).getPageCount() > 4) // multiple body pages + 3 warranty pages
+    assert.ok((await PDFDocument.load(await pages.arrayBuffer())).getPageCount() > 2) // multiple body pages + one warranty page
     console.log('PASS multi-product warranty receipt with long text, pagination and sequential number')
     await admin.execute("UPDATE tickets SET email='' WHERE id=?", [ids[2][0]])
     let offline = await (await fetch(path(2))).json()
