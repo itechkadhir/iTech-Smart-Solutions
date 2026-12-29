@@ -8,7 +8,9 @@ CREATE TABLE IF NOT EXISTS products (
   active BOOLEAN NOT NULL DEFAULT TRUE,
   createdAt TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP(6),
   updatedAt TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
-  UNIQUE (name),
+  department VARCHAR(100) NOT NULL DEFAULT '',
+  productGroup VARCHAR(100) NOT NULL DEFAULT '',
+  UNIQUE KEY product_department (name, department),
   INDEX (active, displayOrder)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

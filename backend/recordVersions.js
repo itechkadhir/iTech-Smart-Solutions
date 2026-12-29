@@ -14,6 +14,8 @@ export function catalogVersion(row) {
     row.displayOrder,
     row.classificationCode,
     row.classificationType,
+    row.department,
+    row.productGroup,
     row.createdAt,
     row.updatedAt,
   ])

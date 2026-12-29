@@ -1,24 +1,29 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import {
-  Cctv, Check, ChevronDown, Eye, History, Keyboard, Laptop, Monitor, Mouse,
+  Cctv, Check, FileSpreadsheet, ChevronDown, Eye, History, Keyboard, Laptop, Monitor, Mouse,
   Package, PackagePlus, Pencil, Plus, Printer, Router, Trash2, X,
 } from 'lucide-react'
 import { SortBy, useView, ViewToggle } from './RecordTools.jsx'
 import DirectorySearch from './DirectorySearch.jsx'
 import CustomerPages from './CustomerPages.jsx'
-import { DeleteDialog, RowMenu } from './RecordActions.jsx'
+import { RowMenu } from './RecordActions.jsx'
 import { request, useRead } from './useRecords.js'
 import { useDiscardGuard } from './useDiscardGuard.js'
 import { recordPageSize as pageSize } from '../../shared/recordOptions.mjs'
 import './NewTicket.css'
 import './TicketCreate.css'
 import './TicketHistory.css'
+import ProductImport from './ProductImport.jsx'
+import CustomerDialog from './CustomerDialog.jsx'
 import './ProductMaster.css'
+
+const departments = ['IT', 'Telecom', 'Electrical', 'Security', 'Audio Video', 'Retail']
+const groups = ['Computers', 'Printers and Copiers', 'Server', 'Networking Products']
 
 const actions = [
   { key: 'view', label: 'View Product', icon: Eye },
   { key: 'edit', label: 'Edit', icon: Pencil },
-  { key: 'delete', label: 'Delete', icon: Trash2 },
+  { key: 'delete', label: 'Archive', icon: Trash2 },
 ]
 
 const productPath = '/products'
@@ -37,7 +42,7 @@ function codeLabel(item) {
     : item.classificationCode + ' (confirm type)'
 }
 
-function MasterForm({ record, onClose, onSaved }) {
+function MasterForm({ choices, record, onClose, onSaved }) {
   const { close, markChanged } = useDiscardGuard(onClose)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -54,7 +59,6 @@ function MasterForm({ record, onClose, onSaved }) {
   async function save(event) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
-    const hsnCode = form.get('hsnCode')
     setSaving(true)
     setError('')
     try {
@@ -62,9 +66,8 @@ function MasterForm({ record, onClose, onSaved }) {
         method: record.id ? 'PUT' : 'POST',
         headers: productHeaders(record),
         body: JSON.stringify({
-          name: form.get('name'),
+          ...Object.fromEntries(form),
           ...(!record.id && { description: '', displayOrder: 0, active: true }),
-          ...(hsnCode !== null && (!record.id || hsnCode !== (record.classificationCode ?? '')) && { hsnCode }),
         }),
       })
       onSaved()
@@ -99,24 +102,23 @@ function MasterForm({ record, onClose, onSaved }) {
                 defaultValue={record.name}
               />
             </label>
-            {record.classificationType === 'SAC' && (
-              <label>
-                HSN / SAC Code
-                <input readOnly value={codeLabel(record)} />
-              </label>
-            )}
-            {record.classificationType !== 'SAC' && (
-              <label>
-                HSN Code
-                <input
-                  name="hsnCode"
-                  defaultValue={record.classificationCode ?? ''}
-                  inputMode="numeric"
-                  pattern="[0-9]{4}|[0-9]{6}|[0-9]{8}"
-                  title="Enter 4, 6 or 8 digits."
-                />
-              </label>
-            )}
+            <label>Department
+              <input required name="department" list="product-departments" maxLength={100} defaultValue={record.department} />
+              <datalist id="product-departments">{choices.map(value => <option key={value} value={value} />)}</datalist>
+            </label>
+            <label>Group (optional)
+              <input name="productGroup" list="product-groups" maxLength={100} defaultValue={record.productGroup} />
+              <datalist id="product-groups">{groups.map(value => <option key={value} value={value} />)}</datalist>
+            </label>
+            <label>Code type
+              <select name="classificationType" required defaultValue={record.classificationType ?? 'HSN'}>
+                <option>HSN</option><option>SAC</option>
+              </select>
+            </label>
+            <label>HSN / SAC code
+              <input name="classificationCode" defaultValue={record.classificationCode ?? ''} inputMode="numeric"
+                required pattern="[0-9]{4}|[0-9]{6}|[0-9]{8}" title="Enter 4, 6 or 8 digits." />
+            </label>
           </fieldset>
           {error && <p role="alert">{error}</p>}
         </div>
@@ -173,6 +175,8 @@ function ProductView({ item, onClose }) {
           </summary>
           <div className="history-info">
             <dl>
+              <div><dt>Department</dt><dd>{item.department || '—'}</dd></div>
+              <div><dt>Group</dt><dd>{item.productGroup || '—'}</dd></div>
               <div><dt>HSN / SAC Code</dt><dd>{codeLabel(item)}</dd></div>
             </dl>
             {item.description && <dl><div><dt>Description</dt><dd>{item.description}</dd></div></dl>}
@@ -189,11 +193,12 @@ function ProductRow({ item, number, onView, onEdit, onDelete }) {
     <article className="master-record">
       <span className="master-number">{String(number).padStart(2, '0')}</span>
       <div className="ticket-person">
-        <span className="row-avatar"><ProductIcon name={item.name} /></span>
         <h3>{item.name}</h3>
       </div>
-      <span className="master-code">{item.classificationCode ? codeLabel(item) : '—'}</span>
-      <RowMenu name={item.name} menuLabel="Product actions" actions={actions}
+      <span className="master-department">{item.department || '—'}</span>
+      <span className="master-group">{item.productGroup || '—'}</span>
+      <span className="master-code" title={codeLabel(item)}>{item.classificationCode || '—'}</span>
+      <RowMenu name={[item.name, item.department].filter(Boolean).join(' · ')} menuLabel="Product actions" actions={actions}
         onChoose={action => handlers[action](item)} />
     </article>
   )
@@ -203,7 +208,10 @@ export default function ProductMaster() {
   const [revision, setRevision] = useState(0)
   const reload = () => setRevision(n => n + 1)
   const layout = useView('master-data')
-  const [sort, setSort] = useState('Name A–Z')
+  const [sort, setSort] = useState('')
+  const [department, setDepartment] = useState('')
+  const [importing, setImporting] = useState(false)
+  const [notice, setNotice] = useState('')
   const [query, setQuery] = useState('')
   const [record, setRecord] = useState(null)
   const [viewing, setViewing] = useState(null)
@@ -211,9 +219,10 @@ export default function ProductMaster() {
   const [page, setPage] = useState(1)
   const term = query.trim().toLowerCase()
   const { data, error, retry } = useRead('/products/search', {
-    revision, params: { term, descending: sort === 'Name Z–A', batch: page }, delay: term ? 110 : 0,
+    revision, params: { term, department, catalogOrder: !sort, descending: sort === 'Name Z–A', batch: page }, delay: term ? 110 : 0,
   })
   const { rows: matches = [], total = 0 } = data ?? {}
+  const choices = [...new Set([...departments, ...(data?.departments ?? []), department].filter(Boolean))]
   const number = Math.min(page, Math.max(1, Math.ceil(total / pageSize)))
   if (data && number !== page) setPage(number)
   const offset = (number - 1) * pageSize
@@ -223,21 +232,32 @@ export default function ProductMaster() {
       <section className="search-panel">
         <div className="line ticket-search-bar">
           <h1>Master Data</h1>
-          <DirectorySearch label="Search products" placeholder="Product name or code" value={query}
+          <DirectorySearch label="Search products" placeholder="Search by product or code" value={query}
             onChange={value => { setQuery(value); setPage(1) }} />
-          <button className="primary" aria-haspopup="dialog" onClick={() => setRecord({})}>
+          <button className="secondary master-import-button" aria-haspopup="dialog" onClick={() => setImporting(true)}>
+            <FileSpreadsheet size={17} /> Import Excel
+          </button>
+          <button className="primary" aria-haspopup="dialog" onClick={() => setRecord({ department })}>
             <Plus size={17} /> Add Product
           </button>
         </div>
       </section>
+      {notice && <div className="line panel master-notice" role="status">{notice}<button aria-label="Dismiss" onClick={() => setNotice('')}><X size={16} /></button></div>}
       <section className="panel results" data-view={layout.view} aria-label="Products">
         <div className="history-title">
           <h2>All products <span role="status">{total}</span></h2>
           <div className="record-tools">
+            <div className="record-sort">
+              <b>{department || 'All departments'}</b><ChevronDown size={15} aria-hidden="true" />
+              <select aria-label="Filter by department" value={department}
+                onChange={e => { setDepartment(e.target.value); setPage(1) }}>
+                <option value="">All departments</option>
+                {choices.map(value => <option key={value}>{value}</option>)}
+              </select>
+            </div>
             <SortBy
               ariaLabel="Sort products"
-              sorts={{ 'Name A–Z': 'Name A–Z', 'Name Z–A': 'Name Z–A' }}
-              defaultValue="Name A–Z"
+              sorts={{ '': 'Catalog order', 'Name A–Z': 'Name A–Z', 'Name Z–A': 'Name Z–A' }}
               value={sort}
               onChange={next => { setSort(next); setPage(1) }}
             />
@@ -247,7 +267,8 @@ export default function ProductMaster() {
         <div className="ticket-rows">
           {layout.view === 'list' && (
             <div className="ticket-columns">
-              <span>S. No.</span><span>Product name</span><span>HSN / SAC Code</span>
+              <span>S. No.</span><span>Product name</span><span>Department</span>
+              <span>Group</span><span>HSN / SAC code</span>
               <span>Actions</span>
             </div>
           )}
@@ -263,26 +284,18 @@ export default function ProductMaster() {
           directory={{ page: number, total, goTo: setPage }} />
       </section>
       {viewing && <ProductView item={viewing} onClose={() => setViewing(null)} />}
-      {deleting && (
-        <DeleteDialog
-          kind="product"
-          onClose={() => setDeleting(null)}
-          onDelete={() => request(productPath + '/' + deleting.id, {
-            method: 'DELETE',
-            headers: productHeaders(deleting),
-            body: '{}',
-          })}
-          onDeleted={() => {
-            setDeleting(null)
-            reload()
-          }}
-        >
-          This removes <strong>{deleting.name}</strong> from Master Data and new ticket
-          choices. Existing tickets keep their saved details.
-        </DeleteDialog>
-      )}
+      {importing && <ProductImport onClose={() => setImporting(false)} onSaved={({ imported, skipped }) => {
+        setImporting(false)
+        setNotice(`Imported ${imported} products. Skipped ${skipped}.`)
+        setQuery('')
+        setDepartment('')
+        setPage(1)
+        reload()
+      }} />}
+      {deleting && <ArchiveProduct item={deleting} onClose={() => setDeleting(null)} onSaved={reload} />}
       {record && (
         <MasterForm
+          choices={choices}
           record={record}
           onClose={() => setRecord(null)}
           onSaved={() => {
@@ -292,5 +305,36 @@ export default function ProductMaster() {
         />
       )}
     </div>
+  )
+}
+
+function ArchiveProduct({ item, onClose, onSaved }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function archive() {
+    setBusy(true)
+    try {
+      await request(productPath + '/' + item.id, {
+        method: 'DELETE', headers: productHeaders(item), body: '{}',
+      })
+      onClose()
+      onSaved()
+    } catch (err) {
+      setError(err.message)
+      setBusy(false)
+    }
+  }
+  return (
+    <CustomerDialog title="Archive product?" icon={Trash2} className="delete-customer" saving={busy} onClose={onClose}>
+      <div className="delete-customer-body">
+        <p>Archive <strong>{[item.name, item.department].filter(Boolean).join(' · ')}</strong>?
+          Saved documents will keep their details.</p>
+        {error && <p role="alert">{error}</p>}
+        <div className="customer-form-actions">
+          <button data-initial-focus disabled={busy} onClick={onClose}>Cancel</button>
+          <button className="primary" disabled={busy} onClick={archive}>Archive product</button>
+        </div>
+      </div>
+    </CustomerDialog>
   )
 }

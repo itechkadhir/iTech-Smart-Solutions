@@ -55,6 +55,7 @@ export async function migrateProducts(db) {
     if (sql.trim()) await db.query(sql)
   }
   await db.query(file('./hsn.sql'))
+  await db.query(file('./departments.sql'))
   await db.beginTransaction()
   try {
     await seed(db)

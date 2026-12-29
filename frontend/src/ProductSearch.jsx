@@ -112,7 +112,7 @@ export default function ProductSearch({
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => choose(item)}
             >
-              {item.name}
+              {item.name}{item.department && ' · ' + item.department}
             </button>
           ))}
         </div>
