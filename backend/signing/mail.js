@@ -92,7 +92,7 @@ function reportCard(title, body) {
 
 function agreementMessage({ recipient, name, contact }, expiresAt, url, from) {
   const greeting = 'Hello ' + (contact || name || 'there').replace(/[\r\n]+/g, ' ') + ','
-  const intro = 'Thank you for contacting iTech. Please review your request and sign so we can create your service ticket.'
+  const intro = 'Thank you for contacting iTech. Please review your service request. Signing is optional for ticket creation.'
   const correction = 'Need a change? Choose “Request Correction” on the review page before signing.'
   const local = /^https?:\/\/(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(url)
   const network = local ? 'Connect to the same Wi-Fi as your technician before opening this link.' : ''
@@ -158,7 +158,7 @@ function notificationMessage({ recipient, name, contact }, from, report = false,
     report ? 'Your iTech service report is ready for review.'
       : 'Thank you for contacting iTech Smart Solutions. We received your on-call service request.',
     report ? 'Please review the service details and charges with our technician and sign on their device. You can also rate the service.'
-      : 'Please review the request with our technician and sign on their device to complete ticket creation. You do not need to reply to this email.',
+      : 'Please review the request with our technician. You can sign on their device if you wish. You do not need to reply to this email.',
     'If you did not request this service, please contact iTech Smart Solutions.',
   ]
   const notice = report ? details : { text: chargeText, html: chargeCard }

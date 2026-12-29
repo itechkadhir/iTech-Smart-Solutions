@@ -2,7 +2,9 @@
 
 ## Ticket creation
 
-In New Ticket → Customer agreement, choose **Sign on Device** for a customer who is present. No email address or public link is needed. The customer reviews the request, enters their name, draws a signature, checks consent and confirms. Supervise the device during the handoff. Closing the dialog or requesting a correction leaves Create ticket disabled. Use **Send email** for remote review.
+In New Ticket → Customer acknowledgement, a signature is optional for On-Call Service. Choose **Create ticket** to proceed unsigned, **Sign on Device** for a customer who is present, or **Send email** for remote review. Finish or cancel an active signature request before creating the ticket.
+
+On-device signing needs no email address or public link. The customer reviews the request, enters their name, draws a signature, checks consent and confirms. Supervise the device during the handoff. If the customer requests a correction, review and update the details before proceeding.
 
 The customer agrees to save their signature with the ticket for staff to view. The server holds the validated drawing in memory while the technician finishes creating the approved ticket. It writes the drawing and ticket in one transaction. Cancelled, expired and failed requests leave no saved signature. The staff browser submits a single-use approval proof and cannot supply the drawing.
 

@@ -274,9 +274,10 @@ export default function NewTicket({
   const { data: numbering } = useRead('/ticket-number', { enabled: !editing })
   const showCharges = !request || request === 'Service' || request === onCallRequest ||
     ticketAmountFields.some(([name]) => editing?.[name] != null)
-  const needsSignature = !editing && request === onCallRequest
-  const ready = Boolean(request && request !== 'Service')
+  const canSign = !editing && request === onCallRequest
   const agreement = useTicketAgreement()
+  const ready = Boolean(request && request !== 'Service')
+  const canSubmit = ready && !(canSign && agreement.waiting)
   const [email, setEmail] = useState(customer?.email ?? '')
   const Icon = editing ? Pencil : TicketPlus
   const PriorityPicker = editing ? ChoicePicker : OptionPopup
@@ -322,8 +323,9 @@ export default function NewTicket({
     event.preventDefault()
     const form = event.currentTarget
     const data = ticketData(form)
-    if (!ready) return
-    if (needsSignature && !agreement.matches(data)) {
+    if (!canSubmit) return
+    const proof = canSign && agreement.proof
+    if (proof && !agreement.matches(data)) {
       agreement.reset()
       return
     }
@@ -334,7 +336,7 @@ export default function NewTicket({
       form.reportValidity()
     }
 
-    if (await onSave(needsSignature ? { ...data, agreement: agreement.proof } : data, duplicate)) finish()
+    if (await onSave(proof ? { ...data, agreement: proof } : data, duplicate)) finish()
   }
 
   const jobNumber = (
@@ -352,7 +354,7 @@ export default function NewTicket({
   const address = (
     <section className="ticket-section new-ticket-customer">
       <h3 className="full"><ContactRound size={18} /> Address details</h3>
-      {!editing && <CustomerLookup customer={customer} onSelect={selectCustomer} onCallEntry={needsSignature} />}
+      {!editing && <CustomerLookup customer={customer} onSelect={selectCustomer} onCallEntry={canSign} />}
       <label>
         Customer type
         <select
@@ -507,13 +509,13 @@ export default function NewTicket({
             </div>
             <div className="create-column">{requestDetails}</div>
           </div>
-          {needsSignature && (
+          {canSign && (
             <TicketAgreement agreement={agreement} email={email} ticketData={ticketData} />
           )}
         </div>
         <div className="ticket-footer">
           <button type="button" onClick={close}>Cancel</button>
-          <button className="primary" type="submit" disabled={!ready || (needsSignature && !agreement.proof)}>
+          <button className="primary" type="submit" disabled={!canSubmit}>
             <Check size={17} /> {editing ? 'Save changes' : 'Create ticket'}
           </button>
         </div>

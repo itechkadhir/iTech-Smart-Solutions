@@ -75,7 +75,7 @@ export async function approve(origin, draft, customerOrigin, verify = false) {
     assert.equal(email.status, 409)
     assert.match((await email.json()).error, /SMTP|HTTPS/)
     assert.equal((await send('sign', signature)).status, 400)
-    assert.equal((await post(origin, '/api/tickets', draft)).status, 403)
+    assert.equal((await post(origin, '/api/tickets', { ...draft, agreement: null })).status, 403)
     assert.equal((await post(origin, '/api/tickets', { ...draft, agreement: link.token })).status, 403)
   }
   const review = await send('review')
@@ -158,7 +158,7 @@ async function checkTicketAmounts(form, review) {
 
 export async function approveForm(page, form, correction = false) {
   const create = form.getByRole('button', { name: 'Create ticket' })
-  assert.ok(await create.isDisabled())
+  assert.ok(await create.isEnabled())
   const recipient = form.getByLabel('Acknowledge email')
   const email = form.getByLabel('Email ID', { exact: true })
   const original = await email.inputValue()
@@ -184,7 +184,7 @@ export async function approveForm(page, form, correction = false) {
       await signer.getByLabel('Correction reason').fill('Change requested')
       await signer.getByText('Submit request').click()
       await form.getByText(/Correction requested.*Change requested/).waitFor()
-      assert.ok(await create.isDisabled())
+      assert.ok(await create.isEnabled())
       return
     }
     await signer.getByLabel('Customer full name').fill('Test Customer')
@@ -212,7 +212,7 @@ export async function approveOnDevice(page, form) {
   const open = form.getByRole('button', { name: 'Sign on Device' })
   const create = form.getByRole('button', { name: 'Create ticket' })
   const dialog = page.locator('dialog.device-review')
-  assert.ok(await create.isDisabled())
+  assert.ok(await create.isEnabled())
   await open.click()
   await dialog.getByText('Customer acknowledgement', { exact: true }).waitFor()
   await dialog.getByText('On-Call Service', { exact: true }).first().waitFor()
@@ -220,13 +220,13 @@ export async function approveOnDevice(page, form) {
   await checkTicketAmounts(form, dialog)
   await dialog.getByRole('button', { name: 'Close' }).click()
   await dialog.waitFor({ state: 'detached' })
-  assert.ok(await create.isDisabled())
+  assert.ok(await create.isEnabled())
   await open.click()
   await dialog.getByText('Request Correction').click()
   await dialog.getByLabel('Correction reason').fill('Please revise')
   await dialog.getByText('Submit request').click()
   await form.getByText(/Correction requested.*Please revise/).waitFor()
-  assert.ok(await create.isDisabled())
+  assert.ok(await create.isEnabled())
   await open.click()
   await dialog.getByLabel('Customer full name').fill('Device Customer')
   await dialog.getByRole('checkbox', { name: /save my signature/ }).check()

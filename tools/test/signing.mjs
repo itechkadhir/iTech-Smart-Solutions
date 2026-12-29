@@ -400,7 +400,7 @@ async function notificationFlow(origin, outbox) {
     await form.getByText(/wait a minute before resending/).waitFor()
     await approveOnDevice(page, form)
     assert.equal(outbox.length, initial + 1)
-    console.log('PASS local notification only, duplicate prevention and required device signature')
+    console.log('PASS local notification only, duplicate prevention and optional device signature')
     await page.goto(origin + '/#tickets')
     await page.reload()
     await chooseTicketAction(page, 'OTHER', 'View Tickets')
@@ -456,7 +456,7 @@ async function browserFlow(origin, publicOrigin, outbox) {
     await approveOnDevice(staff, form)
     assert.equal(outbox.length, initial)
     await form.getByLabel('Email ID').fill('fixture@example.test')
-    assert.ok(await form.getByRole('button', { name: 'Create ticket' }).isDisabled())
+    assert.ok(await form.getByRole('button', { name: 'Create ticket' }).isEnabled())
     for (const recipient of ['fixture@example.test', 'alternate@example.test']) {
       if (recipient.startsWith('alternate')) await form.getByLabel('Acknowledge email').fill(recipient)
       await form.getByRole('button', { name: 'Send email' }).click()
@@ -473,6 +473,7 @@ async function browserFlow(origin, publicOrigin, outbox) {
       assert.ok(await form.getByText('Create ticket', { exact: true }).isDisabled())
       assert.equal(await form.getByLabel('Email ID').inputValue(), 'fixture@example.test')
       await form.getByRole('button', { name: 'Cancel request' }).click()
+      assert.ok(await form.getByRole('button', { name: 'Create ticket' }).isEnabled())
     }
     assert.equal(outbox.length, initial + 2)
     staff.once('dialog', prompt => prompt.accept())

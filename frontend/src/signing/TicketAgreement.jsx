@@ -38,7 +38,7 @@ export function useTicketAgreement() {
     }
   }, [])
 
-  function reset(message = 'Details changed. Request a new signature.') {
+  function reset(message = 'Details changed. You can request a new signature or create the ticket unsigned.') {
     if (!current.current) return
     disconnect(current.current)
     current.current = null
@@ -145,7 +145,7 @@ export function useTicketAgreement() {
           })
         } else {
           session.id = null
-          reset(event.type === 'used' ? '' : 'Acknowledgement ended. Request a new signature.')
+          reset(event.type === 'used' ? '' : 'Acknowledgement ended. You can request a new signature or create the ticket unsigned.')
           return true
         }
       })
@@ -230,7 +230,7 @@ export default function TicketAgreement({ agreement, email, ticketData }) {
       </div>
       <small className="full" role={agreement.error ? 'alert' : 'status'}>
         {agreement.error || agreement.message ||
-          'A signature is required to create the ticket.'}
+          'Customer signature is optional for ticket creation.'}
         {agreement.waiting && ' Keep this form open.'}
       </small>
     </section>

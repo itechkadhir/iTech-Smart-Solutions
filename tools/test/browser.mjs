@@ -131,7 +131,7 @@ async function ticketReads(browser, origin, user) {
   await dialog.locator('[name=requestType]').selectOption('Service')
   await dialog.locator('[name=serviceType]').selectOption({ label: 'On-Call Service' })
   assert.equal(await dialog.getByLabel('Acknowledge email').inputValue(), 'fixture@example.test')
-  assert.ok(await dialog.getByRole('button', { name: 'Create ticket' }).isDisabled())
+  assert.ok(await dialog.getByRole('button', { name: 'Create ticket' }).isEnabled())
   assert.equal(await dialog.getByLabel('Customer type').inputValue(), 'Company')
   assert.equal(await dialog.getByLabel('GST number').inputValue(), 'SYNTHETIC-GST')
   assert.equal(reads.filter(path => path === '/api/customers').length, 0)

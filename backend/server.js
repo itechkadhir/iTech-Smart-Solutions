@@ -455,13 +455,11 @@ app.post(['/api/tickets', '/api/amc-registrations'], async (req, res) => {
   const registering = req.path === '/api/amc-registrations'
   if (registering) check(registration && values.requestType === 'AMC' && values.amcType, 'Choose an AMC type.')
   else check(registration === undefined, 'Use AMC Registration to save a contract.')
-  const needsSignature = values.requestType === onCallRequest
-  const required = 'Customer acknowledgement is required for On-Call Service. Request a new signature.'
-  if (needsSignature) {
+  const invalidSignature = 'Customer acknowledgement is invalid or expired. Request a new signature or create the ticket unsigned.'
+  if (agreement !== undefined) {
+    check(values.requestType === onCallRequest, 'Customer acknowledgement is only for On-Call Service.')
     check(signatures, 'Customer signing is unavailable. Contact the administrator.', 503)
-    check(typeof agreement === 'string', required, 403)
-  } else {
-    check(agreement === undefined, 'Customer acknowledgement is only for On-Call Service.')
+    check(typeof agreement === 'string', invalidSignature, 403)
   }
   await saveTicket(db, values, draft, null, {
     beforeCreate: registering && values.amcType !== 'New AMC' ?
@@ -472,9 +470,9 @@ app.post(['/api/tickets', '/api/amc-registrations'], async (req, res) => {
     read,
     directoryCustomer,
     authorizeCreation(lines) {
-      if (!needsSignature) return null
+      if (agreement === undefined) return null
       const signature = signatures.consumeAgreement(agreement, draft, lines)
-      check(signature, required, 403)
+      check(signature, invalidSignature, 403)
       return { ...signature, customerHash: signatureCustomer(values) }
     },
   })
