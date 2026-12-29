@@ -8,24 +8,35 @@ function queryFor(params, { sort, priorities, statuses } = {}) {
   return query
 }
 
-async function request(path, options = {}) {
-  const response = await fetch(prefix + path, {
-    mode: 'same-origin',
-    credentials: 'same-origin',
-    cache: 'no-store',
-    redirect: 'error',
-    ...options,
-  })
-  if (!response.ok) {
-    const conflict = response.status === 409
-    const error = new Error(
-      conflict ? 'The board changed. Review the refreshed view.' : 'Operation unavailable.',
-    )
-    error.status = response.status
-    error.code = conflict ? 'conflict' : 'request'
-    throw error
+export const reconnecting = 'Reconnecting… Saving is paused.'
+
+async function request(path, { signal, ...options } = {}) {
+  const timeout = AbortSignal.timeout(path === '/availability' ? 15000 : 30000)
+  let status
+  try {
+    const response = await fetch(prefix + path, {
+      mode: 'same-origin',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      redirect: 'error',
+      ...options,
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    })
+    if (response.ok) return await response.json()
+    status = response.status
+  } catch (error) {
+    if (signal?.aborted) throw error
+    // A missing or truncated reply can follow a successful write.
+    status = 0
   }
-  return response.json()
+  const conflict = status === 409
+  const transient = !status || status === 408 || status === 429 || status >= 500
+  const error = new Error(
+    conflict ? 'The board changed. Review the refreshed view.' : 'Operation unavailable.',
+  )
+  error.status = status
+  error.code = conflict ? 'conflict' : transient ? 'transient' : 'request'
+  throw error
 }
 
 async function fetchPolicy() {
@@ -68,8 +79,10 @@ export function adapterFor(policy, revoke, signal) {
     },
     project: (options, revision) => send('/state?' + queryFor({ revision }, options)),
     search: (terms, options) => send('/search?' + queryFor({ q: terms.trim() }, options)),
-    mutate: (body) =>
-      send('/state', {
+    async mutate(body) {
+      if (policy.connection?.paused)
+        throw Object.assign(new Error(reconnecting), { code: 'paused' })
+      return send('/state', {
         method: 'POST',
         headers: {
           ...headers,
@@ -77,6 +90,7 @@ export function adapterFor(policy, revoke, signal) {
           'X-CSRF-Token': policy.csrf,
         },
         body: JSON.stringify(body),
-      }),
+      })
+    },
   }
 }

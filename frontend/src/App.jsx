@@ -129,6 +129,13 @@ export default function App() {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) return
     event.preventDefault()
     const hash = event.currentTarget.hash
+    // While a task save is in flight, let the board finish before unmounting it.
+    if (activeFeature && !window.dispatchEvent(new CustomEvent('itech:navigate', {
+      cancelable: true, detail: { hash },
+    }))) {
+      closeMenu()
+      return
+    }
     setPage(currentPage(hash))
     window.location.hash = hash
     closeMenu()

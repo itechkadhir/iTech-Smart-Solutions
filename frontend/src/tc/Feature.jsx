@@ -2,13 +2,30 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import RecordTools, { useView, ViewToggle } from '../RecordTools.jsx'
 import toolStyles from '../RecordTools.css?inline'
-import { adapterFor, availability } from './adapter.js'
+import { adapterFor, availability, reconnecting } from './adapter.js'
+
+// A connectivity change must reach the current board without remounting its
+// editor. Each confirmed session owns a separate write gate.
+class Connection extends EventTarget {
+  paused = false
+
+  pause(value) {
+    if (this.paused === value) return
+    this.paused = value
+    this.dispatchEvent(new Event('change'))
+  }
+}
 
 export function useFeature(active) {
   // Undefined while checking access, null when the host falls back to tickets.
   const [policy, setPolicy] = useState()
+  const session = useRef(null)
   const [suspended, setSuspended] = useState(document.hidden)
-  const revoke = useCallback(() => setPolicy(null), [])
+  const revoke = useCallback(() => {
+    session.current?.connection.pause(true)
+    session.current = null
+    setPolicy(null)
+  }, [])
   useEffect(() => {
     const interval = active ? 15000 : 60000
     let alive = true,
@@ -18,22 +35,35 @@ export function useFeature(active) {
       clearTimeout(timer)
       if (document.hidden) return
       const request = ++version
+      const old = session.current
       try {
         const next = await availability(resume)
         if (alive && request === version) {
-          setPolicy((old) =>
+          timer = setTimeout(check, interval)
+          // A concurrent API denial takes precedence over an earlier availability check.
+          if (old !== session.current) return
+          if (
             old?.binding === next.binding &&
             old.csrf === next.csrf &&
             old.zone === next.zone &&
             old.canWrite === next.canWrite
-              ? old
-              : next,
-          )
+          ) {
+            old.connection.pause(false)
+          } else {
+            old?.connection.pause(true)
+            session.current = { ...next, connection: new Connection() }
+            setPolicy(session.current)
+          }
           setSuspended(false)
-          timer = setTimeout(check, interval)
         }
       } catch (error) {
         if (alive && request === version) {
+          if (error?.code === 'transient' && session.current) {
+            session.current.connection.pause(true)
+            // A board hidden on tab switch stays hidden until access is confirmed.
+            timer = setTimeout(check, 5000)
+            return
+          }
           revoke()
           setSuspended(false)
           if (error?.status !== 404) timer = setTimeout(check, interval)
@@ -124,6 +154,15 @@ export function Feature({ page, policy, revoke, suspended }) {
         },
         adapter: adapterFor(policy, revoke, signal),
       })
+      if (signal.aborted) {
+        instance.destroy()
+        return
+      }
+      const connectionChanged = () => {
+        instance.setConnectionMessage(policy.connection.paused ? reconnecting : '')
+      }
+      policy.connection.addEventListener('change', connectionChanged, { signal })
+      if (policy.connection.paused) connectionChanged()
     }
     setFailed(false)
     start().catch(() => {

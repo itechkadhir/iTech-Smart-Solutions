@@ -20,6 +20,7 @@ import { bindGrip } from '../grip.mjs'
 import { appendRowGroups } from './rowGroups.mjs'
 import { calendarRange, eventTimes, fitTimedEvents, positionEvents, zoneClock } from './calendar.mjs'
 import { layoutTaskEditor } from './taskEditor.mjs'
+import { taskSaves } from './taskSaves.mjs'
 import { showTaskView } from './taskView.mjs'
 import { icon } from './taskElements.mjs'
 
@@ -132,24 +133,29 @@ export async function mountTasksCalendar(
     count = 3,
     doneOpen = false,
     openExpanded = true,
-    busy = false,
+    connectionMessage = '',
+    activeForm = null,
     dead = false,
     message = ''
   const bounds = ['work', 'personal']
+  const saves = taskSaves(adapter, () => state, finishSave)
   const scopeName = (k) => scopeLabels[bounds.indexOf(k)] ?? k
   function setTab(next) {
     if (next !== tab) {
-      tab = next
-      onTab(next)
-      render()
+      saves.afterSave(() => {
+        tab = next
+        onTab(next)
+        render()
+      })
     }
   }
   function revealTask(id, board) {
     if (dead) return false
+    if (saves.pending || state?.revision > board.revision) board = state
     const task = board.tasks.find((item) => item.id === id)
     if (!task || !canSee(board, task)) return false
     state = board
-    if (tab === 'calendar') onTab('tasks/' + id, board)
+    if (tab === 'calendar') saves.afterSave(() => onTab('tasks/' + id, state))
     else showTask(task)
     return true
   }
@@ -157,40 +163,56 @@ export async function mountTasksCalendar(
     return revealTask(id, await adapter.openTask(id))
   }
   async function refresh() {
-    state = await adapter.getState()
+    const board = await adapter.getState()
+    if (dead || saves.pending || state?.revision > board.revision) return
+    state = board
     if (!state.lists.some((l) => l.id === listId) && listId !== S) listId = S
     render()
   }
-  async function save(action, after) {
-    if (!canWrite || busy || dead) return
-    busy = true
-    try {
-      state = await adapter.mutate({ expectedRevision: state.revision, action })
-      message = action.type === 'move-task' && action.target && options.sort
-        ? 'Manual order saved. Select Manual order to see the change.'
-        : 'Saved.'
-      after?.()
-      if (action.type === 'set-star' && tab === 'tasks' && listId !== S) {
-        const cached = rows.get(action.id)
-        if (cached && cached.element.isConnected) {
-          stars = new Set(state.stars)
-          updateStar(cached.element.querySelector('.star'), current(action.id))
-          app.querySelector('[role=status]').textContent = message
-          return
-        }
-      }
-      render()
-    } catch (e) {
-      message = e?.message ?? 'Unable to save.'
-      if (e?.code === 'conflict') {
-        try {
-          state = await adapter.getState()
-        } catch {}
-      }
-      render()
-    } finally {
-      busy = false
+  function statusText() {
+    return connectionMessage || (saves.pending ? 'Saving…' : message)
+  }
+  function showStatus() {
+    const status = app.querySelector('[role=status]')
+    if (status && canWrite) status.textContent = statusText()
+    activeForm?.update()
+  }
+  function save(action, original) {
+    if (dead || !canWrite) return 'Unable to save.'
+    if (connectionMessage) {
+      message = 'Not saved. Please try again.'
+      render(false)
+      return message
     }
+    const result = saves.enqueue(action, original)
+    showStatus()
+    return result
+  }
+  function finishSave(board, action, error, singleStar) {
+    state = board
+    message = error || (action.type === 'move-task' && action.target && options.sort
+      ? 'Manual order saved. Select Manual order to see the change.'
+      : 'Saved.')
+    if (singleStar && tab === 'tasks' && listId !== S) {
+      const cached = rows.get(action.id)
+      if (cached?.element.isConnected) {
+        stars = new Set(state.stars)
+        updateStar(cached.element.querySelector('.star'), current(action.id))
+        showStatus()
+        return
+      }
+    }
+    if (!error && action.type === 'add-task' && !action.parentId) {
+      listId = action.listId
+      openExpanded = true
+    }
+    if (!error && (action.type === 'new-list' || action.type === 'rename-list')) {
+      listId = action.id
+      doneOpen = false
+      openExpanded = true
+    }
+    if (listId !== S && !state.lists.some(list => list.id === listId)) listId = S
+    render()
   }
   const current = (id) => state.tasks.find((t) => t.id === id)
   const showTask = (t) => {
@@ -204,7 +226,7 @@ export async function mountTasksCalendar(
     root.querySelector('.highlight')?.scrollIntoView({ block: 'nearest' })
     root.querySelector('.highlight button')?.focus()
   }
-  function form(heading, body, submit, editor) {
+  function form(heading, body, actionFor, { editor, original, after } = {}) {
     const d = cls('dialog', 'overlay'),
       f = cls('form', 'form-grid')
     f.setAttribute('aria-label', heading)
@@ -219,13 +241,41 @@ export async function mountTasksCalendar(
     }
     d.append(f)
     root.append(d)
-    d.addEventListener('close', () => d.remove())
-    f.addEventListener('submit', (e) => {
+    let saving = false
+    let failure = ''
+    const draft = {
+      update() {
+        saveB.disabled = saving || !!connectionMessage
+        err.textContent = connectionMessage || (saving ? 'Saving…' : failure)
+      },
+    }
+    activeForm = draft
+    draft.update()
+    d.addEventListener('cancel', event => {
+      if (saving) event.preventDefault()
+    })
+    d.addEventListener('close', () => {
+      if (activeForm === draft) activeForm = null
+      d.remove()
+    })
+    f.addEventListener('submit', async (e) => {
       e.preventDefault()
+      if (saving || connectionMessage || !canWrite) return
       try {
-        submit(d)
+        const action = actionFor()
+        reduce(state, action)
+        saving = true
+        d.inert = true
+        failure = await save(action, original)
+        if (dead || !d.open || failure) return
+        d.close()
+        after?.(action)
       } catch (e) {
-        err.textContent = e.message
+        failure = e.message
+      } finally {
+        saving = false
+        d.inert = false
+        draft.update()
       }
     })
     if (!canWrite) {
@@ -298,10 +348,11 @@ export async function mountTasksCalendar(
       duration: label('Duration in minutes', duration),
     }
     const editor = canWrite && !parent
+    const id = t.id ?? newId()
     form(
       !canWrite ? 'View task' : existing ? 'Edit Task' : parent ? 'New subtask' : 'New Task',
       editor ? fields : Object.values(fields),
-      (d) => {
+      () => {
         const schedule = day.value
           ? {
               date: day.value,
@@ -309,9 +360,9 @@ export async function mountTasksCalendar(
               duration: start.value ? Number(duration.value) : null,
             }
           : null
-        const a = {
+        return {
           type: existing ? 'edit-task' : 'add-task',
-          id: existing ? t.id : newId(),
+          id,
           listId: lis.value,
           parentId: t.parentId ?? parent?.id ?? null,
           title: title.value,
@@ -322,34 +373,22 @@ export async function mountTasksCalendar(
           repeat: repeat.value,
           schedule,
         }
-        reduce(state, a)
-        d.close()
-        void save(a, () => {
-          if (!existing && !parent) {
-            listId = a.listId
-            openExpanded = true
-          }
-        })
       },
-      editor ? { existing } : null,
+      {
+        editor: editor ? { existing } : null,
+        original: existing ? t : null,
+      },
     )
   }
   function listForm(l, thenCreateTask = false) {
     const n = field('input', 'text', l?.name ?? '')
     n.required = true
     n.maxLength = 70
-    form(l ? 'Rename list' : 'New list', [label('List name', n)], (d) => {
-      const id = l?.id ?? newId(),
-        a = { type: l ? 'rename-list' : 'new-list', id, name: n.value }
-      reduce(state, a)
-      d.close()
-      void save(a, () => {
-        listId = id
-        doneOpen = false
-        openExpanded = true
-        if (thenCreateTask) taskForm()
-      })
-    })
+    const id = l?.id ?? newId()
+    form(l ? 'Rename list' : 'New list', [label('List name', n)],
+      () => ({ type: l ? 'rename-list' : 'new-list', id, name: n.value }),
+      { original: l, after: thenCreateTask ? () => taskForm() : null },
+    )
   }
   function moveForm(t) {
     const l = select(
@@ -364,22 +403,16 @@ export async function mountTasksCalendar(
     form(
       'Move task',
       [label('Destination list', l), label('Destination section', s)],
-      (d) => {
-        const a = { type: 'move-task', id: t.id, listId: l.value, scope: s.value }
-        reduce(state, a)
-        d.close()
-        save(a)
-      },
+      () => ({ type: 'move-task', id: t.id, listId: l.value, scope: s.value }),
+      { original: t },
     )
   }
   function removeForm(t) {
     form(
       'Remove task?',
       [node('p', 'This also hides any subtasks. The host retains the soft-deleted records.')],
-      (d) => {
-        d.close()
-        save({ type: 'remove-task', id: t.id })
-      },
+      () => ({ type: 'remove-task', id: t.id }),
+      { original: t },
     )
   }
   let rows = new Map()
@@ -404,7 +437,7 @@ export async function mountTasksCalendar(
     })
   }
   function updateStar(button, task) {
-    const marked = stars.has(task.id)
+    const marked = saves.latest('set-star', task.id)?.star ?? stars.has(task.id)
     button.textContent = marked ? '★' : '☆'
     button.setAttribute('aria-pressed', String(marked))
     button.setAttribute('aria-label', (marked ? 'Unstar ' : 'Star ') + task.title)
@@ -417,7 +450,7 @@ export async function mountTasksCalendar(
     r.dataset.task = t.id
     const name = node('label'),
       box = field('input', 'checkbox')
-    box.checked = isDone(t)
+    box.checked = saves.latest('set-complete', t.id)?.done ?? isDone(t)
     box.setAttribute('aria-label', t.title)
     box.addEventListener('change', () => {
       save({ type: 'set-complete', id: t.id, done: box.checked })
@@ -426,7 +459,10 @@ export async function mountTasksCalendar(
     const subtitle = where ? listNames.get(t.listId) : t.notes?.trim().split(/\r?\n/, 1)[0]
     if (subtitle) caption.append(node('small', subtitle))
     append(name, box, caption)
-    const b = button('', () => save({ type: 'set-star', id: t.id, star: !stars.has(t.id) }))
+    const b = button('', () => {
+      const marked = saves.latest('set-star', t.id)?.star ?? stars.has(t.id)
+      save({ type: 'set-star', id: t.id, star: !marked })
+    })
     updateStar(b, t)
     b.className = 'star'
     const priority = cls('span', 'card-priority', t.priority)
@@ -494,16 +530,15 @@ export async function mountTasksCalendar(
             const peers = ordered(tasksIn(state, t.listId)).filter(
               (x) => !isDone(x) && x.parentId === t.parentId && x.scope === t.scope,
             )
-            const i = peers.findIndex((x) => x.id === t.id),
-              prev = key === 'ArrowUp' || key === 'ArrowLeft',
-              p = peers[i + (prev ? -1 : 1)]
-            if (p)
+            const prev = key === 'ArrowUp' || key === 'ArrowLeft'
+            const target = saves.adjacent(peers, 'move-task', t.id, prev)
+            if (target)
               save({
                 type: 'move-task',
                 id: t.id,
                 listId: t.listId,
                 scope: t.scope,
-                target: p.id,
+                target,
                 before: prev,
               })
           },
@@ -544,7 +579,7 @@ export async function mountTasksCalendar(
       const element = cached?.key === key ? cached.element : createRow(task, where, grips)
       if (cached?.element === element) {
         element.classList.toggle('highlight', focusId === task.id)
-        element.querySelector('input').checked = isDone(task)
+        element.querySelector('input').checked = saves.latest('set-complete', task.id)?.done ?? isDone(task)
         updateStar(element.querySelector('.star'), task)
       }
       rows.set(task.id, { element, key })
@@ -599,10 +634,9 @@ export async function mountTasksCalendar(
           })
         },
         (key) => {
-          const i = state.lists.findIndex((x) => x.id === l.id),
-            prev = key === 'ArrowLeft' || key === 'ArrowUp',
-            n = state.lists[i + (prev ? -1 : 1)]
-          if (n) save({ type: 'reorder-list', id: l.id, target: n.id, before: prev })
+          const prev = key === 'ArrowLeft' || key === 'ArrowUp'
+          const target = saves.adjacent(state.lists, 'reorder-list', l.id, prev)
+          if (target) save({ type: 'reorder-list', id: l.id, target, before: prev })
         },
       )
       append(chip, b, canWrite && g)
@@ -642,10 +676,7 @@ export async function mountTasksCalendar(
       if (choice === 'calendar') setTab('calendar')
       if (choice === 'rename') listForm(l)
       if (choice === 'remove') {
-        form('Remove empty list?', [node('p', l.name)], (d) => {
-          d.close()
-          save({ type: 'remove-list', id: l.id }, () => { listId = S })
-        })
+        form('Remove empty list?', [node('p', l.name)], () => ({ type: 'remove-list', id: l.id }), { original: l })
       }
     })
     const content = cls('div', 'open-content')
@@ -704,8 +735,11 @@ export async function mountTasksCalendar(
       parent.append(ds)
     }
   }
+  function currentSchedule(task) {
+    return saves.latest('schedule', task.id)?.schedule ?? task.schedule
+  }
   function scheduleMove(t, newDate, newStart) {
-    const cur = t.schedule
+    const cur = currentSchedule(t)
     if (!cur || (cur.date === newDate && cur.start === newStart)) return
     const d = newStart === null ? null : (cur.duration ?? 30)
     save({
@@ -785,7 +819,7 @@ export async function mountTasksCalendar(
                 )
               },
               (key) => {
-                const cur = t.schedule
+                const cur = currentSchedule(t)
                 if (key === 'ArrowLeft' || key === 'ArrowRight')
                   scheduleMove(
                     t,
@@ -1052,7 +1086,7 @@ export async function mountTasksCalendar(
     const board = state
     adapter.project(options, board.revision).then((result) => {
       if (dead || token !== projectionVersion) return
-      if (board === state) {
+      if (board === state && !saves.pending) {
         if (result.board) state = result.board
         setOrder(result.ids)
       }
@@ -1081,7 +1115,7 @@ export async function mountTasksCalendar(
       clearTimeout(delay)
       find()
     }
-    const status = cls('div', 'status', message)
+    const status = cls('div', 'status', statusText())
     status.setAttribute('role', 'status')
     status.setAttribute('aria-live', 'polite')
     app.append(status)
@@ -1099,12 +1133,37 @@ export async function mountTasksCalendar(
     await refresh()
   }
   onTools?.({ tab, element: toolbar, viewSlot: tab === 'calendar' ? viewSlot : null, update })
+  // Changing routes destroys this instance, including its queue and abort signal.
+  const currentHash = window.location.hash
+  function navigateAfterSave(event) {
+    if (!saves.pending) return
+    const destination = event.detail?.hash ?? window.location.hash
+    if (destination === currentHash) return
+    event.preventDefault()
+    if (window.location.hash !== currentHash) window.history.replaceState(null, '', currentHash)
+    saves.afterSave(() => { window.location.hash = destination })
+  }
+  function warnOnUnload(event) {
+    if (!saves.pending) return
+    event.preventDefault()
+    event.returnValue = true
+  }
+  window.addEventListener('itech:navigate', navigateAfterSave)
+  window.addEventListener('beforeunload', warnOnUnload)
   return {
     refresh,
     openTask,
     setTab,
+    setConnectionMessage(text) {
+      if (dead) return
+      connectionMessage = text
+      showStatus()
+    },
     destroy() {
       dead = true
+      saves.clear()
+      window.removeEventListener('itech:navigate', navigateAfterSave)
+      window.removeEventListener('beforeunload', warnOnUnload)
       clearInterval(clockTimer)
       clearTimeout(delay)
       disconnectRows()

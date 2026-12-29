@@ -218,7 +218,8 @@ async function run({ admin, host, hostPool, featurePool, serve }) {
     }),
   )
   function client(identity) {
-    const cookie = 'test=' + randomUUID()
+    // The Worker forwards only the task session cookie to the test API.
+    const cookie = 'itech_tc=' + randomUUID()
     sessions.set(cookie, identity)
     return async (path, body, allowed = [200]) => {
       const result = await fetch(origin + '/api/tc/' + path, {
