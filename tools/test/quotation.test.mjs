@@ -60,7 +60,13 @@ test('quotation PDF shows references, black text and tax split without designati
   const { content, defaultStyle } = quotationDefinition(q, quoteTotals(q), {qr:'example'})
   assert.equal(defaultStyle.color,'black')
   assert.equal(content[0].columns[0].image,'logo')
-  const right = JSON.stringify(content[2].columns[1])
+  const [customer, , details] = content[2].table.body[0]
+  assert.ok(customer.fillColor && customer.fillColor === details.fillColor)
+  const right = JSON.stringify(details)
+  assert.equal(content[5].columns[0].text, '')
+  for (const hidden of ['Payment Terms', 'Notes', q.terms, q.notes]) {
+    assert.ok(!JSON.stringify(content).includes(JSON.stringify(hidden)))
+  }
   for (const value of [q.number, q.reference]) assert.ok(right.includes(value))
   assert.equal(content[3].columns[1].text,q.subject)
   assert.equal(content[4].table.headerRows, 1)

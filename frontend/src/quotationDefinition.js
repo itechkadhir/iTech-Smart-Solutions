@@ -4,9 +4,13 @@ import { letterhead, money } from './reportDefinition.js'
 const day = (value) => (value ? value.split('-').reverse().join('/') : '—')
 const label = (text) => ({ text, bold: true, fontSize: 12, decoration: 'underline', marginBottom: 5 })
 const rupee = { text: '₹', font: 'Currency' }
+const panelFill = '#f7faf9'
+const bandFill = '#dcece6'
 const grid = {
   hLineWidth: () => 0.65,
   vLineWidth: () => 0.65,
+  hLineColor: () => '#a8b8b2',
+  vLineColor: () => '#a8b8b2',
   paddingLeft: () => 4,
   paddingRight: () => 4,
   paddingTop: () => 2,
@@ -30,40 +34,53 @@ function parties(q) {
     ['Ticket Date', day(q.ticketDate)],
     ...(q.ticketId && q.reference && q.reference !== q.ticketId ? [['Reference', q.reference]] : []),
   ]
+  // A shared row keeps the boxes level when either side wraps.
   return {
-    columnGap: 20,
-    columns: [
-      {
-        stack: [
-          label('Quote To'),
-          { ...line(q.name), bold: true },
-          line(q.address),
-          line('Contact Person: ' + (q.contact || '—')),
-          line('Contact Number: ' + (q.mobile?.replace(/^(\d{5})(\d{5})$/, '$1 $2') || '—')),
-          line('Email ID: ' + (q.email || '—')),
-          line('GSTIN: ' + (q.gst || '—')),
-        ],
-      },
-      {
-        stack: [
-          label('Quotation Details'),
-          {
-            table: {
-              widths: [90, 9, '*'],
-              body: details.map(([key, value]) => [key, ':', line(value)]),
+    layout: {
+      ...grid,
+      paddingLeft: column => column === 1 ? 0 : 8,
+      paddingRight: column => column === 1 ? 0 : 8,
+      paddingTop: () => 5,
+      paddingBottom: () => 5,
+    },
+    table: {
+      widths: ['*', 14, '*'],
+      body: [[
+        {
+          fillColor: panelFill,
+          stack: [
+            label('Quote To'),
+            { ...line(q.name), bold: true },
+            line(q.address),
+            line('Contact Person: ' + (q.contact || '—')),
+            line('Contact Number: ' + (q.mobile?.replace(/^(\d{5})(\d{5})$/, '$1 $2') || '—')),
+            line('Email ID: ' + (q.email || '—')),
+            line('GSTIN: ' + (q.gst || '—')),
+          ],
+        },
+        { text: '', border: [false, false, false, false] },
+        {
+          fillColor: panelFill,
+          stack: [
+            label('Quotation Details'),
+            {
+              table: {
+                widths: [81, 8, '*'],
+                body: details.map(([key, value]) => [key, ':', line(value)]),
+              },
+              layout: {
+                hLineWidth: () => 0,
+                vLineWidth: () => 0,
+                paddingLeft: () => 0,
+                paddingRight: () => 0,
+                paddingTop: () => 1,
+                paddingBottom: () => 2,
+              },
             },
-            layout: {
-              hLineWidth: () => 0,
-              vLineWidth: () => 0,
-              paddingLeft: () => 0,
-              paddingRight: () => 0,
-              paddingTop: () => 1,
-              paddingBottom: () => 2,
-            },
-          },
-        ],
-      },
-    ],
+          ],
+        },
+      ]],
+    },
   }
 }
 
@@ -83,13 +100,13 @@ function products(rows) {
   })
   return {
     layout: grid,
-    marginBottom: 12,
+    marginBottom: 6,
     fontSize: 10,
     table: {
       headerRows: 1,
       widths: [30, '*', 32, 78, 38, 112],
       body: [
-        labels.map((text) => ({ text, alignment: 'center', bold: true })),
+        labels.map((text) => ({ text, alignment: 'center', bold: true, fillColor: bandFill })),
         ...rows.map((row, i) => [
           { text: String(i + 1), alignment: 'center' },
           { stack: [line(row.name), ...(row.description ? [line(row.description)] : [])] },
@@ -103,24 +120,22 @@ function products(rows) {
   }
 }
 
-function amounts(q, totals) {
+function amounts(totals) {
   const lines = totals.summary.slice()
   const taxes = lines.slice(3, -1).sort(([a], [b]) => a.localeCompare(b))
   lines.splice(3, taxes.length, ...taxes)
-  const note = (heading, value) => [label(heading), { ...line(value), marginBottom: 6 }]
   return {
     columns: [
-      {
-        stack: [
-          ...note('Payment Terms', q.payment),
-          ...note('Notes', q.notes),
-          ...(q.terms?.trim() ? [{ ...line(q.terms), fontSize: 9 }] : []),
-        ],
-      },
+      { text: '' },
       {
         width: 225,
         unbreakable: true,
-        layout: { ...grid, paddingTop: () => 1, paddingBottom: () => 1 },
+        layout: {
+          ...grid,
+          paddingTop: () => 1,
+          paddingBottom: () => 1,
+          fillColor: index => index === lines.length - 1 ? bandFill : panelFill,
+        },
         table: {
           widths: ['*', 99],
           body: lines.map(([key, value], i) => {
@@ -167,7 +182,7 @@ function closing(q, { qr, signature }) {
         columnGap: 20,
       },
       {
-        text: '(Refer to the Quotation Terms and Conditions on the following pages.)',
+        text: '(Refer to the Quotation Terms and Conditions on the following page.)',
         alignment: 'center',
         fontSize: 9,
         marginTop: 7,
@@ -191,13 +206,13 @@ export function quotationDefinition(q, totals, assets) {
         decoration: 'underline',
         bold: true,
         fontSize: 18,
-        margin: [0, 10, 0, 10],
+        margin: [0, 6, 0, 6],
       },
       parties(q),
-      { columns: [{ text: 'Subject:', width: 48, bold: true }, line(q.subject)], margin: [0, 8, 0, 10] },
+      { columns: [{ text: 'Subject:', width: 48, bold: true }, line(q.subject)], margin: [0, 6, 0, 6] },
       products(totals.rows),
-      amounts(q, totals),
-      { text: [{ text: 'Amount in Words: ', bold: true }, totals.words], margin: [0, 9, 0, 12] },
+      amounts(totals),
+      { text: [{ text: 'Amount in Words: ', bold: true }, totals.words], margin: [0, 6, 0, 8] },
       closing(q, assets),
     ],
   }

@@ -194,7 +194,7 @@ export async function prepare(dir) {
   put('backend/quotationEmail.js', source('backend/quotationEmail.js'))
   put('backend/documentEmail.js', source('backend/documentEmail.js'))
   put('backend/reportEmail.js', source('backend/reportEmail.js'))
-  for (const file of ['quotationPdf.js', 'quotationTerms.pdf', 'quotationUpi.jpg']) {
+  for (const file of ['quotationPdf.js', 'quotationTermsCompact.pdf', 'quotationUpi.jpg']) {
     cpSync('../backend/' + file, join(back, file))
   }
   put('backend/customerLookup.js', source('backend/customerLookup.js'))

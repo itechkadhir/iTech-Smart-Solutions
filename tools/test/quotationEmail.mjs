@@ -140,7 +140,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     await page.waitForSelector(
       '.email-pages canvas[aria-label="Quotation page 1"][aria-busy="false"]',
     )
-    await modal.getByText('Page 1 of 4').waitFor()
+    await modal.getByText('Page 1 of 2').waitFor()
     assert.equal(await modal.locator('input[name=to]').inputValue(), quote.email)
     assert.match(await modal.locator('textarea').inputValue(), /6,844\.00/)
     assert.ok(await modal.getByText('Authorized signature & seal').isVisible())
@@ -149,7 +149,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     await page.waitForSelector(
       '.email-pages canvas[aria-label="Quotation page 2"][aria-busy="false"]',
     )
-    await modal.getByText('Page 2 of 4').waitFor()
+    await modal.getByText('Page 2 of 2').waitFor()
     await button('Previous PDF page').click()
     for (const width of [320, 390, 768, 1024, 1366]) {
       await page.setViewportSize({ width, height: 780 })

@@ -4,7 +4,7 @@ import { quotationDefinition } from '../frontend/src/quotationDefinition.js'
 import { appendTerms, frame, mark } from './receiptPdf.js'
 import { renderReceipt } from './signing/pdf.js'
 
-const terms = new URL('./quotationTerms.pdf', import.meta.url)
+const terms = new URL('./quotationTermsCompact.pdf', import.meta.url)
 const upi = new URL('./quotationUpi.jpg', import.meta.url)
 
 export async function renderQuotation(quote, print = false) {

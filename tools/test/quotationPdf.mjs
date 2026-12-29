@@ -1,3 +1,4 @@
+import { getDocument } from '../../frontend/node_modules/pdfjs-dist/legacy/build/pdf.mjs'
 import { stage } from './stage.mjs'
 import { chromium } from 'playwright-core'
 import assert from 'node:assert/strict'
@@ -64,7 +65,21 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     const download = page.waitForEvent('download')
     await editor.getByText('Export PDF').click()
     const buffer = readFileSync(await (await download).path())
-    assert.equal((await PDFDocument.load(buffer)).getPageCount(), 4)
+    const exported = await getDocument({ data: new Uint8Array(buffer), verbosity: 0 }).promise
+    assert.equal(exported.numPages, 2)
+    const original = await getDocument({
+      data: new Uint8Array(readFileSync('../backend/quotationTerms.pdf')), verbosity: 0,
+    }).promise
+    async function pageText(doc, i) {
+      const { items } = await (await doc.getPage(i)).getTextContent()
+      return items.map(item => item.str).join(' ').replace(/\s+/g, ' ').trim()
+    }
+    const pages = []
+    for (let i = 1; i <= original.numPages; i++) pages.push(await pageText(original, i))
+    assert.equal(await pageText(exported, 2), pages.join(' '))
+    assert.doesNotMatch(await pageText(exported, 1), /Payment Terms|Notes|Thank you for|Prices are in INR/)
+    await original.loadingTask.destroy()
+    await exported.loadingTask.destroy()
     const save = page.waitForResponse((r) => r.url().endsWith('/api/quotations'))
     await editor.getByText('Save Quotation', { exact: true }).click()
     assert.ok((await save).ok())
@@ -81,6 +96,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
         body: JSON.stringify({ quote, print }),
       })
     const printed = await PDFDocument.load(await (await pdf(q, true)).arrayBuffer())
+    assert.equal(printed.getPageCount(), 2)
     assert.ok(printed.catalog.get(PDFName.of('OpenAction')))
     assert.equal((await pdf({ ...q, items: [{ ...q.items[0], sgst: 9 }] })).status, 400)
     const long = {
