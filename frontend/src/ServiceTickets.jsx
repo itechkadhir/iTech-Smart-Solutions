@@ -76,8 +76,10 @@ export default function ServiceTickets({
     return save('PATCH', id, changes)
   }
 
-  async function deleteTicket(ticket) {
-    if (!await save('DELETE', ticket.id, { editVersion: ticket.editVersion })) return
+  async function deleteTicket(ticket, confirmation) {
+    if (!await save('DELETE', ticket.id, { editVersion: ticket.editVersion, ...confirmation })) {
+      throw new Error('Another change is being saved. Please try again.')
+    }
     setAction(null)
     setHistoryCustomer(null)
   }
@@ -199,7 +201,7 @@ export default function ServiceTickets({
           {ticket => <DeleteTicket
             ticket={ticket}
             onCancel={() => setAction(null)}
-            onConfirm={() => deleteTicket(ticket)}
+            onConfirm={confirmation => deleteTicket(ticket, confirmation)}
           />}
         </TicketDetail>
       )}

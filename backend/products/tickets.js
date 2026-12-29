@@ -246,18 +246,24 @@ export async function saveTicket(db, values, data, previousId, validation) {
     await connection.beginTransaction()
     if (!previousId && values.customer) {
       const [[selected]] = await connection.execute(
-        'SELECT customer FROM customers WHERE customer = ? FOR UPDATE', [values.customer],
+        'SELECT customer FROM customers WHERE customer = ? AND archivedAt IS NULL FOR UPDATE', [values.customer],
       )
       check(selected?.customer === values.customer, 'Customer changed or was deleted. Select the customer again.', 409)
     }
     let saved = []
     if (previousId) {
       const [[row]] = await connection.execute(
-        'SELECT * FROM tickets WHERE id = ? FOR UPDATE',
+        'SELECT * FROM tickets WHERE id = ? AND archivedAt IS NULL FOR UPDATE',
         [previousId],
       )
       check(row, 'Ticket no longer exists. Refresh the page.', 404)
       saved = await ticketProducts(connection, row)
+      if (values.customer && values.customer !== row.customer) {
+        const [[archived]] = await connection.execute(
+          'SELECT archivedAt FROM customers WHERE customer = ? FOR UPDATE', [values.customer],
+        )
+        check(!archived?.archivedAt, 'Customer archived. Select an active customer.', 409)
+      }
       validation.verifyEdit?.(row, saved)
     }
     if (!previousId && validation.beforeCreate) await validation.beforeCreate(connection, values, data)

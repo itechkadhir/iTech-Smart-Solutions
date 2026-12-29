@@ -75,14 +75,20 @@ function monitor() {
 }
 
 async function backup(tables, collation) {
-  const manifest = join(folder, today + '.verified.json')
-  if (existsSync(manifest)) {
-    const saved = JSON.parse(readFileSync(manifest))
-    const path = join(folder, saved.file)
-    if (existsSync(path) && (await digest(path)) === saved.sha256) return saved.file
-    log('ALERT verified backup missing or changed, creating another copy')
-  }
   const file = 'itech_service-' + today + '-' + randomUUID() + '.sql'
+  const manifest = join(folder, (action === 'backup-now' ? file : today) + '.verified.json')
+  if (action !== 'backup-now' && existsSync(manifest)) {
+    try {
+      const saved = JSON.parse(readFileSync(manifest))
+      const path = join(folder, saved.file)
+      const inventory = Object.keys(saved.counts ?? {})
+      if (inventory.length === tables.length && tables.every(name => inventory.includes(name)) &&
+          existsSync(path) && (await digest(path)) === saved.sha256) return saved.file
+    } catch {
+      // A damaged daily manifest must not prevent a fresh verified backup.
+    }
+    log('ALERT verified backup missing, changed or missing tables, creating another copy')
+  }
   const pending = join(folder, file + '.partial')
   try {
     await run('mariadb-dump', [
@@ -124,7 +130,16 @@ async function main() {
     return
   }
   const watch = action === 'watch'
-  const errors = watch ? monitor() : 0
+  let errors = 0
+  if (watch) {
+    try {
+      errors = monitor()
+    } catch (error) {
+      // A rotated or temporarily unreadable log must not interrupt database backups.
+      log('ALERT database log unavailable: ' + (error.code || error.name))
+      errors++
+    }
+  }
   if (watch && process.argv[3] === 'offline') {
     log('ALERT database offline while monitoring')
     writeFileSync(report, JSON.stringify({ timestamp, state: 'Database offline', errors }))
@@ -144,6 +159,11 @@ async function main() {
     )
     if (server.port !== 3306 || realpathSync(server.path) !== realpathSync(data))
       throw Error('Unexpected database')
+    if (action !== 'shutdown' && process.argv[3]) {
+      const [[{ pidFile }]] = await db.query('SELECT @@pid_file AS pidFile')
+      if (Number(process.argv[3]) !== Number(readFileSync(pidFile, 'utf8').trim()))
+        throw Error('Database listener changed')
+    }
     if (action === 'check' || watch) {
       const [engines] = await db.query(
         "SELECT ENGINE FROM information_schema.ENGINES WHERE ENGINE IN ('Aria','InnoDB') AND SUPPORT IN ('YES','DEFAULT')",
@@ -174,7 +194,7 @@ async function main() {
       await db.query('SHUTDOWN')
       return
     }
-    if (watch || action === 'backup') {
+    if (watch || action === 'backup' || action === 'backup-now') {
       if (rows.some((row) => row.engine !== 'InnoDB'))
         throw Error('Backup requires review of non-InnoDB tables')
       const file = await backup(tables, server.collation)

@@ -13,7 +13,7 @@ async function readReport(db, id) {
   const [[row]] = await db.execute(
     `SELECT t.id,t.name,t.contact,t.mobile,t.email,t.address,t.issue,
             t.createdAt,t.advanceAmount,r.details
-       FROM tickets t JOIN service_reports r ON r.ticketId=t.id WHERE t.id=?`,
+       FROM tickets t JOIN service_reports r ON r.ticketId=t.id WHERE t.id=? AND t.archivedAt IS NULL`,
     [id],
   )
   check(row, invalid, 410)

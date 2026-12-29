@@ -132,7 +132,7 @@ export async function ticketApprovalStatus(db, ticket, lines) {
 }
 
 async function lockedTicket(connection, id) {
-  const [[ticket]] = await connection.execute('SELECT * FROM tickets WHERE id = ? FOR UPDATE', [id])
+  const [[ticket]] = await connection.execute('SELECT * FROM tickets WHERE id = ? AND archivedAt IS NULL FOR UPDATE', [id])
   check(ticket, invalid, 410)
   const lines = await ticketProducts(connection, ticket)
   return { ticket, lines, ...reviewOf(ticket, lines) }

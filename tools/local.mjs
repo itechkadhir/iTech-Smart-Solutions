@@ -1,4 +1,4 @@
-import { fork } from 'node:child_process'
+import { execFile, fork } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -40,6 +40,17 @@ try {
   // Never reuse an existing listener or fall back to a different database.
   if (target === localApi) await startLocalApi()
   vite = await startPortal(target, { dev })
+  if (api && process.platform === 'win32' && !process.argv.includes('--launcher-monitor')) {
+    // A direct launcher owns the portal. Attach the same read-only watchdog as the batch file.
+    const shell = resolve(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe')
+    execFile(shell, [
+      '-NoProfile', '-NonInteractive', '-File', resolve(import.meta.dirname, 'LocalSafety.ps1'),
+      'Attach', String(process.pid),
+    ], { windowsHide: true }, (error, output) => {
+      if (error) console.error('Local safety monitor unavailable. Check the safety log.', output.trim())
+      else console.log(output.trim())
+    })
+  }
   console.log('Ready http://127.0.0.1:5173/#dashboard', process.pid,
     api ? 'local API ' + api.pid : 'external API', target)
   await new Promise((done) => {

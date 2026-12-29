@@ -1,3 +1,4 @@
+import { transaction } from './recordVersions.js'
 import { reverseAmounts } from '../shared/quotationPricing.mjs'
 import { validateInk } from './signing/validation.js'
 import { renderQuotation } from './quotationPdf.js'
@@ -76,6 +77,36 @@ const legacy = "SELECT CONCAT('legacy-',id) AS id, createdAt AS saved, " +
   "'items', JSON_EXTRACT(products, '$'), 'totalPaise',totalPaise) AS details, 0 AS revision, 1 AS legacy " +
   "FROM quotations WHERE " + unmodified + " AND INSTR(CONCAT_WS(' ', CONCAT('#', id), name, mobile, email, subject, reference, productSearch), ?) > 0"
 
+const linkedQuotation = `((JSON_UNQUOTE(JSON_EXTRACT(q.details,'$.ticketId'))=t.id
+          AND JSON_UNQUOTE(JSON_EXTRACT(q.details,'$.ticketCustomer'))=t.customer)
+        OR (JSON_EXTRACT(q.details,'$.ticketId') IS NULL
+          AND JSON_UNQUOTE(JSON_EXTRACT(q.details,'$.reference'))=t.id
+          AND JSON_UNQUOTE(JSON_EXTRACT(q.details,'$.name'))=t.name))`
+
+export async function hasEarlierRecords(db) {
+  const [tables] = await db.query(
+    "SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='quotations' AND TABLE_COMMENT='itech.quotations.v1'",
+  )
+  return tables.length > 0
+}
+
+// Use the same explicit links and legacy matches as View Tickets, without returning document contents.
+export async function linkedQuotationKeys(db, ids, earlier) {
+  const [rows] = await db.query(
+    `SELECT q.id, q.revision FROM quotation_records q JOIN tickets t ON ${linkedQuotation}
+       WHERE q.revision>0 AND t.id IN (?) ORDER BY q.id`, [ids],
+  )
+  if (earlier) {
+    const [old] = await db.query(
+      `SELECT CONCAT('legacy-',quotations.id) AS id, 0 AS revision FROM quotations
+        JOIN tickets t ON quotations.reference=t.id AND quotations.name=t.name
+        WHERE t.id IN (?) AND ${unmodified} ORDER BY quotations.id`, [ids],
+    )
+    rows.push(...old)
+  }
+  return rows
+}
+
 export function registerQuotations(app, db, validation) {
   const { check, read } = validation
   app.post('/api/quotations/tickets', async (req, res) => {
@@ -84,19 +115,28 @@ export function registerQuotations(app, db, validation) {
     const [rows] = await db.execute(
       `SELECT id, customer, name, contact, mobile, email, address, gst, requestType,
               ${ticketDay} AS ticketDate
-       FROM tickets WHERE LOCATE(?, id) > 0
+       FROM tickets WHERE archivedAt IS NULL AND LOCATE(?, id) > 0
        ORDER BY id = ? DESC, date DESC, id DESC LIMIT 12`,
       [term, term],
     )
     res.json(rows)
   })
 
-  async function applyLink(q, input) {
-    if (input.ticketId === undefined) return
+  async function applyLink(connection, q, input) {
+    if (input.ticketId === undefined) {
+      // Older clients link by reference and name only.
+      if (q.reference && q.reference.length <= 100) {
+        const [[match]] = await connection.execute(
+          'SELECT archivedAt FROM tickets WHERE id=? AND name=? FOR UPDATE', [q.reference, q.name],
+        )
+        check(!match?.archivedAt, 'The ticket was archived. Unlink it or restore it first.', 409)
+      }
+      return
+    }
     q.ticketId = read(input, 'ticketId', 100)
     if (!q.ticketId) return
-    const [[ticket]] = await db.execute(
-      `SELECT id, customer, ${ticketDay} AS day FROM tickets WHERE id=?`, [q.ticketId],
+    const [[ticket]] = await connection.execute(
+      `SELECT id, customer, ${ticketDay} AS day FROM tickets WHERE id=? AND archivedAt IS NULL FOR UPDATE`, [q.ticketId],
     )
     check(ticket && ticket.customer === input.ticketCustomer,
       'The ticket or its customer changed. Unlink or select the ticket again.', 409)
@@ -128,16 +168,10 @@ export function registerQuotations(app, db, validation) {
     const bytes = await pdf(req.body?.quote, req.body.print === true)
     res.type('application/pdf').send(bytes)
   })
-  async function hasEarlierRecords() {
-    const [tables] = await db.query(
-      "SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='quotations' AND TABLE_COMMENT='itech.quotations.v1'",
-    )
-    return tables.length > 0
-  }
 
   async function verifyEarlier(id) {
     const match = earlierId.exec(id)
-    check(match && await hasEarlierRecords(), 'Invalid earlier quotation.')
+    check(match && await hasEarlierRecords(db), 'Invalid earlier quotation.')
     const [rows] = await db.execute('SELECT id FROM quotations WHERE id=?', [match[1]])
     check(rows.length, 'Quotation not found.', 404)
   }
@@ -163,22 +197,25 @@ export function registerQuotations(app, db, validation) {
 
   app.post('/api/quotations', async (req, res) => {
     const q = quotation(req.body?.quote, validation)
-    await applyLink(q, req.body.quote)
     const revision = req.body.revision
     check(Number.isSafeInteger(revision) && revision >= 0, 'Invalid quotation revision.')
-    const search = [q.number, q.name, q.contact, q.email, q.mobile, q.subject, q.reference, q.ticketId,
-      ...q.items.map(item => item.name)].join(' ')
-    const values = [q.number, JSON.stringify(q), search, q.id]
-    if (revision === 0) {
-      if (earlierId.test(q.id)) await verifyEarlier(q.id)
-      await db.execute('INSERT INTO quotation_records (quoteNumber, details, searchText, id) VALUES (?, ?, ?, ?)', values)
-    } else {
-      const [result] = await db.execute(
-        'UPDATE quotation_records SET quoteNumber=?, details=?, searchText=?, revision=revision+1 WHERE id=? AND revision=?',
-        [...values, revision],
-      )
-      check(result.affectedRows, 'Quotation changed. Reopen it from history before saving again.', 409)
-    }
+    if (revision === 0 && earlierId.test(q.id)) await verifyEarlier(q.id)
+    await transaction(db, async connection => {
+      // Serialize the link and its insert with ticket deletion, even without a foreign key.
+      await applyLink(connection, q, req.body.quote)
+      const search = [q.number, q.name, q.contact, q.email, q.mobile, q.subject, q.reference, q.ticketId,
+        ...q.items.map(item => item.name)].join(' ')
+      const values = [q.number, JSON.stringify(q), search, q.id]
+      if (revision === 0) {
+        await connection.execute('INSERT INTO quotation_records (quoteNumber, details, searchText, id) VALUES (?, ?, ?, ?)', values)
+      } else {
+        const [result] = await connection.execute(
+          'UPDATE quotation_records SET quoteNumber=?, details=?, searchText=?, revision=revision+1 WHERE id=? AND revision=?',
+          [...values, revision],
+        )
+        check(result.affectedRows, 'Quotation changed. Reopen it from history before saving again.', 409)
+      }
+    })
     res.status(revision ? 200 : 201).json({ revision: revision + 1 })
   })
 
@@ -187,19 +224,14 @@ export function registerQuotations(app, db, validation) {
     const term = ticketId || read(req.body, 'term', 255)
     const page = req.body?.page ?? 1
     check(Number.isSafeInteger(page) && page > 0 && page <= 100000000, 'Invalid page.')
-    const includeEarlier = await hasEarlierRecords()
+    const includeEarlier = await hasEarlierRecords(db)
     const sql = includeEarlier ? current + ' UNION ALL ' + legacy : current
     const order = req.body?.oldest === true ? 'ASC' : 'DESC'
     const params = includeEarlier ? [term, term] : [term]
     // Older quotations used the reference alone. Require an exact customer match as well.
     let filter = ''
     if (ticketId) {
-      filter = `JOIN tickets t ON t.id=? AND (
-        (JSON_UNQUOTE(JSON_EXTRACT(q.details,'$.ticketId'))=t.id
-          AND JSON_UNQUOTE(JSON_EXTRACT(q.details,'$.ticketCustomer'))=t.customer)
-        OR (JSON_EXTRACT(q.details,'$.ticketId') IS NULL
-          AND JSON_UNQUOTE(JSON_EXTRACT(q.details,'$.reference'))=t.id
-          AND JSON_UNQUOTE(JSON_EXTRACT(q.details,'$.name'))=t.name))`
+      filter = `JOIN tickets t ON t.id=? AND ${linkedQuotation}`
       params.push(ticketId)
     }
     const [rows] = await db.query(

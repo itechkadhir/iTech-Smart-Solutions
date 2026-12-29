@@ -332,11 +332,11 @@ async function checkWrites(page) {
   await page.getByLabel('Actions for ticket fixture-p4').waitFor()
   await requestFilter.selectOption('')
   await chooseTicketAction(page, 'fixture-p4', 'Delete')
-  await page.locator('dialog.delete-ticket .confirm-delete').click()
+  await page.locator('dialog.delete-ticket').getByRole('button', { name: 'Archive ticket' }).click()
   await page.getByText('No matching tickets', { exact: true }).waitFor()
   await quick.fill('')
   await page.getByText('1–10 of 1500 tickets', { exact: true }).waitFor()
   console.log(
-    'PASS manual customer entry, duplicate rejection, create, edit, direct status changes without feedback, report save and delete',
+    'PASS manual customer entry, duplicate rejection, create, edit, direct status changes without feedback, report save and archive',
   )
 }

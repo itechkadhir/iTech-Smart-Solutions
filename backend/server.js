@@ -4,7 +4,8 @@ import { ticketStatusSql } from './recordOrder.js'
 import { isDeepStrictEqual } from 'node:util'
 import express from 'express'
 import mysql from 'mysql2/promise'
-import { deleteCustomerHistory, existingCustomerIds, insertCustomers } from './customerLookup.js'
+import { registerProtection } from './recordProtection.js'
+import { existingCustomerIds, insertCustomers } from './customerLookup.js'
 import { recentTickets, searchCustomers, searchTickets, ticketHistory, ticketPage } from './search.js'
 import {
   recordPageSize,
@@ -270,7 +271,7 @@ function ticket(data, previousId) {
   }
 }
 
-function formatTicket(row) {
+function formatTicket({ archivedAt, ...row }) {
   return {
     ...row,
     ...(row.status === 'New' && { status: 'Pending' }),
@@ -292,7 +293,7 @@ app.post('/api/amc-references', async (req, res) => {
   if (!customer || !term) return res.json([])
   const [rows] = await db.execute(
     `SELECT amcNumber, MAX(amcExpiry) AS amcExpiry FROM (
-       SELECT amcNumber, amcExpiry FROM tickets WHERE customer = ? AND requestType = 'AMC'
+       SELECT amcNumber, amcExpiry FROM tickets WHERE archivedAt IS NULL AND customer = ? AND requestType = 'AMC'
        UNION ALL
        SELECT contractNo, JSON_UNQUOTE(JSON_EXTRACT(details,'$.expiry')) FROM amc_contracts
        WHERE JSON_UNQUOTE(JSON_EXTRACT(details,'$.customer.key')) = ?
@@ -318,7 +319,7 @@ app.get('/api/tickets', async (req, res) => {
   if (req.query.view === 'filters') {
     const [rows] = await db.query(
       `SELECT DISTINCT ${ticketStatusSql} AS status,
-        CONVERT(department USING utf8mb4) COLLATE utf8mb4_bin AS department, requestType FROM tickets t`,
+        CONVERT(department USING utf8mb4) COLLATE utf8mb4_bin AS department, requestType FROM tickets t WHERE t.archivedAt IS NULL`,
     )
     return res.json(rows.map(row => ({
       ...row,
@@ -358,7 +359,7 @@ function displayOptions(module, body = {}) {
 // Keep search terms, job numbers and customer details out of URLs.
 app.post('/api/customers/search', async (req, res) => {
   if (req.body?.presence === true) {
-    const [rows] = await db.query('SELECT 1 FROM customers LIMIT 1')
+    const [rows] = await db.query('SELECT 1 FROM customers WHERE archivedAt IS NULL LIMIT 1')
     return res.json({ rows: [], hasCustomers: Boolean(rows.length), total: 0, next: null })
   }
   const { before, history } = req.body ?? {}
@@ -433,8 +434,8 @@ app.get('/api/tickets/:id', async (req, res) => {
   const query = req.query.view === 'history'
     ? `SELECT t.*, s.customerHash, s.strokes,
               DATE_FORMAT(s.signedAt, '%Y-%m-%dT%H:%i:%s.%fZ') AS signedAtUtc FROM tickets t
-         LEFT JOIN ticket_signatures s ON s.ticketId = t.id WHERE t.id = ?`
-    : 'SELECT * FROM tickets WHERE id = ?'
+         LEFT JOIN ticket_signatures s ON s.ticketId = t.id WHERE t.id = ? AND t.archivedAt IS NULL`
+    : 'SELECT * FROM tickets WHERE id = ? AND archivedAt IS NULL'
   const [[record]] = await db.execute(query, [req.params.id])
   check(record, 'Ticket no longer exists. Refresh the page.', 404)
   const { customerHash, strokes, signedAtUtc, ...row } = record
@@ -524,8 +525,9 @@ app.patch('/api/tickets/:id/report', async (req, res) => {
   if (saved) delete saved.signatures
   check(saved && isDeepStrictEqual(saved, report), changed, 409)
   const [result] = await db.execute(
-    `UPDATE service_reports SET details = JSON_SET(details, '$.rating', CAST(? AS UNSIGNED))
-     WHERE ticketId = ? AND BINARY CAST(details AS CHAR) = BINARY ?`,
+    `UPDATE service_reports r JOIN tickets t ON t.id=r.ticketId
+     SET r.details = JSON_SET(r.details, '$.rating', CAST(? AS UNSIGNED))
+     WHERE r.ticketId = ? AND t.archivedAt IS NULL AND BINARY CAST(r.details AS CHAR) = BINARY ?`,
     [rating, req.params.id, row.details],
   )
   check(result.affectedRows, changed, 409)
@@ -599,7 +601,7 @@ app.get('/api/customers', async (req, res) => {
       /^[1-9]\d{0,9}$/.test(before) && Number(before) <= 4294967295), 'Invalid cursor.')
     return res.json(await customerPage(db, Number(before ?? 4294967296)))
   }
-  const [rows] = await db.query('SELECT * FROM customers ORDER BY serial DESC')
+  const [rows] = await db.query('SELECT customer, name, type, contact, mobile, whatsapp, email, address, gst, hiddenFromHistory, serial FROM customers WHERE archivedAt IS NULL ORDER BY serial DESC')
   res.json(rows)
 })
 
@@ -610,7 +612,7 @@ app.param('serial', (req, res, next, serial) => {
 
 async function updateCustomer(serial, changes) {
   const [result] = await db.query(
-    'UPDATE customers SET ? WHERE serial = ?',
+    'UPDATE customers SET ? WHERE serial = ? AND archivedAt IS NULL',
     [changes, serial],
   )
   check(result.affectedRows, 'Customer no longer exists. Refresh the page.', 404)
@@ -637,40 +639,15 @@ app.put('/api/customers/:serial', async (req, res) => {
   check(Object.values(details).some(Boolean), 'Enter at least one customer detail.')
   if (data.type !== undefined) details.type = choice(data.type, customerTypes)
   await transaction(db, async connection => {
-    const [[row]] = await connection.execute('SELECT * FROM customers WHERE serial = ? FOR UPDATE', [req.params.serial])
+    const [[row]] = await connection.execute('SELECT * FROM customers WHERE serial = ? AND archivedAt IS NULL FOR UPDATE', [req.params.serial])
     check(row, 'Customer no longer exists. Refresh the page.', 404)
     checkVersion(req, customerVersion(row))
-    await connection.query('UPDATE customers SET ? WHERE serial = ?', [details, req.params.serial])
+    await connection.query('UPDATE customers SET ? WHERE serial = ? AND archivedAt IS NULL', [details, req.params.serial])
   })
   res.json(details)
 })
 
-app.delete('/api/customers/:serial', async (req, res) => {
-  const { serial } = req.params
-  const connection = await db.getConnection()
-  try {
-    await connection.beginTransaction()
-    // Older clients explicitly promise to keep tickets. Only the new confirmation opts in.
-    if (req.body?.deleteHistory === true) {
-      const [[customer]] = await connection.execute(
-        'SELECT * FROM customers WHERE serial = ? FOR UPDATE',
-        [serial],
-      )
-      check(customer, 'Customer no longer exists. Refresh the page.', 404)
-      checkVersion(req, customerVersion(customer))
-      await deleteCustomerHistory(connection, serial)
-    }
-    const [result] = await connection.execute('DELETE FROM customers WHERE serial = ?', [serial])
-    check(result.affectedRows, 'Customer no longer exists. Refresh the page.', 404)
-    await connection.commit()
-  } catch (error) {
-    await connection.rollback()
-    throw error
-  } finally {
-    connection.release()
-  }
-  res.status(204).end()
-})
+registerProtection(app, db, check)
 
 app.patch('/api/customers/:serial/history', async (req, res) => {
   const hiddenFromHistory = req.body?.hiddenFromHistory
@@ -723,7 +700,7 @@ async function importCustomers(req, res) {
 
 async function changeTicket(req, work) {
   return transaction(db, async connection => {
-    const [[row]] = await connection.execute('SELECT * FROM tickets WHERE id = ? FOR UPDATE', [req.params.id])
+    const [[row]] = await connection.execute('SELECT * FROM tickets WHERE id = ? AND archivedAt IS NULL FOR UPDATE', [req.params.id])
     check(row, 'Ticket no longer exists.', 404)
     const lines = await ticketProducts(connection, row)
     checkVersion(req, ticketVersion(row, lines))
@@ -752,11 +729,6 @@ app.patch('/api/tickets/:id', async (req, res) => {
   })
   if (req.get('X-Record-Version')) changes.editVersion = next
   res.json(changes)
-})
-
-app.delete('/api/tickets/:id', async (req, res) => {
-  await changeTicket(req, connection => connection.execute('DELETE FROM tickets WHERE id = ?', [req.params.id]))
-  res.status(204).end()
 })
 
 app.use((error, req, res, next) => {

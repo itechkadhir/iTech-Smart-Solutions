@@ -1,5 +1,5 @@
 param(
-    [Parameter(Mandatory=$true)][ValidateSet('Start','Stop','Watch','Backup','Monitor')][string]$Action,
+    [Parameter(Mandatory=$true)][ValidateSet('Start','Stop','Attach','Watch','Backup','BackupNow','Monitor')][string]$Action,
     [int]$PortalId,
     [long]$PortalStart
 )
@@ -30,6 +30,27 @@ function Get-LocalListener([int]$port) {
     }
     return Get-Process -Id $connections[0].OwningProcess
 }
+function Get-DatabaseListener {
+    # XAMPP's own launcher can bind both wildcard addresses to one mysqld.
+    # Only our own IPv4 loopback process is ever eligible for shutdown.
+    $connections = @(Get-NetTCPConnection -State Listen -LocalPort 3306 -ErrorAction SilentlyContinue)
+    if (!$connections.Count) { return $null }
+    $addresses = @($connections.LocalAddress)
+    $shared = $addresses -contains '0.0.0.0'
+    $valid = ($shared -and ($addresses.Count -eq 1 -or ($addresses.Count -eq 2 -and $addresses -contains '::'))) -or
+        ($addresses.Count -eq 1 -and $addresses[0] -eq '127.0.0.1')
+    if (!$valid -or @($connections.OwningProcess | Select-Object -Unique).Count -ne 1) {
+        throw 'Unexpected listener on port 3306. No action taken.'
+    }
+    $process = Get-Process -Id $connections[0].OwningProcess
+    if ($process.Path -ne $database) { throw 'Unexpected database executable on port 3306.' }
+    return [pscustomobject]@{ Process=$process; Shared=$shared }
+}
+function Invoke-LocalWatch {
+    $listener = Get-DatabaseListener
+    if ($listener) { Invoke-DatabaseCheck watch $listener.Process.Id }
+    else { Invoke-DatabaseCheck watch offline }
+}
 function Save-Ownership($path, $process) {
     @{ Id=$process.Id; Start=$process.StartTime.ToUniversalTime().Ticks.ToString(); Project=$PSScriptRoot } |
         ConvertTo-Json | Set-Content -LiteralPath $path -Encoding UTF8
@@ -43,6 +64,18 @@ function Test-Portal {
     $result = Invoke-RestMethod -Uri 'http://127.0.0.1:5173/api/health' -TimeoutSec 5 -MaximumRedirection 0
     if ($result.status -ne 'ok') { throw 'Portal health check failed.' }
 }
+function Get-PairedPortal {
+    $portal = Get-LocalListener 5173
+    if (!$portal) { return $null }
+    if ($portal.Path -ne $node -or ($PortalId -and $portal.Id -ne $PortalId)) {
+        throw 'Port 5173 is occupied by a different application.'
+    }
+    $api = Get-LocalListener 3101
+    if (!$api -or $api.Path -ne $node -or (Get-CimInstance Win32_Process -Filter "ProcessId=$($api.Id)").ParentProcessId -ne $portal.Id) {
+        throw 'Existing portal is not paired with the local API.'
+    }
+    return $portal
+}
 function Test-AriaStartup {
     # A missing checkpoint log can allow one startup and fail at the next restart.
     $lines = @(Get-Content -LiteralPath 'C:\xampp\mysql\data\mysql_error.log' -Tail 512)
@@ -53,10 +86,25 @@ function Test-AriaStartup {
         }
     }
 }
+function Test-ActiveMonitor($process) {
+    $running = $null
+    if (![System.Threading.Mutex]::TryOpenExisting("Global\iTechMonitor-$($process.Id)", [ref]$running)) { return $false }
+    $running.Dispose()
+    return $true
+}
 function Start-LocalMonitor($process) {
+    if (Test-ActiveMonitor $process) { return }
     $ticks = $process.StartTime.ToUniversalTime().Ticks
     $arguments = '-NoProfile -NonInteractive -File "' + $PSCommandPath + '" Monitor ' + $process.Id + ' ' + $ticks
-    Start-Process -FilePath "$PSHOME\powershell.exe" -WorkingDirectory $PSScriptRoot -ArgumentList $arguments -WindowStyle Hidden
+    $shell = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+    $watcher = Start-Process -FilePath $shell -WorkingDirectory $PSScriptRoot -ArgumentList $arguments -WindowStyle Hidden -PassThru
+    # Check for the monitor's mutex before reporting success.
+    for ($i=0; $i -lt 100; $i++) {
+        if (Test-ActiveMonitor $process) { return }
+        if ($watcher.HasExited) { break }
+        Start-Sleep -Milliseconds 100
+    }
+    throw 'Could not confirm the local safety monitor started. Check safety.log.'
 }
 function Invoke-LocalMonitor {
     $portal = Get-Process -Id $PortalId -ErrorAction Stop
@@ -71,8 +119,7 @@ function Invoke-LocalMonitor {
                 try { $held = $mutex.WaitOne(60000) } catch [System.Threading.AbandonedMutexException] { $held = $true }
                 if (!$held) { throw 'Check delayed by another operation.' }
                 if ($portal.HasExited) { break }
-                if (Get-LocalListener 3306) { Invoke-DatabaseCheck watch }
-                else { Invoke-DatabaseCheck watch offline }
+                Invoke-LocalWatch
                 Test-Portal
             } catch {
                 Write-SafetyEvent "ALERT monitor $($_.Exception.Message)"
@@ -87,20 +134,14 @@ function Invoke-LocalMonitor {
 }
 function Start-Portal {
     Invoke-DatabaseCheck target
-    $portal = Get-LocalListener 5173
-    if ($portal) {
-        if ($portal.Path -ne $node) { throw 'Port 5173 is occupied.' }
-        $api = Get-LocalListener 3101
-        if (!$api -or (Get-CimInstance Win32_Process -Filter "ProcessId=$($api.Id)").ParentProcessId -ne $portal.Id) {
-            throw 'Existing portal is not paired with the local API.'
-        }
-    } else {
+    $portal = Get-PairedPortal
+    if (!$portal) {
         foreach ($port in 3101,3112,3113) {
             if (Get-LocalListener $port) { throw "Port $port is already occupied." }
         }
     }
-    $db = Get-LocalListener 3306
-    if (!$db) {
+    $running = Get-DatabaseListener
+    if (!$running) {
         $existing = Get-CimInstance Win32_Process -Filter "Name='mysqld.exe' OR Name='mariadbd.exe'" |
             Where-Object { $_.ExecutablePath -eq $database -or !$_.CommandLine -or $_.CommandLine -match 'xampp[\\/]mysql' }
         if ($existing) { throw 'XAMPP is starting or unavailable. Refusing a second database process.' }
@@ -112,10 +153,11 @@ function Start-Portal {
             Start-Sleep -Milliseconds 500
         }
         if ($listener.Id -ne $db.Id) { throw 'Database startup could not be confirmed.' }
-        Invoke-DatabaseCheck check
+        Invoke-DatabaseCheck check $db.Id
         Save-Ownership $owner $db
     } else {
-        Invoke-DatabaseCheck check
+        Invoke-DatabaseCheck check $running.Process.Id
+        if ($running.Shared) { Write-SafetyEvent 'Using shared XAMPP over loopback. Its configuration and lifecycle remain external.' }
     }
     Test-AriaStartup
     # A running portal may have lost its database. Recheck it after bringing MariaDB up.
@@ -125,7 +167,7 @@ function Start-Portal {
         Write-SafetyEvent 'Already running. No second instance started. http://127.0.0.1:5173/#dashboard'
         return
     }
-    $app = Start-Process -FilePath $node -WorkingDirectory $PSScriptRoot -ArgumentList 'local.mjs','--dev' -RedirectStandardOutput "$folder\portal.out" -RedirectStandardError "$folder\portal.err" -WindowStyle Hidden -PassThru
+    $app = Start-Process -FilePath $node -WorkingDirectory $PSScriptRoot -ArgumentList 'local.mjs','--dev','--launcher-monitor' -RedirectStandardOutput "$folder\portal.out" -RedirectStandardError "$folder\portal.err" -WindowStyle Hidden -PassThru
     Save-Ownership $launcher $app
     for ($i=0; $i -lt 60; $i++) {
         if ($app.HasExited) { throw 'Portal startup failed. Inspect portal.err.' }
@@ -151,11 +193,12 @@ function Stop-Portal {
         if (!$portal.WaitForExit(60000)) { throw 'Waiting for pending requests. Database left running.' }
         Remove-Item -LiteralPath $marker -ErrorAction SilentlyContinue
     }
-    $db = Get-LocalListener 3306
-    if (!(Test-Ownership $owner $db) -or $db.Path -ne $database) {
+    $running = Get-DatabaseListener
+    if (!$running -or $running.Shared -or !(Test-Ownership $owner $running.Process)) {
         Write-SafetyEvent 'No launcher-owned database to stop. Other instances left alone.'
         return
     }
+    $db = $running.Process
     if ((Get-LocalListener 3101) -or (Get-LocalListener 5173)) { throw 'Another app is still running.' }
     Invoke-DatabaseCheck shutdown $db.Id
     if (!$db.WaitForExit(45000)) { throw 'Shutdown still pending. No forced stop attempted.' }
@@ -168,11 +211,20 @@ try {
     switch ($Action) {
         'Start' { Start-Portal }
         'Stop' { Stop-Portal }
-        'Backup' { Invoke-DatabaseCheck backup }
-        'Watch' {
-            if (Get-LocalListener 3306) { Invoke-DatabaseCheck watch }
-            else { Invoke-DatabaseCheck watch offline }
+        'Attach' {
+            $portal = Get-PairedPortal
+            if (!$portal) { throw 'No local portal is running.' }
+            Test-Portal
+            Start-LocalMonitor $portal
+            Write-SafetyEvent "Monitoring confirmed for existing portal $($portal.Id)."
         }
+        { $_ -in 'Backup','BackupNow' } {
+            $running = Get-DatabaseListener
+            if (!$running) { throw 'Local database is offline.' }
+            $operation = if ($Action -eq 'BackupNow') { 'backup-now' } else { 'backup' }
+            Invoke-DatabaseCheck $operation $running.Process.Id
+        }
+        'Watch' { Invoke-LocalWatch }
     }
 } catch {
     Write-SafetyEvent "ALERT $Action $($_.Exception.Message)"

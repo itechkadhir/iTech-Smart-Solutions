@@ -17,7 +17,7 @@ export async function dashboardRows(db, zone) {
         : "IF(YEAR(date) BETWEEN 1971 AND 2037, DATE(CONVERT_TZ(date, '+00:00', ?)), NULL)"
   const [rows] = await db.execute(
     `SELECT MIN(date) AS date, ${ticketStatusSql} AS status, COUNT(*) AS weight
-       FROM tickets t
+       FROM tickets t WHERE t.archivedAt IS NULL
       GROUP BY ${ticketStatusSql}, COALESCE(${local}, DATE_FORMAT(date, '%Y-%m-%d %H:%i'))`,
     local.includes('?') ? [zone] : [],
   )
@@ -28,14 +28,14 @@ export async function dashboardRows(db, zone) {
 export async function ticketRows(db, view, format) {
   if (view === 'summary') {
     // Keep UTC timestamps so fiscal, custom and month boundaries use the browser's zone.
-    const [rows] = await db.query(`SELECT date, ${ticketStatusSql} AS status FROM tickets t`)
+    const [rows] = await db.query(`SELECT date, ${ticketStatusSql} AS status FROM tickets t WHERE t.archivedAt IS NULL`)
     return rows.map(({ date, status }) => ({ date: ticketTimestamp(date), status }))
   }
   const fields =
     view === 'list'
       ? 'id, customer, name, mobile, email, historyKey, department, priority, requestType, issue, date, status'
       : '*'
-  const [rows] = await db.query(`SELECT ${fields} FROM tickets ORDER BY createdAt DESC`)
+  const [rows] = await db.query(`SELECT ${fields} FROM tickets WHERE archivedAt IS NULL ORDER BY createdAt DESC`)
   return rows.map(format)
 }
 
@@ -46,7 +46,7 @@ export function ticketTimestamp(date) {
 export async function customerPage(db, before, size = pageSize) {
   const [rows] = await db.execute(
     `SELECT serial, customer, type, name, contact, mobile, email, gst, address, whatsapp
-       FROM customers WHERE hiddenFromHistory = 0 AND serial < ?
+       FROM customers WHERE archivedAt IS NULL AND hiddenFromHistory = 0 AND serial < ?
        ORDER BY serial DESC LIMIT ?`,
     [before, size + 1],
   )
@@ -56,7 +56,7 @@ export async function customerPage(db, before, size = pageSize) {
   if (before === 4294967296) {
     if (more) {
       const [[result]] = await db.query(
-        'SELECT COUNT(*) AS total FROM customers WHERE hiddenFromHistory = 0',
+        'SELECT COUNT(*) AS total FROM customers WHERE archivedAt IS NULL AND hiddenFromHistory = 0',
       )
       total = result.total
     } else total = rows.length
@@ -67,7 +67,7 @@ export async function customerPage(db, before, size = pageSize) {
 const matchCustomer = `FROM customers c JOIN tickets t
   ON t.customer = BINARY c.customer
   OR (t.customer = '' AND ${legacyTicketMatch('c')})
-  WHERE c.serial = ?`
+  WHERE c.serial = ? AND t.archivedAt IS NULL`
 
 export async function customerActivity(db, serial, paged, cursor, options = {}) {
   const size = options.paged ? recordPageSize : pageSize

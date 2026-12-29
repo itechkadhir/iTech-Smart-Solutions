@@ -208,6 +208,10 @@ export function registerContracts(app, db, publicCheck) {
   const path = '/api/tickets/:id/amc'
   app.delete(path, async (req, res) => {
     await transaction(db, async (connection) => {
+      const [[active]] = await connection.execute(
+        'SELECT id FROM tickets WHERE id=? AND archivedAt IS NULL FOR UPDATE', [req.params.id],
+      )
+      publicCheck(active, 'Ticket archived or no longer available.', 409)
       const [[row]] = await connection.execute(
         'SELECT contractNo, revision, details, signedPdf IS NOT NULL AS finalized FROM amc_contracts WHERE ticketId=? FOR UPDATE',
         [req.params.id],
@@ -301,6 +305,7 @@ export function registerContracts(app, db, publicCheck) {
             [req.params.id],
           )
           check(ticket, 'Ticket not found.', 404)
+          check(method === 'get' || !ticket.archivedAt, 'Restore the archived ticket before changing its AMC.', 409)
           check(ticket.requestType === 'AMC', 'Select an AMC ticket.', 409)
           const fields =
             'SELECT details,revision' + (suffix ? ',signedPdf' : '') + ' FROM amc_contracts WHERE '

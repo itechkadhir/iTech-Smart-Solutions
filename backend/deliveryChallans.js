@@ -200,7 +200,7 @@ export function registerChallans(app, db, publicCheck) {
     app[method](path + suffix, async (req, res) => {
       try {
         const state = await transaction(db, async (connection) => {
-          const [[ticket]] = await connection.execute('SELECT * FROM tickets WHERE id=? FOR UPDATE', [
+          const [[ticket]] = await connection.execute('SELECT * FROM tickets WHERE id=? AND archivedAt IS NULL FOR UPDATE', [
             req.params.id,
           ])
           check(ticket, 'Ticket not found.', 404)

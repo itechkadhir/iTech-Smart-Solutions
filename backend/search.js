@@ -51,7 +51,7 @@ function predicates({ term, mobile, name }) {
 export async function searchCustomers(db, search, before, history) {
   const { advanced, quick, bind, values } = predicates(search)
   const size = search.paged ? recordPageSize : search.register ? customerRegisterBatchSize : directorySize
-  const tests = advanced('c')
+  const tests = [...advanced('c'), 'c.archivedAt IS NULL']
   if (search.term) tests.push(quick('c'))
   if (history) tests.push('c.hiddenFromHistory = 0')
   if (history && search.customerType) tests.push('c.type = ' + bind(search.customerType))
@@ -81,7 +81,7 @@ export async function searchCustomers(db, search, before, history) {
   if (more) rows.pop()
   let hasCustomers = Boolean(rows.length)
   if (!history && !hasCustomers && !before) {
-    const [available] = await db.query('SELECT 1 FROM customers LIMIT 1')
+    const [available] = await db.query('SELECT 1 FROM customers WHERE archivedAt IS NULL LIMIT 1')
     hasCustomers = Boolean(available.length)
   }
   const last = rows.at(-1)
@@ -99,7 +99,7 @@ export async function searchCustomers(db, search, before, history) {
 
 export async function ticketPage(db, ids, format) {
   if (!ids.length) return []
-  const [rows] = await db.query(`SELECT ${ticketFields} FROM tickets WHERE id IN (?)`, [
+  const [rows] = await db.query(`SELECT ${ticketFields} FROM tickets WHERE archivedAt IS NULL AND id IN (?)`, [
     ids,
   ])
   const byId = new Map(rows.map((row) => [row.id, format(row)]))
@@ -108,7 +108,7 @@ export async function ticketPage(db, ids, format) {
 
 export async function recentTickets(db, format) {
   const [rows] = await db.query(
-    `SELECT ${ticketFields} FROM tickets ORDER BY createdAt DESC, id DESC LIMIT 4`,
+    `SELECT ${ticketFields} FROM tickets WHERE archivedAt IS NULL ORDER BY createdAt DESC, id DESC LIMIT 4`,
   )
   return rows.map(format)
 }
@@ -137,7 +137,7 @@ async function matchingApprovals(db, tests, values) {
 
 export async function searchTickets(db, search, format) {
   const { values, advanced, quick, bind } = predicates(search)
-  const tests = advanced('t')
+  const tests = [...advanced('t'), 't.archivedAt IS NULL']
   if (search.term) {
     // Include customers hidden only from the directory. A linked GST match
     // must satisfy the same mobile and company filters as the saved customer.
@@ -222,6 +222,7 @@ export async function ticketHistory(db, key, options = {}) {
     values.push(value)
     return '?'
   })
+  filters.push('t.archivedAt IS NULL')
   if (options.batch) {
     const size = ticketHistorySize
     const offset = (options.batch - 1) * size

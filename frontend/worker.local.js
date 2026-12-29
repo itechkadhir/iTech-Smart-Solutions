@@ -10,6 +10,7 @@ const routes = [
   ['GET', /^\/api\/(?:customers|ticket-number)$/],
   ['PUT DELETE', /^\/api\/(?:products|customers)\/[^/]+$/],
   ['GET POST PATCH', /^\/api\/customers\/[^/]+\/history$/],
+  ['GET', /^\/api\/(?:customers\/\d+|tickets\/[^/]+)\/delete-impact$/],
   ['GET POST', /^\/api\/tickets$/],
   ['POST', /^\/api\/tickets\/(?:search|page|history)$/],
   ['GET PUT PATCH DELETE', /^\/api\/tickets\/[^/]+$/],

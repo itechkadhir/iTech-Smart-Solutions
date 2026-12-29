@@ -1,19 +1,24 @@
-import { DeleteDialog } from './RecordActions.jsx'
+import DeleteReview from './DeleteReview.jsx'
 import { deleteCustomer } from './useRecords.js'
 
 export default function DeleteCustomer({ customer, onClose, onDeleted }) {
   const name = customer.name || customer.contact || 'Unnamed customer'
 
   return (
-    <DeleteDialog
+    <DeleteReview
       kind="customer"
+      path={'/customers/' + customer.serial}
       onClose={onClose}
-      onDelete={() => deleteCustomer(customer)}
-      onDeleted={onDeleted}
+      onConfirm={async confirmation => {
+        await deleteCustomer(customer, confirmation)
+        onDeleted(confirmation.action)
+      }}
     >
-      This permanently removes <strong>{name}</strong> from Customer history
-      and the New Ticket picker, along with their tickets, service reports, signatures,
-      feedback and ticket product details. Older tickets that match multiple customers are kept.
-    </DeleteDialog>
+      {archive => archive ? (
+        <>Archive <strong>{name}</strong> and remove them from the Customer Register and new customer selections? Existing tickets and documents are kept.</>
+      ) : (
+        <>Permanently delete <strong>{name}</strong> from the Customer Register and new customer selections? No tickets or documents will be deleted.</>
+      )}
+    </DeleteReview>
   )
 }

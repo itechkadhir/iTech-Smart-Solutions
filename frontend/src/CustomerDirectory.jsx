@@ -183,8 +183,8 @@ export default function CustomerDirectory({ onDeleted }) {
         <DeleteCustomer
           customer={dialog.customer}
           onClose={closeDialog}
-          onDeleted={() => {
-            refresh('Customer deleted.')
+          onDeleted={action => {
+            refresh(action === 'archive' ? 'Customer archived.' : 'Customer deleted.')
             onDeleted()
           }}
         />

@@ -49,11 +49,11 @@ export function editCustomer({ serial, editVersion }, details) {
   })
 }
 
-export function deleteCustomer({ serial, editVersion }) {
+export function deleteCustomer({ serial, editVersion }, confirmation) {
   return request(`/customers/${serial}`, {
     method: 'DELETE',
     headers: { 'Content-Type': 'application/json', 'X-Record-Version': editVersion },
-    body: JSON.stringify({ deleteHistory: true }),
+    body: JSON.stringify(confirmation),
   })
 }
 
@@ -131,6 +131,7 @@ export function useTicketSave(onSaved) {
       onSaved()
       return method === 'PATCH' || registering ? result : true
     } catch (err) {
+      if (method === 'DELETE') throw err
       if (err.status === 409 && duplicate && /number is already in use/i.test(err.message)) duplicate()
       else window.alert('Could not save changes. ' + err.message)
       return false

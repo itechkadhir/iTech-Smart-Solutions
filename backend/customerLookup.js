@@ -26,7 +26,7 @@ export function ticketProfile(values, directoryCustomer) {
 
 export async function registerTicketCustomer(connection, profile, check) {
   // Imported and renamed customers may have IDs unrelated to their current details.
-  const exact = `name = ? AND BINARY name = ? AND type = ? AND BINARY contact = ?
+  const exact = `archivedAt IS NULL AND name = ? AND BINARY name = ? AND type = ? AND BINARY contact = ?
     AND BINARY mobile = ? AND BINARY email = ? AND BINARY address = ?
     AND (type = 'Individual' OR BINARY gst = ?)`
   const params = [
@@ -175,10 +175,10 @@ export function legacyTicketMatch(alias) {
       OR (${alias}.email <> '' AND BINARY LOWER(t.email) = LOWER(${alias}.email))))`
 }
 
-export async function deleteCustomerHistory(connection, serial) {
+export async function linkedTickets(connection, serial, lock) {
   // Explicit links take precedence. Include hidden customers in the ambiguity check.
-  await connection.execute(
-    `DELETE t FROM tickets t JOIN customers c ON c.serial = ?
+  const [rows] = await connection.execute(
+    `SELECT t.id FROM tickets t JOIN customers c ON c.serial = ?
      WHERE CASE
        WHEN t.customer <> '' THEN t.customer = BINARY c.customer
        WHEN BINARY LEFT(t.historyKey, 3) = 'id:' THEN t.historyKey = BINARY CONCAT('id:', c.customer)
@@ -187,7 +187,8 @@ export async function deleteCustomerHistory(connection, serial) {
            SELECT 1 FROM customers other
            WHERE other.serial <> c.serial AND ${legacyTicketMatch('other')}
          )
-     END`,
+     END ORDER BY t.id${lock ? ' FOR UPDATE' : ''}`,
     [serial],
   )
+  return rows.map(row => row.id)
 }

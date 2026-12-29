@@ -17,7 +17,7 @@ for (const key of Object.keys(env)) {
 }
 
 const suites = [
-  ['products'], ['p2', '--p4'], ['run'], ['ticketRequests'], ['regressions'],
+  ['products'], ['recordProtection'], ['p2', '--p4'], ['run'], ['ticketRequests'], ['regressions'],
   ['signing'], ['serviceCallWorkflow'], ['productReceipt'], ['amcReceipt'], ['warranty'],
   ['signingTerms'], ['reportEmail'], ['reportEmail', '--amc'], ['serviceReportPdf'],
   ['deliveryChallan'], ['projectChallans'], ['quotationEmail'], ['quotationLinks'], ['quotationPdf'],

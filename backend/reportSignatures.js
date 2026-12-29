@@ -11,7 +11,7 @@ export async function reportState(db, id, check, lock = false) {
             t.requestType,t.customer,t.amcType,t.amcNumber,t.amcExpiry,
             CAST(r.details AS CHAR) AS details
        FROM tickets t LEFT JOIN service_reports r ON r.ticketId=t.id
-      WHERE t.id=?${lock ? ' FOR UPDATE' : ''}`, [id],
+      WHERE t.id=? AND t.archivedAt IS NULL${lock ? ' FOR UPDATE' : ''}`, [id],
   )
   check(row, 'Ticket no longer exists. Refresh the page.', 404)
   // Keep the original revision format for unrelated reports.

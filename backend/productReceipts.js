@@ -41,7 +41,7 @@ async function nextNumber(db) {
 }
 
 async function load(db, id, includePdf) {
-  const [[ticket]] = await db.execute('SELECT * FROM tickets WHERE id=? FOR UPDATE', [id])
+  const [[ticket]] = await db.execute('SELECT * FROM tickets WHERE id=? AND archivedAt IS NULL FOR UPDATE', [id])
   check(ticket, 'Ticket not found.', 404)
   check(requestLabel(ticket.requestType) === 'Service', 'Receipts are available for service tickets only.', 409)
   const [[saved]] = await db.execute('SELECT revision,details,emailedAt' + (includePdf ? ',signedPdf' : '') +

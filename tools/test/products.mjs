@@ -226,9 +226,33 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
     "SELECT ticketId FROM ticket_signatures WHERE ticketId IN ('job','renamed','broken')",
   ))[0].map(row => row.ticketId)
   assert.deepEqual(await signatureIds(), ['renamed'])
-  await api('tickets/renamed', {}, 204, 'DELETE')
-  assert.deepEqual(await signatureIds(), [])
-  assert.deepEqual((await admin.query('SELECT * FROM ticket_product_serials'))[0], before[3])
+  const signedSnapshot = async () => ({
+    signature: (await admin.query("SELECT * FROM ticket_signatures WHERE ticketId='renamed'"))[0],
+    lines: (await admin.query("SELECT * FROM ticket_products WHERE ticketId='renamed' ORDER BY id"))[0],
+    serials: (await admin.query('SELECT * FROM ticket_product_serials ORDER BY ticketProductId, unitNo'))[0],
+  })
+  const dashboardTotal = async () => (await api('tickets?view=dashboard&zone=UTC'))
+    .reduce((total, row) => total + Number(row.weight), 0)
+  const originalSigned = await signedSnapshot()
+  const activeCount = await dashboardTotal()
+  const { action, impactVersion, counts } = await api('tickets/renamed/delete-impact')
+  assert.equal(action, 'archive')
+  assert.equal(counts.signatures, 1)
+  assert.match(impactVersion, /^[a-f0-9]{64}$/)
+  await api('tickets/renamed', {}, 409, 'DELETE')
+  await api('tickets/renamed', { action: 'delete', impactVersion }, 409, 'DELETE')
+  assert.deepEqual(await api('tickets/renamed'), edited)
+  await api('tickets/renamed', { action, impactVersion }, 204, 'DELETE')
+  const [[archived]] = await admin.query("SELECT archivedAt FROM tickets WHERE id='renamed'")
+  assert.ok(archived.archivedAt)
+  assert.equal(await dashboardTotal(), activeCount - 1)
+  assert.equal((await api('tickets/search', { term: 'renamed' })).total, 0)
+  assert.deepEqual(await api('tickets/page', { ids: ['renamed'] }), [])
+  assert.deepEqual(await api('quotations/tickets', { term: 'renamed' }), [])
+  await api('tickets/renamed', { status: 'Completed' }, 404, 'PATCH')
+  await api('tickets/renamed', { ...edited, issue: 'Cannot change an archived ticket' }, 404, 'PUT')
+  assert.deepEqual(await signedSnapshot(), originalSigned)
+  console.log('PASS protected ticket archive, retained signature and serials, active views and edit guards')
   const seeded = products.find((p) => p.name === 'Monitor')
   await api(
     'products/' + seeded.id,
@@ -263,7 +287,7 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
   assert.equal(device.displayOrder, 31)
   assert.equal(device.description, 'Keep this')
   assert.ok((await api('products')).products.every(p => !Object.hasOwn(p, 'classificationCode')))
-  console.log('PASS master CRUD, HSN validation, snapshots, serials, job rename, rollback and cascade')
+  console.log('PASS master CRUD, HSN validation, snapshots, serials, job rename and rollback')
 
   const remove = (path, status = 204) => api(path, {}, status, 'DELETE')
   const deviceData = { ...master, name: 'Saved device' }

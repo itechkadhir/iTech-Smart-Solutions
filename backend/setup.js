@@ -57,7 +57,7 @@ try {
   await db.query("GRANT SELECT, INSERT, UPDATE ON itech_service.service_reports TO 'itech_app'@'127.0.0.1'")
   await db.query("GRANT SELECT, INSERT, DELETE ON itech_service.customers TO 'itech_app'@'127.0.0.1'")
   await db.query(`
-    GRANT UPDATE (name, contact, mobile, email, gst, address, hiddenFromHistory, type)
+    GRANT UPDATE (name, contact, mobile, email, gst, address, hiddenFromHistory, type, archivedAt)
     ON itech_service.customers TO 'itech_app'@'127.0.0.1'
   `)
   await grantProducts(db, DB_NAME, DB_USER)

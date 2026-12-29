@@ -180,6 +180,7 @@ export async function prepare(dir) {
   put('shared/quotationPricing.mjs', source('shared/quotationPricing.mjs'))
   put('backend/recordOrder.js', source('backend/recordOrder.js'))
   put('backend/recordVersions.js', source('backend/recordVersions.js'))
+  put('backend/recordProtection.js', source('backend/recordProtection.js'))
   put('backend/ticketRequests.js', source('backend/ticketRequests.js'))
   put('backend/search.js', source('backend/search.js'))
   put('package.json', '{"type":"module"}')
