@@ -10,7 +10,8 @@ export default function useTicketList({ paused, ...options }) {
     batchSize: options.params.requestTypes ? recordPageSize : ticketBatchSize,
   })
   const { refresh } = list
-  const waiting = options.enabled && !paused && list.rows?.some(row => row.customerApproval === 'waiting')
+  const waiting = options.enabled && !paused &&
+    (list.refreshPending || list.rows?.some(row => row.customerApproval === 'waiting'))
   useEffect(() => {
     if (!waiting) return
     function update() {

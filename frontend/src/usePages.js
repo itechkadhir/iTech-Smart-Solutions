@@ -18,6 +18,7 @@ export function useBatchedList(path, { params, size, batchSize = size, enabled, 
   return {
     page, size, total, rows: data?.rows.slice(start, start + size),
     loading: !data && !error, error, retry, refresh,
+    refreshPending: data?.refreshPending,
     goTo(number) { setPosition({ key, page: number, total }) },
   }
 }

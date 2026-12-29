@@ -97,7 +97,7 @@ export const modules = {
   },
   tickets: {
     sorts: { ...history, ...names },
-    filters: ticketFilters,
+    filters: { ...ticketFilters, approvals: ['Approved', 'Not approved'] },
   },
   activity: { sorts: history, filters: ticketFilters },
   tasks: {
@@ -110,7 +110,7 @@ export const modules = {
   },
 }
 
-export function validOptions(module, { sort = '', statuses = [], priorities = [] }) {
+export function validOptions(module, { sort = '', statuses = [], priorities = [], approvals = [] }) {
   const { sorts, filters } = modules[module]
   function allowed(values, choices = []) {
     return (
@@ -123,6 +123,7 @@ export function validOptions(module, { sort = '', statuses = [], priorities = []
     typeof sort === 'string' &&
     Object.hasOwn(sorts, sort) &&
     allowed(statuses, filters?.statuses) &&
-    allowed(priorities, filters?.priorities)
+    allowed(priorities, filters?.priorities) &&
+    allowed(approvals, filters?.approvals) && new Set(approvals).size === approvals.length
   )
 }

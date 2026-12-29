@@ -228,6 +228,8 @@ export function useRecordMenu() {
   return { id, panel, button }
 }
 
+const filterLabels = { statuses: 'Status', priorities: 'Priority', approvals: 'Customer approval' }
+
 export function Filters({ groups, options, onChange }) {
   const { id, panel, button } = useRecordMenu()
   const count = Object.keys(groups).reduce((n, key) => n + (options[key]?.length ?? 0), 0)
@@ -253,7 +255,7 @@ export function Filters({ groups, options, onChange }) {
         <MenuHeader title="Filters" id={id} />
         {Object.entries(groups).map(([key, items]) => (
           <div className="menu-section" key={key} role="group" aria-labelledby={id + key}>
-            <strong id={id + key}>{key === 'statuses' ? 'Status' : 'Priority'}</strong>
+            <strong id={id + key}>{filterLabels[key]}</strong>
             {items.map(item => (
               <label key={item}>
                 <input type="checkbox" checked={options[key]?.includes(item) ?? false}

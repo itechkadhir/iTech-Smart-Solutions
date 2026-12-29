@@ -399,8 +399,14 @@ app.post('/api/tickets/search', async (req, res) => {
   for (const key of ['from', 'until']) {
     if (req.body?.[key]) search[key] = timestamp(req.body[key])
   }
+  search.includeApproval = req.body?.includeApproval === true
+  if (req.body?.approvals?.length === 1) {
+    search.approval = req.body.approvals[0]
+    // Keep the matching IDs, status and page count on the same snapshot while a customer signs.
+    return res.json(await transaction(db, connection => searchTickets(connection, search, formatTicket)))
+  }
   const result = await searchTickets(db, search, formatTicket)
-  if (req.body?.includeApproval === true && result.rows) await addTicketApprovals(db, result.rows)
+  if (search.includeApproval && result.rows) await addTicketApprovals(db, result.rows)
   res.json(result)
 })
 

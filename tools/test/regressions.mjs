@@ -160,6 +160,29 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
   console.log('PASS concurrent edits accept one writer')
 
   await admin.query("UPDATE tickets SET requestType='Warranty'")
+  // Alternate signed and unsigned records across the 60-ticket batch boundary.
+  await admin.query(`INSERT INTO ticket_signatures
+    (ticketId, strokes, signedAt, consentVersion, customerHash, summaryHash)
+    SELECT id, '[[[1,1],[2,2]]]', UTC_TIMESTAMP(), 1,
+      UNHEX(SHA2('["id:C1","Sample One"]', 256)), UNHEX(SHA2(id, 256))
+    FROM tickets WHERE MOD(MICROSECOND(createdAt), 2) = 1`)
+  const approved = { approvals: ['Approved'], includeApproval: true }
+  const unsigned = { approvals: ['Not approved'], includeApproval: true }
+  for (const [params, state] of [[approved, 'approved'], [unsigned, 'not-approved']]) {
+    const last = await search('', { ...params, batch: 2, sort: 'oldest' })
+    assert.equal(last.total, 75)
+    assert.equal(last.rows.length, 15)
+    assert.ok(last.rows.every(row => row.customerApproval === state))
+    const keys = await search('', { ...params, sort: 'oldest', expanded: true })
+    assert.deepEqual(keys.slice(60), last.rows.map(row => row.id))
+    const page = await search('', { ...params, sort: 'oldest', paged: true })
+    assert.equal(page.total, 75)
+    assert.deepEqual(page.rows.map(row => row.id), keys.slice(0, 10))
+  }
+  assert.equal((await search('ID149', { ...approved, priorities: ['Normal'], statuses: ['Completed'] })).total, 1)
+  assert.equal((await search('ID149', unsigned)).total, 0)
+  await api('tickets/search', 'POST', { approvals: ['Invalid'] }, null, 400)
+  console.log('PASS approval filters, totals, ordering, numbered batches, cursor and combined filters')
   const browser = await chromium.launch({
     channel: 'chrome',
     args: [
@@ -204,6 +227,39 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
     await historySearch.clear()
     await historyRows.getByLabel('Actions for ticket ID149', { exact: true }).waitFor()
     console.log('PASS ticket number search resets pagination and clearing restores the filtered list')
+    const popup = page.locator('.ticket-register .filter-popup')
+    const selectApproval = async label => {
+      await popup.getByText(label, { exact: true }).click()
+    }
+    await page.locator('.ticket-register .record-filter').click()
+    await popup.getByRole('group', { name: 'Customer approval' }).waitFor()
+    await selectApproval('Approved')
+    await page.getByText('1–10 of 75 tickets', { exact: true }).waitFor()
+    assert.deepEqual(await historyRows.locator('.row-approval-value').allTextContents(), Array(10).fill('Approved'))
+    await page.keyboard.press('Escape')
+    await page.getByLabel('Grid view', { exact: true }).click()
+    await page.getByLabel('Page 8', { exact: true }).click()
+    await page.getByText('71–75 of 75 tickets', { exact: true }).waitFor()
+    await historyRows.locator('.row-approval-value').nth(4).waitFor()
+    assert.deepEqual(await historyRows.locator('.row-approval-value').allTextContents(), Array(5).fill('Approved'))
+    await page.setViewportSize({ width: 360, height: 640 })
+    await page.locator('.ticket-register .record-filter').click()
+    await selectApproval('Not approved')
+    await page.getByText('1–10 of 150 tickets', { exact: true }).waitFor()
+    await selectApproval('Approved')
+    await page.getByText('1–10 of 75 tickets', { exact: true }).waitFor()
+    assert.deepEqual(await historyRows.locator('.row-approval-value').allTextContents(), Array(10).fill('Not approved'))
+    assert.ok(await popup.evaluate(el => {
+      const box = el.getBoundingClientRect()
+      return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight &&
+        el.scrollWidth <= el.clientWidth + 1
+    }))
+    await popup.getByText('Reset filters').click()
+    await page.getByText('1–10 of 150 tickets', { exact: true }).waitFor()
+    await page.keyboard.press('Escape')
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.getByLabel('List view', { exact: true }).click()
+    console.log('PASS approval filter list, grid, mobile menu, both selections, last page and reset')
     await page.getByRole('button', { name: 'New Ticket' }).click()
     const jobNumber = page.getByLabel('Ticket Number', { exact: true })
     await jobNumber.fill('Keep-draft')

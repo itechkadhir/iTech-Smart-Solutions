@@ -1,5 +1,6 @@
 import { customerRegisterBatchSize, recordPageSize, serviceCallTypes, ticketBatchSize, ticketHistorySize } from '../shared/recordOptions.mjs'
 import { customerKey } from '../shared/customerKey.mjs'
+import { addTicketApprovals } from './signing/ticketApproval.js'
 import { orderBy, seekAfter, ticketFilters, ticketOrder, ticketStatusSql } from './recordOrder.js'
 
 const customerFields =
@@ -112,6 +113,28 @@ export async function recentTickets(db, format) {
   return rows.map(format)
 }
 
+// Only tickets with a signature or an open invitation need a review check.
+// Verify in batches using the same customer and content checks as the register.
+async function matchingApprovals(db, tests, values) {
+  const candidate = `(EXISTS (SELECT 1 FROM ticket_signatures s WHERE s.ticketId = t.id)
+    OR EXISTS (SELECT 1 FROM ticket_approvals a WHERE a.ticketId = t.id
+      AND (a.signedAt IS NOT NULL OR (a.tokenHash IS NOT NULL AND a.expiresAt > UTC_TIMESTAMP(3)))))`
+  const [rows] = await db.execute(
+    `SELECT t.id FROM tickets t WHERE ${[...tests, candidate].join(' AND ')}`, values,
+  )
+  const approved = []
+  const waiting = new Set()
+  for (let start = 0; start < rows.length; start += ticketBatchSize) {
+    const batch = rows.slice(start, start + ticketBatchSize)
+    await addTicketApprovals(db, batch)
+    for (const row of batch) {
+      if (row.customerApproval === 'approved') approved.push(row.id)
+      if (row.customerApproval === 'waiting') waiting.add(row.id)
+    }
+  }
+  return { approved, waiting }
+}
+
 export async function searchTickets(db, search, format) {
   const { values, advanced, quick, bind } = predicates(search)
   const tests = advanced('t')
@@ -145,6 +168,26 @@ export async function searchTickets(db, search, format) {
   if (search.groupStatus) tests.push(`${ticketStatusSql} = ${bind(search.groupStatus)}`)
   if (search.from) tests.push('t.date >= ' + bind(search.from))
   if (search.until) tests.push('t.date < ' + bind(search.until))
+  if (!search.approval) return ticketResults(db, search, format, tests, values)
+
+  // Apply approval before ordering and pagination, including for negative matches.
+  const { approved, waiting } = await matchingApprovals(db, tests, values)
+  const positive = search.approval === 'Approved'
+  if (approved.length) {
+    tests.push(`t.id ${positive ? 'IN' : 'NOT IN'} (${approved.map(bind).join(',')})`)
+  } else if (positive) tests.push('FALSE')
+  const result = await ticketResults(db, search, format, tests, values)
+  if (search.includeApproval && result.rows) {
+    for (const row of result.rows) {
+      row.customerApproval = positive ? 'approved' : waiting.has(row.id) ? 'waiting' : 'not-approved'
+    }
+    // An invitation can become a match even while the Approved list is empty.
+    if (waiting.size) result.refreshPending = true
+  }
+  return result
+}
+
+async function ticketResults(db, search, format, tests, values) {
   const where = tests.length ? 'WHERE ' + tests.join(' AND ') : ''
   if (search.paged) {
     const page = await readTicketPage(db, search, tests, values, ticketFields)

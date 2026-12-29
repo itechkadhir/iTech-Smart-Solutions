@@ -56,6 +56,13 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     post({ token, ...body }, site.origin))
   const token = () => outbox.at(-1).text.match(/#(approval\.[\w-]{43})/)[1]
   const detail = async id => (await fetch(app.origin + '/api/tickets/' + encodeURIComponent(id) + '?view=history')).json()
+  const filtered = async (term, choice) => {
+    const response = await fetch(app.origin + '/api/tickets/search', post({
+      term, batch: 1, includeApproval: true, approvals: [choice],
+    }, app.origin))
+    assert.equal(response.status, 200)
+    return response.json()
+  }
   const approval = async id => {
     const response = await fetch(app.origin + '/api/tickets/search', post({ batch: 1, includeApproval: true }, app.origin))
     const row = (await response.json()).rows.find(row => row.id === id)
@@ -96,11 +103,22 @@ await stage(async ({ admin, host, serve, hostPool }) => {
       assert.equal(mail.html.includes('Minimum service charge'), i === 0)
       assert.ok((await detail(id)).ticketApproval.pending)
       assert.equal(await approval(id), 'waiting')
-      if (i === 1) {
+      const pending = await filtered(id, 'Approved')
+      assert.equal(pending.total, 0)
+      assert.equal(pending.refreshPending, true)
+      assert.equal((await filtered(id, 'Not approved')).rows[0].customerApproval, 'waiting')
+      if (i === 1 || i === 2) {
         const refreshed = page.waitForResponse(r => r.url().endsWith('/api/tickets/search'))
         await page.getByLabel('Close history', { exact: true }).click()
         await refreshed
         assert.equal(await badge.innerText(), 'Not approved')
+        if (i === 2) {
+          await page.getByRole('searchbox', { name: 'Search ticket history' }).fill(id)
+          await page.locator('.ticket-register .record-filter').click()
+          await page.locator('.ticket-register .filter-popup').getByText('Approved', { exact: true }).click()
+          await page.keyboard.press('Escape')
+          await page.getByText('No matching tickets', { exact: true }).waitFor()
+        }
       }
       const key = token()
       assert.equal((await call('sign', key, ink)).status, 400)
@@ -130,7 +148,9 @@ await stage(async ({ admin, host, serve, hostPool }) => {
       assert.equal(saved.ticketApproval.signer, ink.name)
       assert.ok(saved.ticketApproval.strokes.length)
       assert.equal(await approval(id), 'approved')
-      if (i === 1) {
+      assert.equal((await filtered(id, 'Approved')).rows[0].customerApproval, 'approved')
+      assert.equal((await filtered(id, 'Not approved')).total, 0)
+      if (i === 1 || i === 2) {
         await badge.filter({ hasText: /^Approved$/ }).waitFor({ timeout: 20000 })
         await chooseTicketAction(page, id, 'View Tickets')
       }
@@ -182,6 +202,8 @@ await stage(async ({ admin, host, serve, hostPool }) => {
         assert.equal(await approval(test), 'not-approved')
       }
       assert.equal((await call('sign', key, ink)).status, 410)
+      assert.equal((await filtered(test, 'Approved')).total, 0)
+      assert.equal((await filtered(test, 'Not approved')).total, test === 'deleted' ? 0 : 1)
     }
     console.log('PASS correction, stale review, expired link, deletion and concurrent approval')
   } finally {
