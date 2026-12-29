@@ -1,4 +1,5 @@
-export const pricingVersion = 2
+// 1: grouped GST, 2: line GST, 3: line GST with a diminishing balance for discounts.
+export const pricingVersion = 3
 
 // The money entered by the user is authoritative. A reverse-priced line's
 // two-decimal unit price is only a display value, not its calculation base.
@@ -18,9 +19,10 @@ function samePrices(left, right) {
 // total. Comparing with the original also handles reverting an unsaved edit.
 export function priceRevision(draft, saved) {
   const { totalPaise, ...quote } = draft
-  if (saved && (saved.pricingVersion ?? 1) === 1 && samePrices(quote, saved)) {
-    if (saved.totalPaise != null) quote.totalPaise = Number(saved.totalPaise)
-    return { ...quote, pricingVersion: 1 }
+  const issued = saved?.pricingVersion ?? 1
+  if (saved && (issued === 1 || issued === 2) && samePrices(quote, saved)) {
+    if (issued === 1 && saved.totalPaise != null) quote.totalPaise = Number(saved.totalPaise)
+    return { ...quote, pricingVersion: issued }
   }
   return { ...quote, pricingVersion }
 }

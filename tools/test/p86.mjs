@@ -16,13 +16,19 @@ for (const key of Object.keys(env)) {
   if (/(_SCREEN|_SCREENSHOTS|^SMTP_|^AGREEMENT_SMTP_)/.test(key)) delete env[key]
 }
 
-const suites = [
+const p2c = process.argv.includes('--p2c')
+const suites = p2c ? [
+  ['quotationAccuracy'], ['customerImportRollback'], ['quotationEmail'], ['customerImportAccuracy'],
+  ['quotationPdf'], ['customerWorkbook'], ['quotationHistory'], ['quotationLinks'], ['quotationIdentity'],
+  ['p2', '--p4'], ['regressions'], ['customerDeletion'], ['recordProtection'], ['run'],
+  ['approvalProtection'], ['ticketCharges'], ['exactTicket'], ['amcSync'], ['amcRenewalProtection'],
+] : [
   ['products'], ['recordProtection'], ['p2', '--p4'], ['run'], ['ticketRequests'], ['regressions'],
   ['signing'], ['serviceCallWorkflow'], ['productReceipt'], ['amcReceipt'], ['warranty'],
   ['signingTerms'], ['reportEmail'], ['reportEmail', '--amc'], ['serviceReportPdf'],
   ['deliveryChallan'], ['projectChallans'], ['quotationEmail'], ['quotationLinks'], ['quotationPdf'],
 ]
-if (localWorker) suites.push(['amc'], ['amcRegistration'], ['amcHistory'], ['quotationHistory'], ['customerDeletion'])
+if (localWorker && !p2c) suites.push(['amc'], ['amcRegistration'], ['amcHistory'], ['quotationHistory'], ['customerDeletion'])
 
 function run(cwd, args) {
   return new Promise((resolve, reject) => {
@@ -55,7 +61,8 @@ try {
   if (!built) throw Error('Test signing page build failed')
   const queue = [...suites]
   await Promise.all([worker(queue), worker(queue)])
-  console.log(localWorker ? 'Local Worker suites passed' : 'P8.6 suites passed', suites.length - failures.length, 'of', suites.length)
+  const label = p2c ? 'P2-C' : localWorker ? 'Local Worker' : 'P8.6'
+  console.log(label + ' suites passed', suites.length - failures.length, 'of', suites.length)
   if (failures.length) {
     console.error('Failed suites', failures.join(', '))
     process.exitCode = 1

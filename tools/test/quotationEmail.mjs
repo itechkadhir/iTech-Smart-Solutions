@@ -7,14 +7,15 @@ import { getDocument } from '../../frontend/node_modules/pdfjs-dist/legacy/build
 
 const nodemailer = createRequire(new URL('../../backend/package.json', import.meta.url))('nodemailer')
 
-async function checkAttachment(bytes, tax, total) {
+async function checkAttachment(bytes, tax, total, mixed = false) {
   const task = getDocument({ data: new Uint8Array(bytes), verbosity: 0 })
   try {
     const document = await task.promise
     const page = await document.getPage(1)
     const { items } = await page.getTextContent()
     const text = items.map((item) => item.str).join('').replace(/[\s₹]/g, '')
-    assert.equal(text.match(/118\.03/g)?.length, 2)
+    if (mixed) assert.ok(text.includes('118.00'))
+    else assert.equal(text.match(/118\.03/g)?.length, 2)
     for (const component of ['SGST', 'CGST']) assert.ok(text.includes(component + '(9%)' + tax))
     assert.ok(text.includes('GrandTotal' + total))
     assert.ok(text.includes('SampleSignatory'))
@@ -265,6 +266,30 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     assert.match(sent[2].text, /₹236\.08 including GST/)
     assert.ok(historicalBytes.equals(sent[2].attachments[0].content))
     await checkAttachment(historicalBytes, '18.01', '236.08')
+    // An identical mixed-rate quote issued under version 2 keeps its original
+    // discount allocation in both the message and the signed attachment.
+    for (const [version, expected, tax] of [[2, '317.83', '9.00'], [newQuotation().pricingVersion, '317.81', '8.99']]) {
+      await button('Close').click()
+      const mixed = { ...rest, id: crypto.randomUUID(), number: 'Q-MIX-' + version,
+        pricingVersion: version, discount: '0.17',
+        items: [0, 9, 0].map((rate, i) => ({ ...newItem(), name: 'Item ' + i, price: '100', sgst: rate, cgst: rate })) }
+      await admin.execute(
+        "INSERT INTO quotation_records (id,quoteNumber,details,searchText) VALUES (?,?,?,'')",
+        [mixed.id, mixed.number, JSON.stringify(mixed)],
+      )
+      await page.reload()
+      const preview = page.waitForResponse(r => r.url().endsWith('/' + mixed.id + '/email/preview') && r.ok())
+      await page.getByLabel('Actions for quotation ' + mixed.number, { exact: true }).click()
+      await page.getByRole('menuitem', { name: 'Send Email', exact: true }).click()
+      const bytes = await (await preview).body()
+      const expectedText = '₹' + expected + ' including GST'
+      assert.ok((await modal.locator('textarea').inputValue()).includes(expectedText))
+      await button('Send Email').click()
+      await modal.getByText(/Mail server accepted the email/).waitFor()
+      assert.ok(sent.at(-1).text.includes(expectedText))
+      assert.ok(bytes.equals(sent.at(-1).attachments[0].content))
+      await checkAttachment(bytes, tax, expected, true)
+    }
     console.log('PASS current and historical rounding in quotation email text and exact signed PDFs')
     console.log(
       'Quotation email, exact signed attachment, preview pages, responsive layout, rejection, resend and revision checks passed',

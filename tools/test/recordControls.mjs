@@ -230,7 +230,10 @@ export async function checkViews(browser, origin) {
   await tickets.locator('article').first().waitFor()
   assert.equal(await page.locator('.ticket-page .customer-totals').count(), 0)
   await tickets.locator('.history-title h2 span').filter({ hasText: /^1500$/ }).waitFor()
-  assert.equal(await tickets.locator('.ticket-columns span').count(), 7)
+  assert.deepEqual(await tickets.locator('.ticket-columns span').allTextContents(), [
+    'Ticket Number', 'Customer', 'Issue', 'Date & time', 'Priority', 'Status', 'Customer approval', 'Actions',
+  ])
+  assert.equal(await tickets.locator('.row-approval-value').first().innerText(), 'Not approved')
   await widths('ticket-list', tickets)
   await page.getByRole('searchbox', { name: 'Search ticket history' }).fill('Sample')
   await tickets.locator('article').first().waitFor()
@@ -288,7 +291,11 @@ export async function checkViews(browser, origin) {
   await tickets.locator('.record-filter').press('Enter')
   const popup = tickets.locator('.filter-popup')
   const historyFilters = ['Pending', 'Completed', 'High', 'Normal']
-  assert.deepEqual(await popup.locator('label').allTextContents(), historyFilters)
+  assert.deepEqual(await popup.locator('label').allTextContents(), [...historyFilters, 'Approved', 'Not approved'])
+  await popup.getByLabel('Approved', { exact: true }).check()
+  await tickets.getByText('No matching tickets').waitFor()
+  await popup.getByLabel('Approved', { exact: true }).uncheck()
+  await tickets.getByText('1–10 of 1500 tickets').waitFor()
   await popup.getByLabel('Completed', { exact: true }).check()
   await popup.getByLabel('Pending', { exact: true }).check()
   await popup.getByLabel('High', { exact: true }).check()
@@ -341,6 +348,7 @@ export async function checkViews(browser, origin) {
   assert.doesNotMatch(await row.innerText(), /Project|Long description/)
   assert.equal(await row.locator('.ticket-issue').innerText(), 'Test')
   assert.equal(await row.locator('.ticket-state').innerText(), 'Pending')
+  assert.equal(await row.locator('.row-approval-value').innerText(), 'Not approved')
   await widths('tickets', tickets)
   await page.goto(origin + '/#customer-register')
   await directory.locator('[title="List view"][aria-pressed=true]').waitFor()

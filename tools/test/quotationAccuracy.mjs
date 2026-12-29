@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { chromium } from 'playwright-core'
 import { getDocument } from '../../frontend/node_modules/pdfjs-dist/legacy/build/pdf.mjs'
 import { earlierDraft, newItem, newQuotation, quoteTotals } from '../../frontend/src/quotation.js'
+import { pricingVersion } from '../../shared/quotationPricing.mjs'
 import { stage } from './stage.mjs'
 
 await stage(async ({ admin, host, hostPool, serve }) => {
@@ -47,6 +48,14 @@ await stage(async ({ admin, host, hostPool, serve }) => {
   await admin.execute("INSERT INTO quotations VALUES (1,NOW(),DATE_ADD(CURDATE(),INTERVAL 30 DAY),'Legacy','','','','','',?,23607,'printer')",
     [JSON.stringify(items.map(({ name, price, sgst, cgst }) => ({ name, price, sgst, cgst, quantity: 1 })))])
   const original = (await admin.query('SELECT * FROM quotations'))[0]
+
+  // Version 2 used per-line GST but rounded cumulative taxable shares.
+  const issued = { ...newQuotation(), name: 'Issued', number: 'Q-V2', pricingVersion: 2, discount: '0.17',
+    items: [0, 9, 0].map((rate, i) => ({ ...newItem(), name: 'Item ' + i, price: '100', sgst: rate, cgst: rate })) }
+  await admin.execute('INSERT INTO quotation_records (id,quoteNumber,details,searchText) VALUES (?,?,?,?)',
+    [issued.id, issued.number, JSON.stringify(issued), issued.number])
+  await pdf({ ...issued, pricingVersion }, '317.83')
+  await pdf({ ...issued, id: crypto.randomUUID() }, '317.81')
 
   // An older client may omit the version. A fresh UUID still uses corrected totals.
   const fresh = { ...old, id: crypto.randomUUID(), number: 'Q-UNSAVED' }
@@ -100,11 +109,35 @@ await stage(async ({ admin, host, hostPool, serve }) => {
     assert.deepEqual((await admin.query('SELECT * FROM quotations'))[0], original)
     console.log('PASS original quotation totals in history, preview, reverted edits, text-only saves and print')
 
+    await edit(issued.number, '317.83')
+    await field('Discount (₹)').fill('0.16')
+    await summary('317.82')
+    await field('Discount (₹)').fill('0.17')
+    await summary('317.83')
+    await field('Subject').fill('Original prices')
+    await save()
+    const retained = await saved(issued.number)
+    assert.equal(retained.pricingVersion, 2)
+    await pdf(retained, '317.83', true)
+    await edit(issued.number, '317.83')
+    await field('Discount (₹)').fill('0.18')
+    await summary('317.80')
+    await save()
+    const repriced = await saved(issued.number)
+    assert.equal(repriced.pricingVersion, pricingVersion)
+    await pdf(repriced, '317.80')
+    await edit(issued.number, '317.80')
+    await field('Discount (₹)').fill('0.17')
+    await summary('317.81')
+    await save()
+    await pdf(await saved(issued.number), '317.81', true)
+    console.log('PASS version 2 text saves, reprints and discount edits switch policies only on a financial change')
+
     await edit('Q-OLD', '236.08')
     await field('Discount (₹)').fill('10')
     await save()
     const changed = await saved('Q-OLD')
-    assert.equal(changed.pricingVersion, 2)
+    assert.equal(changed.pricingVersion, pricingVersion)
     await pdf(changed, '224.26')
 
     await page.getByRole('button', { name: 'New Quotation', exact: true }).click()
@@ -127,7 +160,7 @@ await stage(async ({ admin, host, hostPool, serve }) => {
     assert.equal(await view.getByText('₹118.03', { exact: true }).count(), 2)
     await view.getByLabel('Close', { exact: true }).click()
     const current = await saved('Q-NEW')
-    assert.equal(current.pricingVersion, 2)
+    assert.equal(current.pricingVersion, pricingVersion)
     await pdf({ ...current, pricingVersion: 1, totalPaise: 1 }, '236.06')
     const text = await pdf(current, '236.06')
     assert.equal(text.match(/118\.03/g)?.length, 2)

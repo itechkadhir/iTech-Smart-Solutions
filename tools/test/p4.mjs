@@ -229,10 +229,13 @@ async function checkWrites(page) {
 
   await approveForm(page, form)
   await form.getByLabel('Approximate service charge (₹)').fill('850.25')
-  assert.ok(await create.isDisabled())
+  // A price change invalidates the signature, but an unsigned ticket can still be created.
+  await form.getByText(/Details changed.*create the ticket unsigned/).waitFor()
+  assert.ok(await create.isEnabled())
   await form.getByLabel('Advance amount (₹)').fill('100')
   await form.getByLabel('Problem Reported By Customer').fill('Fixture problem')
-  assert.ok(await create.isDisabled())
+  assert.ok(await create.isEnabled())
+  assert.equal(await form.getByText(/Customer agreed/).count(), 0)
   await form.getByLabel('Email ID').fill('another@example.test')
   await approveForm(page, form)
   await create.click()

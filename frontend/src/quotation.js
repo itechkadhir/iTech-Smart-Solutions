@@ -89,8 +89,14 @@ export function productAmounts(item, perLine = true) {
   return { ...item, unit, amount, gross, taxes }
 }
 
+function proportionalShare(amount, balance, subtotal) {
+  if (!amount || !balance) return 0
+  return Number((BigInt(amount) * BigInt(balance) + BigInt(subtotal) / 2n) / BigInt(subtotal))
+}
+
 export function quoteTotals({ items, discount, id, totalPaise, pricingVersion: version }) {
-  const perLine = version === pricingVersion || (version == null && !id && totalPaise == null)
+  const current = version === pricingVersion || (version == null && !id && totalPaise == null)
+  const perLine = current || version === 2
   const rebate = parsePrice(discount || '0')
   const rows = items.map(item => productAmounts(item, perLine))
   if (rows.includes(null) || rebate === null) return { error: 'Enter whole quantities and amounts with up to two decimal places.' }
@@ -98,20 +104,29 @@ export function quoteTotals({ items, discount, id, totalPaise, pricingVersion: v
   if (!Number.isSafeInteger(subtotal * 118)) return { error: 'The quotation amount is too large.' }
   if (rebate > subtotal) return { error: 'Discount cannot exceed the subtotal.' }
   const taxable = subtotal - rebate
-  // Apportion the discount across rates. Cumulative rounding keeps every paisa accounted for.
-  let running = 0
+  let remaining = subtotal
+  let discountLeft = rebate
   let allocated = 0
   const groups = new Map()
   for (const row of rows) {
-    running += row.amount
-    const target = !rebate ? running
-      : Number((BigInt(running) * BigInt(taxable) + BigInt(subtotal) / 2n) / BigInt(subtotal))
-    const base = target - allocated
+    // Split the remaining discount between this line and the rest. Each
+    // extra paisa goes to one line without taking it from another line.
+    let base = row.amount
+    if (current) {
+      const share = proportionalShare(row.amount, discountLeft, remaining)
+      discountLeft -= share
+      base -= share
+    } else {
+      // Older documents rounded cumulative shares. Preserve them on reprint.
+      const running = subtotal - remaining + row.amount
+      base = (rebate ? proportionalShare(running, taxable, subtotal) : running) - allocated
+    }
+    remaining -= row.amount
     // Unversioned saved quotes used grouped rounding, and the earliest
     // records used per-unit taxes. Reprints retain both original policies.
     const reversed = row.inclusiveAmount !== undefined
     const perUnit = !perLine && !rebate && !reversed && !row.igst && id?.startsWith('legacy-')
-    if (!perUnit) allocated = target
+    if (!current && !perUnit) allocated += base
     if (perLine || perUnit || (reversed && !rebate)) {
       const taxes = perUnit ? unitAmounts({ ...row, price: row.price || '0' }).taxes
         : base === row.amount || !rebate ? row.taxes : lineTaxes(row, base)

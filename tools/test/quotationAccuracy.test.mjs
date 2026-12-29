@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { newItem, newQuotation, quoteTotals } from '../../frontend/src/quotation.js'
-import { priceRevision } from '../../shared/quotationPricing.mjs'
+import { priceRevision, pricingVersion } from '../../shared/quotationPricing.mjs'
 
 const line = (price, fields = {}) => ({ ...newItem(), name: 'Example', price, ...fields })
 const untaxed = { sgst: 0, cgst: 0 }
 const current = (items, discount = '') => quoteTotals({ ...newQuotation(), items, discount })
 
 test('new quotes reconcile the displayed split taxes across every paisa in ₹100.00–₹100.99', () => {
-  assert.equal(newQuotation().pricingVersion, 2)
+  assert.equal(newQuotation().pricingVersion, 3)
   for (let base = 10000; base <= 10099; base++) {
     const price = (base / 100).toFixed(2)
     const component = Math.floor((base * 9 + 50) / 100)
@@ -45,14 +45,30 @@ test('only changes to financial inputs upgrade an earlier quotation, even if the
     { inclusive: true }, { inclusiveAmount: '118.03' }]
   for (const change of changes) {
     const revised = priceRevision({ ...edited, pricingVersion: 1, items: [{ ...edited.items[0], ...change }] }, saved)
-    assert.equal(revised.pricingVersion, 2)
+    assert.equal(revised.pricingVersion, pricingVersion)
     assert.ok(!('totalPaise' in revised))
     assert.ok(!quoteTotals(revised).error)
   }
-  assert.equal(priceRevision({ ...edited, discount: '1' }, saved).pricingVersion, 2)
-  assert.equal(priceRevision({ ...edited, items: [...edited.items, line('0')] }, saved).pricingVersion, 2)
+  assert.equal(priceRevision({ ...edited, discount: '1' }, saved).pricingVersion, pricingVersion)
+  assert.equal(priceRevision({ ...edited, items: [...edited.items, line('0')] }, saved).pricingVersion, pricingVersion)
   assert.equal(priceRevision(edited, saved).totalPaise, 11804)
   assert.equal(saved.items[0].price, '100.03')
+})
+
+test('version 2 discounts survive reprinting, text changes and reverting financial edits', () => {
+  const items = [line('100', untaxed), line('100'), line('100', untaxed), line('0')]
+  const issued = { ...newQuotation(), items, pricingVersion: 2, discount: '0.17' }
+  const renamed = priceRevision({ ...issued, subject: 'Edited', pricingVersion, totalPaise: 1 }, issued)
+  assert.equal(renamed.pricingVersion, 2)
+  assert.equal(quoteTotals(renamed).total, '₹317.83')
+  const changed = priceRevision({ ...renamed, discount: '0.18' }, issued)
+  assert.equal(changed.pricingVersion, pricingVersion)
+  assert.equal(quoteTotals(changed).total, '₹317.80')
+  const reverted = priceRevision({ ...changed, discount: '.17' }, issued)
+  assert.equal(quoteTotals(reverted).total, '₹317.83')
+  assert.equal(current(items, '0.16').total, '₹317.82')
+  assert.equal(current(items, '0.17').total, '₹317.81')
+  assert.equal(current(items, '300').total, '₹0.00')
 })
 
 test('GST rounds once per line after multiplication, including half-paisa boundaries', () => {
