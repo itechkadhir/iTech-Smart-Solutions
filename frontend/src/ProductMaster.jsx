@@ -160,6 +160,18 @@ function ProductIcon({ name }) {
   return <Icon aria-hidden="true" />
 }
 
+function ProductSection({ icon: Icon, title, children }) {
+  return (
+    <details open>
+      <summary>
+        <strong><Icon aria-hidden="true" />{title}</strong>
+        <ChevronDown className="history-chevron" size={18} aria-hidden="true" />
+      </summary>
+      <div className="history-info">{children}</div>
+    </details>
+  )
+}
+
 function ProductView({ item, onClose }) {
   const dialog = useRef(null)
   useLayoutEffect(() => {
@@ -181,22 +193,19 @@ function ProductView({ item, onClose }) {
             <h2>{item.name}</h2>
           </div>
         </div>
-        <details open>
-          <summary>
-            <div className="job-heading">
-              <strong><Package aria-hidden="true" />Product details</strong>
-            </div>
-            <ChevronDown className="history-chevron" size={18} aria-hidden="true" />
-          </summary>
-          <div className="history-info">
-            <dl>
-              <div><dt>Department</dt><dd>{item.department || '—'}</dd></div>
-              <div><dt>Group</dt><dd>{item.productGroup || '—'}</dd></div>
-              <div><dt>HSN / SAC Code</dt><dd>{codeLabel(item)}</dd></div>
-            </dl>
-            {item.description && <dl><div><dt>Description</dt><dd>{item.description}</dd></div></dl>}
-          </div>
-        </details>
+        <ProductSection icon={Package} title="Product details">
+          <dl>
+            <div><dt>Department</dt><dd>{item.department || '—'}</dd></div>
+            <div><dt>Group</dt><dd>{item.productGroup || '—'}</dd></div>
+          </dl>
+          {item.description && <dl><div><dt>Description</dt><dd>{item.description}</dd></div></dl>}
+        </ProductSection>
+        <ProductSection icon={Barcode} title="HSN / SAC details">
+          <dl>
+            <div><dt>Code type</dt><dd>{item.classificationType || (item.classificationCode ? 'Confirm type' : '—')}</dd></div>
+            <div><dt>HSN / SAC code</dt><dd>{item.classificationCode || 'Not configured'}</dd></div>
+          </dl>
+        </ProductSection>
       </div>
     </dialog>
   )

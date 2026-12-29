@@ -109,13 +109,29 @@
   .master-dialog .ticket-fields { padding-block: 8px; }
 }
 
-.product-view .history-list { padding-bottom: 3cqw; }
+.product-view .history-list { padding-bottom: clamp(16px, 3.6cqw, 38px); }
 .product-view .customer-initials { color: var(--accent); }
 .product-view .customer-initials svg { width: 58%; height: 58%; }
+.product-view .history-person h2 { min-width: 0; }
+.product-view .history-list details { border-color: color-mix(in srgb, var(--accent) 38%, var(--outline)); }
+.product-view .history-list details + details { margin-top: clamp(12px, 1.8cqw, 18px); }
 .product-view .history-list summary { grid-template-columns: minmax(0, 1fr) auto; gap: 12px; }
+.product-view .history-list details[open] summary {
+  min-height: 46px;
+  border-bottom: 1px solid var(--outline);
+  border-radius: 11px 11px 0 0;
+}
+.product-view summary strong {
+  display: flex;
+  align-items: center;
+  gap: 1.65cqw;
+  font-size: var(--section-title-size);
+  font-weight: 750;
+}
 .product-view .history-chevron { grid-area: 1 / 2; }
-.product-view .history-info { padding-block: max(12px, 1.8cqw); }
-.product-view .history-info dl { margin-top: 0; }
+.product-view .history-info { padding: 13px 0; }
+.product-view .history-info dl:first-child { margin-top: 0; }
+.product-view .history-info dl > div { padding-inline: max(14px, 3.6cqw); }
 .product-view .history-info dl + dl > div { grid-column: 1 / -1; }
 
 @container (max-width: 430px) {
