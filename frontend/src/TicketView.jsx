@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import ProductReceipt from './ProductReceipt.jsx'
 import SavedProductReceipt from './SavedProductReceipt.jsx'
+import SavedServiceReport from './SavedServiceReport.jsx'
 import DeliveryChallan from './DeliveryChallan.jsx'
 import ProjectChallans from './ProjectChallans.jsx'
 import AmcContract from './AmcContract.jsx'
@@ -101,8 +102,8 @@ export default function TicketView({ kind, ticket, products, signature, signedAt
   const [quoteRevision, setQuoteRevision] = useState(0)
   const newQuote = () => onQuote(ticket, () => setQuoteRevision(n => n + 1))
   const [receiptOpen, setReceiptOpen] = useState(false)
-  const [receiptRevision, setReceiptRevision] = useState(0)
-  const refreshReceipt = () => setReceiptRevision(n => n + 1)
+  const [serviceRevision, setServiceRevision] = useState(0)
+  const refreshServiceDocuments = () => setServiceRevision(n => n + 1)
   const [challanOpen, setChallanOpen] = useState(false)
   const [amcOpen, setAmcOpen] = useState(false)
   const commercial = kind === 'Sales' || kind === 'Project'
@@ -154,13 +155,14 @@ export default function TicketView({ kind, ticket, products, signature, signedAt
       <div className={commercial ? 'oc-row oc-docs oc-commercial' : 'oc-row oc-docs'}>
         <b><FileText />Documents</b>
         {kind === 'AMC' && <button type="button" aria-haspopup="dialog" onClick={() => setAmcOpen(true)}><FileText />AMC Contract</button>}
-        {!commercial && <button type="button" aria-haspopup="dialog" onClick={() => onReport(ticket, refreshReceipt)}><FileText />Service Report</button>}
+        {!commercial && <button type="button" aria-haspopup="dialog" onClick={() => onReport(ticket, refreshServiceDocuments)}><FileText />Service Report</button>}
         {!commercial && <button type="button" aria-haspopup="dialog" onClick={() => setReceiptOpen(true)}><FileDown />Product Receipt</button>}
         <button type="button" aria-haspopup="dialog" onClick={newQuote}><FileText />Quotation</button>
         <button type="button" aria-haspopup="dialog"
           onClick={() => setChallanOpen(true)}><FileText />Delivery Challan</button>
       </div>
-      {!commercial && !receiptOpen && <SavedProductReceipt ticketId={ticket.id} key={'receipt-' + receiptRevision} />}
+      {!commercial && <SavedServiceReport ticket={ticket} key={'report-' + serviceRevision} />}
+      {!commercial && !receiptOpen && <SavedProductReceipt ticketId={ticket.id} key={'receipt-' + serviceRevision} />}
       <LinkedQuotations key={quoteRevision} ticketId={ticket.id} onNew={newQuote} />
       {receiptOpen && <ProductReceipt id={ticket.id} onClose={() => setReceiptOpen(false)} />}
       {amcOpen && <AmcContract id={ticket.id} onClose={() => setAmcOpen(false)} />}

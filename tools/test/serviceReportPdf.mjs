@@ -4,7 +4,7 @@ import { chromium } from 'playwright-core'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
-const { PDFDocument } = createRequire(resolve('../backend/package.json'))('pdf-lib')
+const { PDFDocument, PDFName } = createRequire(resolve('../backend/package.json'))('pdf-lib')
 
 await stage(async ({ admin, host, serve, hostPool }) => {
   assert.equal((await admin.query('SELECT DATABASE() db'))[0][0].db, 'synthetic')
@@ -47,6 +47,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     })
     const open = () => page.getByRole('button', { name: 'Service Report', exact: true }).first().click()
     const editor = page.locator('dialog.service-report')
+    const card = page.getByRole('region', { name: 'Saved service report' })
     const type = editor.getByLabel('Type of service call', { exact: true })
     for (const [index, label] of [[1, 'Warranty'], [2, 'AMC'], [0, 'On-Call Service']]) {
       await page.goto(origin + '/#tickets')
@@ -93,6 +94,36 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     })
     assert.equal(mismatch.status, 409)
     await editor.getByText('Back to tickets').click()
+    await card.getByText('iTSS127', { exact: true }).waitFor()
+    await card.getByText('Pending', { exact: true }).waitFor()
+    assert.equal(await card.locator('time').getAttribute('datetime'), report.date)
+    for (const width of [320, 768, 1280]) {
+      await page.setViewportSize({ width, height: 800 })
+      assert.ok(await card.evaluate(el => [el, ...el.querySelectorAll('button')]
+        .every(node => node.scrollWidth <= node.clientWidth + 1)))
+    }
+    const file = page.waitForEvent('download')
+    await card.getByRole('button', { name: 'Export PDF' }).click()
+    const saved = await file
+    assert.equal(saved.suggestedFilename(), 'Service-Report-iTSS127.pdf')
+    assert.equal((await PDFDocument.load(readFileSync(await saved.path()))).getPageCount(), 2)
+    for (const name of ['View Report', 'Print']) {
+      const popup = page.waitForEvent('popup')
+      await card.getByRole('button', { name }).click()
+      const viewer = await popup
+      await viewer.waitForURL(/^blob:/, { waitUntil: 'commit' })
+      const bytes = await page.evaluate(async url =>
+        Array.from(new Uint8Array(await (await fetch(url)).arrayBuffer())), viewer.url())
+      await viewer.close()
+      const copy = await PDFDocument.load(new Uint8Array(bytes))
+      assert.equal(copy.getTitle(), 'Service Report iTSS127')
+      assert.equal(copy.getPageCount(), 2)
+      const action = copy.catalog.lookup(PDFName.of('OpenAction'))
+      if (name === 'Print') assert.equal(action.get(PDFName.of('N')).toString(), '/Print')
+      else assert.equal(action, undefined)
+    }
+    assert.equal((await (await fetch(url)).json()).version, version)
+    console.log('PASS saved report card, responsive layout, preview, export and print without writes')
     await open()
     assert.equal(await type.inputValue(), 'On-Call Service')
     await status.waitFor()

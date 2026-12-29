@@ -1,34 +1,34 @@
-.saved-product-receipt {
+.saved-ticket-document {
   margin: 12px .5cqw 0;
   border: 1px solid var(--accent);
   border-radius: 10px;
   background: var(--surface);
 }
 
-.saved-product-receipt :is(.receipt-heading, .receipt-summary, .receipt-controls, strong, .receipt-status) {
+.saved-ticket-document :is(.saved-doc-heading, .saved-doc-summary, .saved-doc-controls, strong, .saved-doc-status) {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.saved-product-receipt :is(.receipt-heading, .receipt-summary) {
+.saved-ticket-document :is(.saved-doc-heading, .saved-doc-summary) {
   flex-wrap: wrap;
   padding: 10px 14px;
   gap: 10px 1.6cqw;
 }
 
-.saved-product-receipt .receipt-heading {
+.saved-ticket-document .saved-doc-heading {
   justify-content: space-between;
   border-radius: 9px 9px 0 0;
   background: var(--selected);
 }
 
-.saved-product-receipt strong svg {
+.saved-ticket-document strong svg {
   color: var(--accent);
   flex: none;
 }
 
-.saved-product-receipt .receipt-status {
+.saved-ticket-document .saved-doc-status {
   background: var(--oc-purple);
   color: white;
   font-weight: 650;
@@ -38,26 +38,28 @@
   gap: 4px;
 }
 
-.saved-product-receipt .receipt-status[data-signed="true"] {
+.saved-ticket-document .saved-doc-status[data-signed="true"] {
   background: var(--ticket-mint);
   color: var(--accent);
 }
 
-.saved-product-receipt .receipt-summary strong {
+.saved-ticket-document .saved-doc-summary strong {
   color: var(--accent);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
-.saved-product-receipt time {
+.saved-ticket-document time {
   padding-left: 1.6cqw;
   border-left: 1px solid var(--oc-line);
 }
 
-.saved-product-receipt .receipt-controls {
+.saved-ticket-document .saved-doc-controls {
   margin-left: auto;
   flex-wrap: wrap;
 }
 
-.oc-view .saved-product-receipt button {
+.oc-view .saved-ticket-document button {
   background: var(--surface);
   color: var(--accent);
   border: 1px solid var(--accent);
@@ -68,30 +70,34 @@
   padding: 6px 12px;
 }
 
-.oc-view .saved-product-receipt button:enabled:hover { background: var(--hover); }
-.oc-view .saved-product-receipt button.primary {
+.oc-view .saved-ticket-document button:enabled:hover { background: var(--hover); }
+.oc-view .saved-ticket-document button.primary {
   background: var(--oc-green);
   border-color: var(--oc-green);
   color: white;
 }
-.oc-view .saved-product-receipt button.primary:enabled:hover {
+.oc-view .saved-ticket-document button.primary:enabled:hover {
   background: var(--oc-green);
   filter: brightness(1.14);
 }
 
-.saved-product-receipt [role="alert"] { padding: 0 14px 10px; }
+.saved-ticket-document [role="alert"] { padding: 0 14px 10px; }
+
+@container (min-width: 801px) {
+  .saved-doc-controls button:first-child { min-width: 10.25em; }
+}
 
 @container (max-width: 800px) {
-  .saved-product-receipt .receipt-controls {
+  .saved-ticket-document .saved-doc-controls {
     width: 100%;
   }
-  .saved-product-receipt button { flex: 1 1 auto; }
+  .saved-ticket-document button { flex: 1 1 auto; }
 }
 
 @container (max-width: 510px) {
-  .saved-product-receipt time {
+  .saved-ticket-document time {
     padding: 0;
     border: none;
   }
-  .saved-product-receipt button { flex-basis: 100%; }
+  .saved-ticket-document button { flex-basis: 100%; }
 }

@@ -296,7 +296,7 @@ async function checkWrites(page) {
     assert.equal(await history.locator('textarea[name="feedback"]').count(), 0)
     assert.ok(await preview.isVisible())
   }
-  await history.getByText('Service Report').click()
+  await history.getByRole('button', { name: 'Service Report', exact: true }).click()
   const report = page.locator('dialog.service-report')
   await report.getByText('Advance amount ₹100.00', { exact: true }).waitFor()
   assert.equal(await report.getByLabel('Charges (₹)', { exact: true }).inputValue(), '850.25')
@@ -317,7 +317,7 @@ async function checkWrites(page) {
   await report.getByText('Save Report', { exact: true }).click()
   await report.getByText('Report saved', { exact: true }).waitFor()
   await report.getByLabel('Close', { exact: true }).click()
-  await history.getByText('Service Report').click()
+  await history.getByRole('button', { name: 'Service Report', exact: true }).click()
   assert.equal(await serviceType.inputValue(), 'On-Call Service')
   assert.equal(await serviceType.isEditable(), false)
   assert.equal(await report.getByLabel('Charges (₹)', { exact: true }).inputValue(), '1000')

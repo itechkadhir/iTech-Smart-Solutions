@@ -17,16 +17,16 @@ export async function request(path, options) {
   return result
 }
 
-function reportPath(ticketId) {
-  return `/tickets/${encodeURIComponent(ticketId)}/report`
+export function reportEditorPath(ticketId) {
+  return `/tickets/${encodeURIComponent(ticketId)}/report?editor=1`
 }
 
 export function loadServiceReport(ticketId, signal) {
-  return request(reportPath(ticketId) + '?editor=1', { signal })
+  return request(reportEditorPath(ticketId), { signal })
 }
 
 export function saveServiceReport(ticketId, change) {
-  return request(reportPath(ticketId) + '?editor=1', {
+  return request(reportEditorPath(ticketId), {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(change),

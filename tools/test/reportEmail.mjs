@@ -2,6 +2,8 @@ import { stage } from './stage.mjs'
 import { snapshotOf } from '../../backend/signing/snapshot.js'
 import { chromium } from 'playwright-core'
 import { createRequire } from 'node:module'
+import { readFile } from 'node:fs/promises'
+import { getDocument } from '../../frontend/node_modules/pdfjs-dist/legacy/build/pdf.mjs'
 import assert from 'node:assert/strict'
 import { checkAmcPdf } from './amcPages.mjs'
 const amc = process.argv.includes('--amc')
@@ -106,6 +108,21 @@ await stage(async ({ admin, host, hostPool, serve }) => {
       .first()
       .click()
     await page.getByText('View Tickets', { exact: true }).filter({ visible: true }).first().click()
+    const card = page.getByRole('region', { name: 'Saved service report' })
+    await card.getByText('SR-0048', { exact: true }).waitFor()
+    await card.getByText(amc ? 'Pending' : 'Signed', { exact: true }).waitFor()
+    const exported = page.waitForEvent('download')
+    await card.getByRole('button', { name: 'Export PDF' }).click()
+    const savedBytes = await readFile(await (await exported).path())
+    if (amc) assert.match(await checkAmcPdf(savedBytes), /AMC-TEST/)
+    const task = getDocument({ data: new Uint8Array(savedBytes), verbosity: 0 })
+    const first = await (await task.promise).getPage(1)
+    const text = (await first.getTextContent()).items.map(item => item.str).join(' ')
+    await task.destroy()
+    assert.match(text, /SR-0048/)
+    assert.equal(text.match(/Signed at/g)?.length, amc ? 1 : 2)
+    assert.equal(sent.length, 0)
+    console.log('PASS saved report signature status and signed PDF export without sending mail')
     await page.getByRole('button', { name: 'Service Report', exact: true }).first().click()
     if (amc) {
       await page.getByText(/AMC expired/).first().waitFor()
