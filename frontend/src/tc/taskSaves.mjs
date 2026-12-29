@@ -56,6 +56,12 @@ async function persist(adapter, previous, action) {
   } catch (error) {
     stale = error.code === 'conflict'
     if (error.code === 'paused') return { board: previous, error: 'Not saved. Please try again.' }
+    // Only the server knows whether a reopened task already has a successor.
+    if (error.status === 400 && action.type === 'set-complete' && action.done) {
+      const task = previous.tasks.find(item => item.id === action.id)
+      if (task && task.repeat !== 'none')
+        return { board: previous, error: 'Not completed. Check the next occurrence’s due date and schedule.' }
+    }
     if (!stale && error.code !== 'transient')
       return { board: previous, error: error.message || 'Unable to save.' }
   }

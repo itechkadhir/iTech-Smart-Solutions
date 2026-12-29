@@ -6,6 +6,7 @@ import {
   openStars,
   tasksIn,
   search,
+  isTaskDate,
   shiftDate,
   weekSegments,
 } from './model.mjs'
@@ -103,6 +104,48 @@ test('drag retains duration; crossing midnight does not create a task; all-day a
   assert.equal(weekSegments(x, '2026-01-04', 1)[0].start, null)
   assert.equal(x.tasks[0].due, null)
   assert.throws(() => shiftDate('2026-02-30', 1))
+})
+test('task dates stay inside the storage range while overnight segments can end later', () => {
+  for (const date of ['0999-12-31', '2026-02-29', '9999-12-29', '10000-01-01', '']) {
+    assert.equal(isTaskDate(date), false)
+    assert.throws(() => r(s, { ...task, type: 'edit-task', due: date }), /Choose a date/)
+    assert.throws(() => r(s, { type: 'schedule', id: 't', schedule: { ...task.schedule, date } }), /Choose a date/)
+  }
+  const x = r(s, { ...task, type: 'edit-task', due: '1000-01-01',
+    schedule: { date: '9999-12-28', start: 1439, duration: 1440 } })
+  assert.deepEqual(weekSegments(x, '9999-12-28', 3).map(e => [e.date, e.start, e.end]), [
+    ['9999-12-28', 1439, 1440], ['9999-12-29', 0, 1439],
+  ])
+  assert.throws(() => shiftDate('9999-12-31', 1), /Choose a date/)
+})
+test('timed events require whole minutes, an explicit date and a matching duration', () => {
+  const schedule = (start, duration, date = '2028-02-29') =>
+    r(s, { type: 'schedule', id: 't', schedule: { date, start, duration } }).tasks[0].schedule
+  assert.equal(schedule(0, 1).start, 0)
+  assert.equal(schedule(1439, 1440).duration, 1440)
+  assert.throws(() => schedule(0, 1, null))
+  for (const [start, duration] of [[-1, 1], [1440, 1], [1, 0], [1, 1441], [0, null], [null, 30], [0, 1.5]]) {
+    assert.throws(() => schedule(start, duration))
+  }
+})
+test('recurrence at the end of the supported range is atomic, including offset due dates', () => {
+  const complete = { type: 'set-complete', id: 't', done: true, successorId: 'next' }
+  for (const [repeat, date, due] of [
+    ['daily', '9999-12-28', null], ['weekly', null, '9999-12-28'],
+    ['monthly', '9999-12-01', null], ['daily', '9999-12-26', '9999-12-28'],
+    ['weekly', '9999-12-20', '9999-12-26'],
+  ]) {
+    const board = r(s, { ...task, type: 'edit-task', repeat, due,
+      schedule: date && { ...task.schedule, date } })
+    const before = structuredClone(board)
+    assert.throws(() => r(board, complete), /Choose a date/)
+    assert.deepEqual(board, before)
+  }
+  const board = r(s, { ...task, type: 'edit-task', repeat: 'weekly', due: '9999-12-21',
+    schedule: { ...task.schedule, date: '9999-12-20' } })
+  const [, next] = r(board, complete).tasks
+  assert.equal(next.schedule.date, '9999-12-27')
+  assert.equal(next.due, '9999-12-28')
 })
 test('monthly recurrence clamps dates and never duplicates successor', () => {
   const a = {

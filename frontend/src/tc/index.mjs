@@ -5,6 +5,10 @@ import {
   tasksIn,
   weekSegments,
   today,
+  MIN_TASK_DATE,
+  MAX_TASK_DATE,
+  isTaskDate,
+  taskDateMessage,
   shiftDate,
   clock,
   minutes,
@@ -48,6 +52,10 @@ const button = (text, click, label) => {
 const field = (tag, type, value) => {
   const e = node(tag)
   if (type) e.type = type
+  if (type === 'date') {
+    e.min = MIN_TASK_DATE
+    e.max = MAX_TASK_DATE
+  }
   if (value !== undefined) e.value = value
   return e
 }
@@ -333,6 +341,15 @@ export async function mountTasksCalendar(
     notes.maxLength = 5000
     duration.min = '1'
     duration.max = '1440'
+    const missingDate = 'Choose a Calendar date for the start time.'
+    function validateTime() {
+      const timed = !!start.value
+      day.setCustomValidity(timed && !day.value ? missingDate : '')
+      duration.required = timed
+    }
+    day.addEventListener('input', validateTime)
+    start.addEventListener('input', validateTime)
+    validateTime()
     lis.disabled = existing || !!parent
     if (parent || v.parentId) section.disabled = true
     const fields = {
@@ -353,6 +370,7 @@ export async function mountTasksCalendar(
       !canWrite ? 'View task' : existing ? 'Edit Task' : parent ? 'New subtask' : 'New Task',
       editor ? fields : Object.values(fields),
       () => {
+        if (start.value && !day.value) throw Error(missingDate)
         const schedule = day.value
           ? {
               date: day.value,
@@ -741,6 +759,11 @@ export async function mountTasksCalendar(
   function scheduleMove(t, newDate, newStart) {
     const cur = currentSchedule(t)
     if (!cur || (cur.date === newDate && cur.start === newStart)) return
+    if (!isTaskDate(newDate)) {
+      message = taskDateMessage
+      showStatus()
+      return
+    }
     const d = newStart === null ? null : (cur.duration ?? 30)
     save({
       type: 'schedule',
@@ -759,6 +782,8 @@ export async function mountTasksCalendar(
     currentDate.dateTime = date
     currentDate.textContent = calendarRange(date, last) + ' · ' + zone.long
     dateBox.value = date
+    previous.disabled = date === MIN_TASK_DATE
+    next.disabled = date === MAX_TASK_DATE
     month.textContent = first.toLocaleDateString('en-GB', {
       month: 'long', year: 'numeric', timeZone: 'UTC',
     })
@@ -957,12 +982,23 @@ export async function mountTasksCalendar(
   dateBox.setAttribute('aria-label', 'Calendar date')
   let expanded = false
   function navigate(next) {
+    if (!isTaskDate(next)) return
+    if (message === taskDateMessage) message = ''
     date = next
     scrollLeft = 0
     render(false)
   }
   dateBox.onchange = () => {
-    if (dateBox.value && /^\d{4}-/.test(dateBox.value)) navigate(dateBox.value)
+    navigate(dateBox.value)
+  }
+  // A native date control can emit partially typed years before editing ends.
+  dateBox.onblur = () => {
+    if (isTaskDate(dateBox.value)) return
+    if (dateBox.value || dateBox.validity.badInput) {
+      message = taskDateMessage
+      showStatus()
+    }
+    dateBox.value = date
   }
   const month = button('', () => {
     expanded = calendarControls.hidden
@@ -971,8 +1007,14 @@ export async function mountTasksCalendar(
   })
   month.className = 'month'
   month.title = 'Choose date, search, filter or sort tasks'
-  const previous = button('‹', () => navigate(shiftDate(date, -count)), 'Previous')
-  const next = button('›', () => navigate(shiftDate(date, count)), 'Next')
+  const previous = button('‹', () => {
+    const target = shiftDate(date, -count)
+    navigate(target < MIN_TASK_DATE ? MIN_TASK_DATE : target)
+  }, 'Previous')
+  const next = button('›', () => {
+    const target = shiftDate(date, count)
+    navigate(target > MAX_TASK_DATE ? MAX_TASK_DATE : target)
+  }, 'Next')
   const goToday = button('Today', () => {
     scrollTop = 9 * 72
     navigate(today(timeZone))

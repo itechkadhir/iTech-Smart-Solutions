@@ -21,6 +21,7 @@ import LayoutGrip, { useLayoutOrder } from './LayoutGrip.jsx'
 import './tickets.css'
 import { TicketActions } from './TicketActions.jsx'
 import { adapterFor } from './tc/adapter.js'
+import { useDashboardDay } from './useDashboardDay.js'
 import { requestLabel } from '../../shared/recordOptions.mjs'
 import './Dashboard.css'
 
@@ -148,10 +149,12 @@ function PeriodPicker({ years, period, onChange }) {
   )
 }
 
-function OverallCompletion({ tickets, onMove }) {
-  const [period, setPeriod] = useState(() => String(fiscalYear()))
-  const [from, setFrom] = useState('')
-  const [to, setTo] = useState('')
+function OverallCompletion({ tickets, onMove, completion, setCompletion }) {
+  // Follow the current FY only until staff choose a period of their own.
+  const { selection, from = '', to = '' } = completion
+  const period = selection ?? String(fiscalYear())
+  const years = fiscalYears(tickets)
+  if (period !== 'custom' && !years.includes(Number(period))) years.push(Number(period))
   const custom = period === 'custom'
   const start = custom ? from : period + '-04-01'
   const end = custom ? to : Number(period) + 1 + '-03-31'
@@ -164,9 +167,9 @@ function OverallCompletion({ tickets, onMove }) {
         <LayoutGrip label="Overall completion" onMove={onMove} />
         <h2>Overall completion</h2>
         <PeriodPicker
-          years={fiscalYears(tickets)}
+          years={years}
           period={period}
-          onChange={setPeriod}
+          onChange={selection => setCompletion({ ...completion, selection })}
         />
       </div>
 
@@ -177,7 +180,7 @@ function OverallCompletion({ tickets, onMove }) {
             <input
               type="date"
               value={from}
-              onChange={(event) => setFrom(event.target.value)}
+              onChange={(event) => setCompletion({ ...completion, from: event.target.value })}
             />
           </label>
           <label>
@@ -185,7 +188,7 @@ function OverallCompletion({ tickets, onMove }) {
             <input
               type="date"
               value={to}
-              onChange={(event) => setTo(event.target.value)}
+              onChange={(event) => setCompletion({ ...completion, to: event.target.value })}
             />
           </label>
         </div>
@@ -248,14 +251,14 @@ function ScheduleItems({ policy, revoke }) {
   ))
 }
 
-function Schedule({ policy, revoke }) {
+function Schedule({ policy, revoke, day }) {
   return (
     <section className="panel dash-schedule">
       <div className="line">
         <h2>Today’s schedule</h2>
         {policy && <a href="#calendar">View calendar <ArrowRight size={15} /></a>}
       </div>
-      {policy ? <ScheduleItems key={policy.binding} policy={policy} revoke={revoke} />
+      {policy ? <ScheduleItems key={policy.binding + ':' + day} policy={policy} revoke={revoke} />
         : <p>{policy === undefined ? 'Loading schedule…' : 'Calendar unavailable.'}</p>}
     </section>
   )
@@ -302,8 +305,10 @@ function RecentTickets({ rows, onOpenGroup }) {
   )
 }
 
-export default function Dashboard({ tickets, recent, onOpenGroup, policy, revoke }) {
+export default function Dashboard({ tickets, recent, onOpenGroup, policy, revoke, completion, setCompletion }) {
   const panels = useLayoutOrder('dashboard', ['overview', 'completion'])
+  const [scheduleDay, setScheduleDay] = useState('')
+  useDashboardDay(Boolean(policy), policy?.zone, setScheduleDay)
 
   return (
     <div className="tickets dashboard-home">
@@ -324,8 +329,9 @@ export default function Dashboard({ tickets, recent, onOpenGroup, policy, revoke
           />
         ) : (
           <div key={id} className="dash-middle" data-layout-item="completion">
-            <OverallCompletion tickets={tickets} onMove={panels.move} />
-            <Schedule policy={policy} revoke={revoke} />
+            <OverallCompletion tickets={tickets} onMove={panels.move}
+              completion={completion} setCompletion={setCompletion} />
+            <Schedule day={scheduleDay} policy={policy} revoke={revoke} />
           </div>
         ))}
       </div>

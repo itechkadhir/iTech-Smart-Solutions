@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { reduce, canSee, isDate, visibleTasks } from '../../shared/tc/model.mjs'
+import { reduce, canSee, isTaskDate, visibleTasks } from '../../shared/tc/model.mjs'
 
 export function requireThat(ok, status = 400) {
   if (!ok) throw Object.assign(Error('Operation refused'), { tcStatus: status })
@@ -100,7 +100,7 @@ export function apply(state, action) {
   for (const t of next.tasks) {
     requireThat(t.repeat === 'none' || t.due || t.schedule)
     for (const date of [t.due, t.schedule?.date])
-      if (date) requireThat(isDate(date) && date >= '1000-01-01' && date <= '9999-12-28')
+      if (date) requireThat(isTaskDate(date))
     if (t.parentId) {
       const parent = byId.get(t.parentId)
       requireThat(

@@ -2,20 +2,35 @@ export const NONE = 'none',
   S = '@starred'
 export const PRIORITIES = ['high', 'normal', 'low'],
   REPEATS = ['none', 'daily', 'weekly', 'monthly']
+// The final three days are reserved for the exclusive end of a three-day view.
+export const MIN_TASK_DATE = '1000-01-01'
+export const MAX_TASK_DATE = '9999-12-28'
+export const taskDateMessage = `Choose a date between ${MIN_TASK_DATE} and ${MAX_TASK_DATE}.`
 const iso = /^\d{4}-\d{2}-\d{2}$/
 export function isDate(v) {
   if (typeof v !== 'string' || !iso.test(v)) return false
   const d = new Date(v + 'T00:00:00Z')
   return Number.isFinite(+d) && d.toISOString().slice(0, 10) === v
 }
+export function isTaskDate(value) {
+  return isDate(value) && value >= MIN_TASK_DATE && value <= MAX_TASK_DATE
+}
+function taskDate(value) {
+  if (!isTaskDate(value)) throw Error(taskDateMessage)
+  return value
+}
 const dateCheck = (v) => {
   if (!isDate(v)) throw Error('Use a valid calendar date.')
   return v
 }
+function isoDay(d) {
+  if (d.getUTCFullYear() < 0 || d.getUTCFullYear() > 9999) throw Error(taskDateMessage)
+  return d.toISOString().slice(0, 10)
+}
 export function shiftDate(v, num) {
   const d = new Date(dateCheck(v) + 'T00:00:00Z')
   d.setUTCDate(d.getUTCDate() + num)
-  return d.toISOString().slice(0, 10)
+  return isoDay(d)
 }
 export function today(zone) {
   const p = new Intl.DateTimeFormat('en', {
@@ -56,12 +71,12 @@ function nextRepeat(date, rule) {
   const end = new Date(a)
   end.setUTCMonth(end.getUTCMonth() + 1, 0)
   a.setUTCDate(Math.min(day, end.getUTCDate()))
-  return a.toISOString().slice(0, 10)
+  return isoDay(a)
 }
 function validSchedule(x) {
   if (x === null) return null
   assert(x && typeof x === 'object', 'Choose a schedule.')
-  const date = dateCheck(x.date)
+  const date = taskDate(x.date)
   const { start, duration } = x
   assert(
     (start === null && duration === null) ||
@@ -193,7 +208,7 @@ export function reduce(s, a, now = new Date().toISOString()) {
     t.scope = v.scope
     t.priority = v.priority
     t.repeat = v.repeat
-    t.due = v.due === null ? null : dateCheck(v.due)
+    t.due = v.due === null ? null : taskDate(v.due)
     t.schedule = validSchedule(v.schedule ?? null)
     assert(
       t.repeat === 'none' || t.due || t.schedule,
@@ -263,7 +278,7 @@ export function reduce(s, a, now = new Date().toISOString()) {
       t.completedAt = now
       if (t.repeat !== 'none' && !t.successorId) {
         const base = t.schedule?.date ?? t.due,
-          next = nextRepeat(base, t.repeat),
+          next = taskDate(nextRepeat(base, t.repeat)),
           diff = Math.round(
             (+new Date(next + 'T00:00:00Z') - +new Date(base + 'T00:00:00Z')) / 86400000,
           )
@@ -273,10 +288,8 @@ export function reduce(s, a, now = new Date().toISOString()) {
           completedAt: null,
           createdAt: now,
           successorId: null,
-          schedule: t.schedule
-            ? { ...t.schedule, date: shiftDate(t.schedule.date, diff) }
-            : null,
-          due: t.due ? shiftDate(t.due, diff) : null,
+          schedule: t.schedule ? { ...t.schedule, date: next } : null,
+          due: t.due ? taskDate(shiftDate(t.due, diff)) : null,
         }
         t.successorId = n.id
         d.tasks.push(n)

@@ -12,6 +12,7 @@ import Sidebar, { useNavigationOrder } from './Sidebar.jsx'
 import ThemePicker from './ThemePicker.jsx'
 import CustomerDirectory from './CustomerDirectory.jsx'
 import { useRead, useTicketSave } from './useRecords.js'
+import { useDashboardDay } from './useDashboardDay.js'
 import Dashboard from './Dashboard.jsx'
 import ServiceTickets from './ServiceTickets.jsx'
 import AmcHistory from './AmcHistory.jsx'
@@ -28,10 +29,13 @@ function TicketPages({ page, visible, revision, onTicketsChanged, policy, revoke
   const dashboard = page === 'dashboard'
   const save = useTicketSave(onTicketsChanged)
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
-  const { data, error, retry } = useRead('/tickets?view=dashboard&recent=4&zone=' + encodeURIComponent(zone), {
+  const { data, error, retry, refresh } = useRead('/tickets?view=dashboard&recent=4&zone=' + encodeURIComponent(zone), {
     enabled: dashboard,
     revision,
   })
+  useDashboardDay(dashboard, zone, refresh)
+  // Keep the chosen range while a failed midnight read shows the Retry screen.
+  const [completion, setCompletion] = useState({})
   const [ticketView, setTicketView] = useState({
     revision: 0,
     group: '',
@@ -65,6 +69,8 @@ function TicketPages({ page, visible, revision, onTicketsChanged, policy, revoke
       <div hidden={!dashboard}>
         {data && (
           <Dashboard
+            completion={completion}
+            setCompletion={setCompletion}
             tickets={(data.summary ?? data).map(row => ({ ...row, date: new Date(row.date) }))}
             recent={data.recent}
             policy={dashboard ? policy : null}
