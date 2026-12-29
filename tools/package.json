@@ -15,6 +15,7 @@
     "test:network": "node --test test/worker.test.mjs && node test/network.mjs",
     "test:warranty": "npm --prefix ../frontend run build:signing && node test/warranty.mjs",
     "test:signing-terms": "npm --prefix ../frontend run build:signing && node test/signingTerms.mjs && node test/signing.mjs",
+    "test:ticket-approval": "npm --prefix ../frontend run build:signing && node test/ticketApproval.mjs",
     "test:p3": "node --test test/sharedReads.test.mjs && node test/p3.mjs",
     "test": "node --test ../shared/tc/model.test.mjs test/zone.test.mjs && node test/run.mjs"
   },

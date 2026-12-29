@@ -52,6 +52,21 @@ CREATE TABLE IF NOT EXISTS ticket_signatures (
   FOREIGN KEY (ticketId) REFERENCES tickets(id) ON UPDATE CASCADE ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS ticket_approvals (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  ticketId VARCHAR(100) NOT NULL,
+  tokenHash BINARY(32) UNIQUE,
+  reviewHash BINARY(32) NOT NULL,
+  expiresAt DATETIME(3) NOT NULL,
+  viewedAt DATETIME(3),
+  correction TEXT,
+  signedAt DATETIME(3),
+  signer VARCHAR(120),
+  strokes JSON,
+  INDEX approval_history (ticketId, id),
+  FOREIGN KEY (ticketId) REFERENCES tickets(id) ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS ticket_engineer_signatures (
   ticketId VARCHAR(100) PRIMARY KEY,
   contentVersion CHAR(64) NOT NULL,

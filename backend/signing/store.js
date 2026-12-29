@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { check, consent, digest, invalid, tokenHash } from './validation.js'
 import { snapshotOf } from './snapshot.js'
+import { ticketApprovals } from './ticketApproval.js'
 import { serviceTerms } from '../../frontend/src/serviceTerms.js'
 import { amcConsent } from '../../frontend/src/amcCoverage.js'
 
@@ -31,6 +32,7 @@ export function liveTransfers(db, config) {
   const sessions = new Map()
   const byTicket = new Map()
   const approvals = new Map()
+  const savedTickets = ticketApprovals(db, config.hours)
 
   function close(session, reason = 'closed') {
     if (sessions.get(session.id) !== session) return
@@ -170,6 +172,10 @@ export function liveTransfers(db, config) {
   }
 
   async function customer(action, token, input, publicListener = false) {
+    if (typeof token === 'string' && token.startsWith('approval.')) {
+      check(!config.preview || (publicListener && agreementOrigin()), invalid, 410)
+      return savedTickets.customer(action, token.slice('approval.'.length), input)
+    }
     const session = active(tokenHash(token).toString('hex'))
     check(!session.device, invalid, 410)
     if (publicListener) {
@@ -247,7 +253,7 @@ export function liveTransfers(db, config) {
   }
 
   return {
-    open, openAgreement, consumeAgreement, agreementOrigin, agreementTarget,
+    open, openAgreement, consumeAgreement, agreementOrigin, agreementTarget, savedTickets,
     customer, submitDevice, acknowledge, emailTarget, publishReport,
     revoke: (id) => close(active(id)),
   }

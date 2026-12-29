@@ -5,7 +5,7 @@ import ProjectChallans from './ProjectChallans.jsx'
 import AmcContract from './AmcContract.jsx'
 import { LinkedQuotations } from './QuotationLinks.jsx'
 import { Box, Check, CheckCircle2, ClipboardCheck, FileDown, FileText, MapPin, MessageSquareMore, ShieldCheck, Undo2 } from 'lucide-react'
-import SignaturePreview from './signing/SignaturePreview.jsx'
+import TicketApproval from './signing/TicketApproval.jsx'
 import TicketEngineer from './signing/TicketEngineer.jsx'
 import { amountFields } from './TicketFields.jsx'
 import './TicketView.css'
@@ -99,7 +99,6 @@ function SavedProduct({ product, index, count, kind }) {
 export default function TicketView({ kind, ticket, products, signature, signedAt, onUpdate, onReport, onQuote, children }) {
   const [quoteRevision, setQuoteRevision] = useState(0)
   const newQuote = () => onQuote(ticket, () => setQuoteRevision(n => n + 1))
-  const [showSignature, setShowSignature] = useState(false)
   const [receiptOpen, setReceiptOpen] = useState(false)
   const [challanOpen, setChallanOpen] = useState(false)
   const [amcOpen, setAmcOpen] = useState(false)
@@ -141,27 +140,11 @@ export default function TicketView({ kind, ticket, products, signature, signedAt
         <b><MessageSquareMore />{commercial ? 'Customer Requirement' : 'Problem Reported By Customer'}</b>
         <strong>{ticket.issue || '—'}</strong>
       </div>
-      {(showAmounts || signature) && <div className="oc-row oc-charges">
+      <TicketApproval ticket={ticket} signature={signature} signedAt={signedAt} timestamp={timestamp}>
         {showAmounts && amountFields.map(([key, label]) => (
           <Field key={key} label={label}>{ticket[key] == null || ticket[key] === '' ? '—' : money.format(ticket[key])}</Field>
         ))}
-        {(onCall || signature) && <div>
-          <span>Customer acknowledgement</span>
-          {signature ? (
-            <strong className="oc-signed">
-              <CheckCircle2 />Signed{signedAt && ' · ' + timestamp(signedAt)}
-              <button type="button" aria-expanded={showSignature} onClick={() => setShowSignature(!showSignature)}>
-                {showSignature ? 'Hide' : 'View'} signature
-              </button>
-            </strong>
-          ) : <strong>No signature on file</strong>}
-        </div>}
-      </div>}
-      {signature && showSignature && (
-        <SignaturePreview strokes={signature} label="Ticket creation signature">
-          <strong>Customer e-signature</strong><p>At ticket creation · View only</p>
-        </SignaturePreview>
-      )}
+      </TicketApproval>
       {!commercial && ticket.engineerSignature !== undefined && <TicketEngineer ticket={ticket} />}
       <Status ticket={ticket} onUpdate={onUpdate} />
       {ticket.feedback && <div className="saved-feedback"><strong>Customer feedback</strong><p>{ticket.feedback}</p></div>}

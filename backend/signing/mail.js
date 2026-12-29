@@ -90,22 +90,27 @@ function reportCard(title, body) {
     </div></div>`
 }
 
-function agreementMessage({ recipient, name, contact }, expiresAt, url, from) {
+function agreementMessage({ recipient, name, contact, ticketId, requestType }, expiresAt, url, from) {
   const greeting = 'Hello ' + (contact || name || 'there').replace(/[\r\n]+/g, ' ') + ','
-  const intro = 'Thank you for contacting iTech. Please review your service request. Signing is optional for ticket creation.'
+  const number = ticketId?.replace(/[\r\n]+/g, ' ')
+  const intro = number
+    ? 'Your ticket ' + number + ' has been created. Please review the details and sign to approve the ticket.'
+    : 'Thank you for contacting iTech. Please review your service request. Signing is optional for ticket creation.'
+  const showCharge = !number || serviceLabel(requestType) === 'On-Call Service'
   const correction = 'Need a change? Choose “Request Correction” on the review page before signing.'
   const local = /^https?:\/\/(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(url)
   const network = local ? 'Connect to the same Wi-Fi as your technician before opening this link.' : ''
-  const expiry = 'This link expires when your technician closes the request or at ' +
+  const expiry = number ? 'This link expires at ' + expiresAt.slice(0, 16) + ' UTC.' :
+    'This link expires when your technician closes the request or at ' +
     expiresAt.slice(0, 16) + ' UTC, whichever comes first.'
   const privacy = 'This link is personal. Please do not forward it.'
   const link = html(url)
   return {
     from,
     to: agreementRecipient(recipient),
-    subject: 'iTech Smart Solutions | Review your service request',
+    subject: number ? 'iTech Smart Solutions | Ticket created – ' + number : 'iTech Smart Solutions | Review your service request',
     text: [
-      greeting, intro, chargeText, network, 'Review and sign', url, correction, expiry, privacy,
+      greeting, intro, showCharge && chargeText, network, 'Review and sign', url, correction, expiry, privacy,
       'Thank you,\niTech Smart Solutions',
     ].filter(Boolean).join('\n\n'),
     html: `<!doctype html>
@@ -113,7 +118,7 @@ function agreementMessage({ recipient, name, contact }, expiresAt, url, from) {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Review your service request</title>
+  <title>${number ? 'Review your ticket' : 'Review your service request'}</title>
 </head>
 <body style="margin:0;background:#f4f8f6;color:#172f29;font:16px/1.55 Arial,sans-serif">
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f4f8f6">
@@ -125,10 +130,10 @@ function agreementMessage({ recipient, name, contact }, expiresAt, url, from) {
           <span style="font-size:16px;color:#cef4df">&nbsp;Smart Solutions</span>
         </td></tr>
         <tr><td style="padding:26px 24px 22px">
-          <h1 style="margin:0 0 20px;font-size:24px;line-height:1.25;color:#083e32">Review your service request</h1>
+          <h1 style="margin:0 0 20px;font-size:24px;line-height:1.25;color:#083e32">${number ? 'Review your ticket' : 'Review your service request'}</h1>
           <p style="margin:0 0 8px;overflow-wrap:anywhere"><strong>${html(greeting)}</strong></p>
-          <p style="margin:0 0 18px">${intro}</p>
-          ${chargeCard}
+          <p style="margin:0 0 18px">${html(intro)}</p>
+          ${showCharge ? chargeCard : ''}
           ${network ? `<p style="margin:0 0 18px;padding:12px 14px;background:#e2f5ed;color:#083e32;border-radius:8px;font-size:15px">${network}</p>` : ''}
           <table role="presentation" cellspacing="0" cellpadding="0">
             <tr><td bgcolor="#09664b" style="border-radius:8px">

@@ -40,6 +40,7 @@ function openLink() {
 
   // Remove the token from history without sending it in the request URL.
   history.replaceState(null, '', location.pathname)
+  const saved = fragment.startsWith('approval.')
   const agreement = fragment.startsWith('ticket.')
   if (/^warranty\.[\w-]{1,512}\.[\w-]{43}$/.test(fragment)) {
     token = fragment.slice('warranty.'.length)
@@ -48,10 +49,10 @@ function openLink() {
     return
   }
   const value = agreement ? fragment.slice('ticket.'.length) : fragment
-  if (!/^[\w-]{43}$/.test(value)) return
+  if (!/^(?:approval\.)?[\w-]{43}$/.test(value)) return
   token = value
   root = createRoot(container)
-  root.render(<SigningPage submit={submit} agreement={agreement} />)
+  root.render(<SigningPage submit={submit} agreement={agreement || saved} savedTicket={saved} />)
 }
 
 if (['?terms=service', '?terms=warranty', '?terms=amc'].includes(location.search)) {

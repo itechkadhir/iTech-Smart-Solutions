@@ -90,6 +90,8 @@
 .oc-requirement strong { font-weight: 450; line-height: 1.55; }
 .oc-problem { grid-template-columns: auto 1fr; }
 .oc-charges { grid-template-columns: 1.1fr 1fr 2.5fr; }
+.oc-approval { overflow-wrap: anywhere; }
+.oc-approval:only-child { grid-column: 1 / -1; }
 .oc-signed { flex-wrap: wrap; }
 .oc-view .oc-signed button {
   color: var(--accent);

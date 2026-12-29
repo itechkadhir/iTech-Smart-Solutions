@@ -14,6 +14,16 @@ For a new installation, backend/setup.js creates the table and grants. For an ex
 
 All staff installations must use the same database and the updated private API and frontend. Rebuild the customer page with the new consent text before accepting agreements. Pending approvals require one running backend process for the staff connection and customer link. Completed tickets can be viewed across devices after a restart. The email settings for tickets are AGREEMENT_SMTP_HOST, AGREEMENT_SMTP_PORT, AGREEMENT_SMTP_USER and AGREEMENT_SMTP_PASS on the backend only.
 
+## Approval after ticket creation
+
+In Ticket History → View Tickets → Customer acknowledgement, choose **Send approval email** and confirm the saved address. This works for On-Call Service, Sales, Project, Warranty and AMC. Sending is manual. A ticket already signed at creation shows **Approved** without another request.
+
+An unsigned ticket shows **Not approved** until the customer reviews and signs it. The email link lasts 48 hours by default and works after the staff tab closes. Resending replaces the previous link. A correction request closes the link and shows the reason to staff. Changes to the reviewed details or customer invalidate the email approval for the changed version. Completing or reopening the job leaves approval unchanged.
+
+View Tickets refreshes an outstanding request while open. PDF preview, export and print check the saved approval before rendering. The approval applies only to the ticket. It leaves separate contract and service report signatures unchanged.
+
+Existing installations need the `ticket_approvals` table from `backend/schema.sql` and its matching grant from `backend/setup.js` before updating the API. Rebuild both the staff app and signing page. The table holds hashed link tokens, expiry, review hashes, corrections and signatures. Protect it and its backups as customer data.
+
 ## Using a report
 
 1. Open New Ticket → View Tickets → Service Report → Customer E-Signature.

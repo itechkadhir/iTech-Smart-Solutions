@@ -98,16 +98,19 @@ function signedColumn(title, ink, customer = false) {
       { text: title, bold: true, fontSize: 12 },
       ...(signed ? [
         { image: ticketMark(ink), width: size, margin: [customer ? 12 : 36, customer ? -9 : 1, 0, customer ? -9 : 2] },
-        { text: ink.name, bold: true, wordBreak: 'break-all' },
+        { text: ink.signer || ink.name, bold: true, wordBreak: 'break-all' },
         { text: 'Signed at: ' + timestamp(ink.signedAt), fontSize: 10 },
-        ...(customer ? [{ text: 'Original ticket acknowledgement', fontSize: 9.5 }] : []),
+        ...(customer ? [{ text: ink.signer ? 'Ticket approved by email' : 'Original ticket acknowledgement', fontSize: 9.5 }] : []),
       ] : [{ text: ' ', marginTop: 45 }]),
     ],
   }
 }
 
 export function brandedTicket(ticket, logo, type, service, strokes, signedAt) {
+  const approval = strokes?.length && signedAt ? { strokes, signedAt, name: ticket.name } : ticket.ticketApproval
+  const approved = Boolean(approval?.strokes?.length && approval.signedAt)
   const rows = ticketRows(ticket, type, service)
+  rows.push(['Customer approval', approved ? 'Approved' : 'Not approved'])
   const onCall = service === 'On-Call Service'
   // Engineer signatures saved before warranty terms were introduced used the general terms.
   const warranty = service === 'Warranty' &&
@@ -148,7 +151,7 @@ export function brandedTicket(ticket, logo, type, service, strokes, signedAt) {
         unbreakable: true,
         stack: [
           { columns: [
-            onCall ? signedColumn('Customer e-signature', { strokes, signedAt, name: ticket.name }, true) : { text: '' },
+            onCall || approved ? signedColumn('Customer e-signature', approval, true) : { text: '' },
             signedColumn('Service Engineer Signature & Seal', ticket.engineerSignature),
           ], columnGap: 30, marginTop: 14 },
           { text: amc ? '(Refer to the AMC Terms and Conditions on the following pages.)' :

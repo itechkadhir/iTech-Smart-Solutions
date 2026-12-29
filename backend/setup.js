@@ -51,6 +51,7 @@ try {
   await db.query("GRANT SELECT, INSERT, UPDATE ON itech_service.product_receipt_sequences TO 'itech_app'@'127.0.0.1'")
   await db.query("GRANT SELECT, INSERT, UPDATE ON itech_service.product_receipts TO 'itech_app'@'127.0.0.1'")
   await db.query("GRANT SELECT, INSERT ON itech_service.ticket_signatures TO 'itech_app'@'127.0.0.1'")
+  await db.query("GRANT SELECT, INSERT, UPDATE ON itech_service.ticket_approvals TO 'itech_app'@'127.0.0.1'")
   await db.query("GRANT SELECT, INSERT, UPDATE, DELETE ON itech_service.ticket_engineer_signatures TO 'itech_app'@'127.0.0.1'")
   await db.query("GRANT SELECT, INSERT, UPDATE ON itech_service.quotation_records TO 'itech_app'@'127.0.0.1'")
   await db.query("GRANT SELECT, INSERT, UPDATE ON itech_service.service_reports TO 'itech_app'@'127.0.0.1'")

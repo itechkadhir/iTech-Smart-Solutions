@@ -121,6 +121,7 @@ export async function database(dir) {
     await admin.query("GRANT SELECT, INSERT, UPDATE ON synthetic.product_receipts TO 'test_host'@'127.0.0.1'")
     await admin.query("GRANT SELECT, INSERT, UPDATE ON synthetic.product_receipt_sequences TO 'test_host'@'127.0.0.1'")
     await admin.query("GRANT SELECT, INSERT ON synthetic.ticket_signatures TO 'test_host'@'127.0.0.1'")
+    await admin.query("GRANT SELECT, INSERT, UPDATE ON synthetic.ticket_approvals TO 'test_host'@'127.0.0.1'")
     await admin.query("GRANT SELECT, INSERT, UPDATE, DELETE ON synthetic.ticket_engineer_signatures TO 'test_host'@'127.0.0.1'")
     for (const t of ['customers', 'tickets', 'service_reports'])
       await admin.query(
@@ -186,7 +187,7 @@ export async function prepare(dir) {
   put('backend/reportSignatures.js', source('backend/reportSignatures.js'))
   put('backend/ticketEngineer.js', source('backend/ticketEngineer.js'))
   mkdirSync(join(back, 'signing'))
-  for (const file of ['validation.js', 'snapshot.js', 'mail.js']) {
+  for (const file of ['validation.js', 'snapshot.js', 'mail.js', 'ticketApproval.js']) {
     put('backend/signing/' + file, source('backend/signing/' + file))
   }
   put('backend/quotations.js', source('backend/quotations.js'))

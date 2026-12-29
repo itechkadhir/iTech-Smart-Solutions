@@ -149,7 +149,7 @@ function HistoryEntry({ ticket, expanded, onUpdate, onReport, onQuote }) {
   )
 }
 
-function TicketActions({ ticket, amounts, signature, signedAt, onReport }) {
+function TicketActions({ ticket, amounts, onReport }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -167,18 +167,14 @@ function TicketActions({ ticket, amounts, signature, signedAt, onReport }) {
     setError('')
     try {
       const { createTicketPdf } = await import('./reportPdf.js')
-      let documentTicket = ticket
-      if (requestLabel(ticket.requestType) === 'Service') {
-        // A signature may have been added or cleared since the history dialog opened.
-        const current = await request('/tickets/' + encodeURIComponent(ticket.id) + '?view=history')
-        if (current.editVersion !== ticket.editVersion) {
-          viewer?.close()
-          setError('Ticket changed. Reopen it before preparing the PDF.')
-          return
-        }
-        documentTicket = { ...ticket, engineerSignature: current.engineerSignature, amc: current.amc }
+      // Email approvals and engineer signatures can arrive while the ticket is open.
+      const current = await request('/tickets/' + encodeURIComponent(ticket.id) + '?view=history')
+      if (current.editVersion !== ticket.editVersion) {
+        viewer?.close()
+        setError('Ticket changed. Reopen it before preparing the PDF.')
+        return
       }
-      const pdf = createTicketPdf(documentTicket, amounts, signature, signedAt)
+      const pdf = createTicketPdf(current, amounts, current.creationSignature, current.creationSignedAt)
       if (action === 'preview') {
         const url = URL.createObjectURL(await pdf.getBlob())
         setTimeout(() => URL.revokeObjectURL(url), 60000)
@@ -239,7 +235,7 @@ function HistoryInfo({ ticket, signature, signedAt, onReport, onUpdate, onQuote 
     return (
       <TicketView kind={kind} ticket={ticket} products={products} signature={signature} signedAt={signedAt}
         onUpdate={onUpdate} onReport={onReport} onQuote={onQuote}>
-        <TicketActions ticket={ticket} amounts={amounts} signature={signature} signedAt={signedAt} />
+        <TicketActions ticket={ticket} amounts={amounts} />
       </TicketView>
     )
   }
@@ -251,7 +247,7 @@ function HistoryInfo({ ticket, signature, signedAt, onReport, onUpdate, onQuote 
           <h3 style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{ticket.issue || type}</h3>
           {subtitle && <p>{subtitle}</p>}
         </div>
-        <TicketActions ticket={ticket} amounts={amounts} signature={signature} signedAt={signedAt} onReport={onReport} />
+        <TicketActions ticket={ticket} amounts={amounts} onReport={onReport} />
       </div>
       <TicketFields ticket={ticket} fields={requestDetailFields} />
       {products.map((line, index) => (

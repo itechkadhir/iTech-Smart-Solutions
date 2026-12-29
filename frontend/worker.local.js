@@ -23,7 +23,7 @@ const routes = [
   ['GET POST', /^\/api\/tc\/state$/],
   ['POST', /^\/api\/(?:quotations\/[^/]+|tickets\/[^/]+\/report)\/email(?:\/preview)?$/],
   ['POST', /^\/api\/tickets\/[^/]+\/receipt\/(?:email|warranty)$/],
-  ['POST', /^\/api\/signatures\/(?:agreement|agreement-device|agreement-email|generate|email|ack|revoke)$/],
+  ['POST', /^\/api\/signatures\/(?:agreement|agreement-device|agreement-email|ticket-approval|generate|email|ack|revoke)$/],
 ]
 
 const customerRoutes = [

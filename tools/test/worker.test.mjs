@@ -61,10 +61,26 @@ test('only local requests reach explicitly supported methods on the correct list
     [worker, request('/api/unknown'), 404],
     [worker, request('/sign/review', post), 404],
     [signingWorker, request('/api/tickets'), 404],
+    [signingWorker, request('/api/signatures/ticket-approval', post), 404],
     [signingWorker, request('/sign/warranty/revoke', post), 404],
     [signingWorker, request('/index.html'), 404],
   ]) assert.equal((await entry.fetch(input, env)).status, status)
   assert.equal(calls, 0)
+})
+
+test('ticket approval sends use the staff API only', async () => {
+  const path = '/api/signatures/ticket-approval'
+  const input = request(path, { ...post, headers: { ...post.headers, 'X-Signing-Intent': 'staff' } })
+  const reply = await worker.fetch(input, {
+    BACKEND: {
+      async fetch(url, options) {
+        assert.equal(url, 'http://127.0.0.1:3101' + path)
+        assert.equal(options.headers.get('X-Signing-Intent'), 'staff')
+        return new Response(null, { status: 204 })
+      },
+    },
+  })
+  assert.equal(reply.status, 204)
 })
 
 test('encoded ticket numbers, query, revisions and conflict responses survive forwarding', async () => {

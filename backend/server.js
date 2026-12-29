@@ -30,6 +30,7 @@ import { resolveTicketProducts, saveTicket, ticketProducts } from './products/ti
 import { sameReportProducts, validateReport } from './serviceReports.js'
 import { reportState, signedReport } from './reportSignatures.js'
 import { loadEngineer, updateEngineer } from './ticketEngineer.js'
+import { ticketApprovalStatus } from './signing/ticketApproval.js'
 import { amcCoverage } from './amcCoverage.js'
 import { isAmc, unverifiedAmc } from '../frontend/src/amcCoverage.js'
 import { registerReceipts } from './productReceipts.js'
@@ -439,6 +440,9 @@ app.get('/api/tickets/:id', async (req, res) => {
   }
   const products = await ticketProducts(db, row)
   row.editVersion = ticketVersion(row, products)
+  if (req.query.view === 'history' && !row.creationSignature) {
+    row.ticketApproval = await ticketApprovalStatus(db, row, products)
+  }
   if (req.query.view === 'history' && serviceRequests.includes(currentRequestType(row.requestType))) {
     row.engineerSignature = await loadEngineer(db, row, products)
     if (row.requestType === 'AMC' && !row.engineerSignature) row.amc = await amcCoverage(db, row)

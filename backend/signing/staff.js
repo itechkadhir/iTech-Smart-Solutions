@@ -80,6 +80,12 @@ export function staffRoutes(transfers, env, mail = sendEmail) {
     res.sendStatus(204)
   })
   router.use(express.json({ limit: '4kb' }))
+  router.post('/ticket-approval', async (req, res) => {
+    fields(req.body, ['ticketId', 'version'])
+    const id = text(req.body.ticketId, 100, 'a ticket ID')
+    await transfers.savedTickets.invite(id, req.body.version, transfers.agreementOrigin(), sendAgreement)
+    res.sendStatus(204)
+  })
   router.post('/generate', async (req, res) => {
     fields(req.body, ['ticketId'])
     await transfers.open(text(req.body.ticketId, 100, 'a ticket ID'), res, reportNotification())

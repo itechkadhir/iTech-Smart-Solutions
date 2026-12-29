@@ -162,16 +162,23 @@ function Identity({ customer, number }) {
 }
 
 function TicketSummary({ summary }) {
+  const service = requestLabel(summary.requestType) === 'Service' && serviceLabel(summary.requestType)
+  const renewal = summary.amcType === 'AMC Renewal'
   const rows = [
     ['Request type', requestLabel(summary.requestType)],
-    ['Service type', serviceLabel(summary.requestType)],
+    ['Service type', service],
+    ['Invoice number', summary.invoiceNumber],
+    ['Invoice date', summary.invoiceDate],
+    ['AMC type', summary.amcType],
+    [renewal ? 'Previous AMC number' : 'AMC number', summary.amcNumber],
+    [renewal ? 'Previous expiry date' : 'Expiry date', summary.amcExpiry],
     ...summary.products.map((line, index) => [
       'Product ' + (index + 1),
-      [line.product + ' × ' + line.quantity, line.brand, line.model, line.problem]
+      [line.product + ' × ' + line.quantity, line.brand, line.model, line.serials?.join(', '), line.problem]
         .filter(Boolean)
         .join(' · '),
     ]),
-    ['Problem or service needed', summary.issue],
+    [service ? 'Problem or service needed' : 'Customer Requirement', summary.issue],
     [
       'Requested date and time',
       summary.promisedAt &&
@@ -199,15 +206,15 @@ function TicketSummary({ summary }) {
         </dl>
       </div>
       <p>
-        If iTech creates this ticket, your signature will be saved with it and visible to staff who can
-        view the ticket.
+        {summary.ticketId ? 'Your signature will be saved with this ticket and visible to staff who can view it.' :
+          'If iTech creates this ticket, your signature will be saved with it and visible to staff who can view the ticket.'}
       </p>
-      <ServiceTerms terms={summary.terms} />
+      {summary.terms && <ServiceTerms terms={summary.terms} warranty={service === 'Warranty'} amc={service === 'AMC'} />}
     </>
   )
 }
 
-export default function SigningPage({ initialData = null, submit, agreement = false }) {
+export default function SigningPage({ initialData = null, submit, agreement = false, savedTicket = false }) {
   const [data, setData] = useState(initialData)
   const [result, setResult] = useState('')
   const [busy, setBusy] = useState(false)
@@ -234,7 +241,7 @@ export default function SigningPage({ initialData = null, submit, agreement = fa
       setResult(
         action === 'sign'
           ? data.summary
-            ? 'Thank you. You approved the request. iTech can now create your ticket.'
+            ? savedTicket ? 'Thank you. Your ticket approval has been saved.' : 'Thank you. You approved the request. iTech can now create your ticket.'
             : 'Thank you. Your service report has been signed successfully.'
           : 'Your correction request has been submitted. This version can no longer be signed.',
       )
@@ -308,7 +315,7 @@ export default function SigningPage({ initialData = null, submit, agreement = fa
             )}
             <Identity
               customer={data.summary?.name || data.snapshot?.ticket.name || 'Customer'}
-              number={data.snapshot?.ticket.id}
+              number={data.summary?.ticketId || data.snapshot?.ticket.id}
             />
           </>
         ) : (
@@ -327,7 +334,7 @@ export default function SigningPage({ initialData = null, submit, agreement = fa
           <>
             <p>
               {agreement
-                ? 'Review your request before iTech creates your ticket.'
+                ? savedTicket ? 'Review your ticket details before signing.' : 'Review your request before iTech creates your ticket.'
                 : 'Open your private report to check the service details, charges and terms.'}
             </p>
             <button type="button" className="primary" disabled={busy} onClick={() => send('review')}>
@@ -367,7 +374,7 @@ export default function SigningPage({ initialData = null, submit, agreement = fa
               {confirming && (
                 <p role="status">
                   {data.summary
-                    ? 'Confirm that iTech may create this ticket?'
+                    ? savedTicket ? 'Approve this ticket and save your signature?' : 'Confirm that iTech may create this ticket?'
                     : 'Save this service report with your signature?'}
                 </p>
               )}
