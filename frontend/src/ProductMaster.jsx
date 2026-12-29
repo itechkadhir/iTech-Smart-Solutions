@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import {
   Barcode, Cctv, Check, FileSpreadsheet, ChevronDown, Eye, History, Keyboard, Laptop, Monitor, Mouse,
-  Package, PackagePlus, Pencil, Plus, Printer, Router, Trash2, X,
+  Package, PackagePlus, Pencil, Plus, Printer, Router, Trash2, Wrench, X,
 } from 'lucide-react'
 import { SortBy, useView, ViewToggle } from './RecordTools.jsx'
 import DirectorySearch from './DirectorySearch.jsx'
@@ -20,13 +20,15 @@ import './ProductMaster.css'
 const departments = ['IT', 'Telecom', 'Electrical', 'Security', 'Audio Video', 'Retail']
 const groups = ['Computers', 'Printers and Copiers', 'Server', 'Networking Products']
 
-const actions = [
-  { key: 'view', label: 'View Product', icon: Eye },
+const catalogs = [
+  { key: 'products', title: 'Product', icon: Package, code: 'HSN / SAC' },
+  { key: 'services', title: 'Service', icon: Wrench, code: 'SAC' },
+]
+const actions = title => [
+  { key: 'view', label: 'View ' + title, icon: Eye },
   { key: 'edit', label: 'Edit', icon: Pencil },
   { key: 'delete', label: 'Archive', icon: Trash2 },
 ]
-
-const productPath = '/products'
 
 function productHeaders(record) {
   return {
@@ -42,12 +44,14 @@ function codeLabel(item) {
     : item.classificationCode + ' (confirm type)'
 }
 
-function MasterForm({ choices, record, onClose, onSaved }) {
+function MasterForm({ catalog, choices, record, onClose, onSaved }) {
   const { close, markChanged } = useDiscardGuard(onClose)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const dialog = useRef(null)
-  const Icon = record.id ? Pencil : PackagePlus
+  const { title, icon: SymbolIcon, code } = catalog
+  const service = catalog.key === 'services'
+  const Icon = record.id ? Pencil : service ? Wrench : PackagePlus
 
   useLayoutEffect(() => {
     const modal = dialog.current
@@ -62,7 +66,8 @@ function MasterForm({ choices, record, onClose, onSaved }) {
     setSaving(true)
     setError('')
     try {
-      await request(record.id ? productPath + '/' + record.id : productPath, {
+      const path = '/' + catalog.key
+      await request(record.id ? path + '/' + record.id : path, {
         method: record.id ? 'PUT' : 'POST',
         headers: productHeaders(record),
         body: JSON.stringify({
@@ -83,7 +88,7 @@ function MasterForm({ choices, record, onClose, onSaved }) {
       aria-labelledby="product-title" onCancel={event => saving ? event.preventDefault() : close(event)}>
       <div className="ticket-heading">
         <span className="ticket-symbol"><Icon size={22} /></span>
-        <h2 id="product-title">{record.id ? 'Edit Product' : 'Add Product'}</h2>
+        <h2 id="product-title">{record.id ? 'Edit' : 'Add'} {title}</h2>
         <button type="button" aria-label="Close" disabled={saving} onClick={close}>
           <X size={20} />
         </button>
@@ -91,19 +96,19 @@ function MasterForm({ choices, record, onClose, onSaved }) {
       <form onSubmit={save} onChangeCapture={markChanged}>
         <div className="ticket-fields">
           <fieldset className="ticket-section" disabled={saving} aria-labelledby="product-details-title">
-            <h3 className="full" id="product-details-title"><Package size={18} /> Product details</h3>
+            <h3 className="full" id="product-details-title"><SymbolIcon size={18} /> {title} details</h3>
             <label className="full">
-              Product name
+              {title} name
               <input
                 name="name"
-                placeholder="Enter product name"
+                placeholder={'Enter ' + title.toLowerCase() + ' name'}
                 required
                 data-initial-focus
                 maxLength={255}
                 defaultValue={record.name}
               />
             </label>
-            <label>Department
+            <label className={service ? 'full' : undefined}>Department
               <span className="master-choice">
                 <input required name="department" list="product-departments" placeholder="Select department"
                   maxLength={100} defaultValue={record.department} />
@@ -111,26 +116,26 @@ function MasterForm({ choices, record, onClose, onSaved }) {
               </span>
               <datalist id="product-departments">{choices.map(value => <option key={value} value={value} />)}</datalist>
             </label>
-            <label>Group (optional)
+            {!service && <label>Group (optional)
               <span className="master-choice">
                 <input name="productGroup" list="product-groups" placeholder="Select group"
                   maxLength={100} defaultValue={record.productGroup} />
                 <ChevronDown size={17} aria-hidden="true" />
               </span>
               <datalist id="product-groups">{groups.map(value => <option key={value} value={value} />)}</datalist>
-            </label>
+            </label>}
           </fieldset>
           <fieldset className="ticket-section" disabled={saving} aria-labelledby="product-code-title">
-            <h3 className="full" id="product-code-title"><Barcode size={18} /> HSN / SAC details</h3>
+            <h3 className="full" id="product-code-title"><Barcode size={18} /> {code} details</h3>
             <label>Code type
-              <span className="master-choice">
+              {service ? <input readOnly name="classificationType" value="SAC" /> : <span className="master-choice">
                 <select name="classificationType" required defaultValue={record.classificationType ?? 'HSN'}>
                   <option>HSN</option><option>SAC</option>
                 </select>
                 <ChevronDown size={17} aria-hidden="true" />
-              </span>
+              </span>}
             </label>
-            <label>HSN / SAC code
+            <label>{code} code
               <input name="classificationCode" defaultValue={record.classificationCode ?? ''} inputMode="numeric"
                 required pattern="[0-9]{4}|[0-9]{6}|[0-9]{8}" placeholder="Enter 4, 6 or 8 digits" title="Enter 4, 6 or 8 digits." />
             </label>
@@ -142,7 +147,7 @@ function MasterForm({ choices, record, onClose, onSaved }) {
             Cancel
           </button>
           <button className="primary" type="submit" disabled={saving}>
-            <Check size={17} /> {saving ? 'Saving…' : record.id ? 'Save changes' : 'Add product'}
+            <Check size={17} /> {saving ? 'Saving…' : record.id ? 'Save changes' : 'Add ' + title.toLowerCase()}
           </button>
         </div>
       </form>
@@ -172,7 +177,9 @@ function ProductSection({ icon: Icon, title, children }) {
   )
 }
 
-function ProductView({ item, onClose }) {
+function ProductView({ catalog, item, onClose }) {
+  const { title, icon, code } = catalog
+  const service = catalog.key === 'services'
   const dialog = useRef(null)
   useLayoutEffect(() => {
     const modal = dialog.current
@@ -183,27 +190,27 @@ function ProductView({ item, onClose }) {
   return (
     <dialog ref={dialog} className="ticket-history product-view" aria-labelledby="product-view-title" onCancel={onClose}>
       <div className="history-header">
-        <h2 id="product-view-title"><History aria-hidden="true" /> View Product</h2>
+        <h2 id="product-view-title"><History aria-hidden="true" /> View {title}</h2>
         <button type="button" aria-label="Close" onClick={onClose}><X size={30} /></button>
       </div>
       <div className="history-list">
         <div className="history-toolbar">
           <div className="history-person">
-            <span className="customer-initials"><ProductIcon name={item.name} /></span>
+            <span className="customer-initials">{service ? <Wrench aria-hidden="true" /> : <ProductIcon name={item.name} />}</span>
             <h2>{item.name}</h2>
           </div>
         </div>
-        <ProductSection icon={Package} title="Product details">
+        <ProductSection icon={icon} title={title + ' details'}>
           <dl>
             <div><dt>Department</dt><dd>{item.department || '—'}</dd></div>
-            <div><dt>Group</dt><dd>{item.productGroup || '—'}</dd></div>
+            {!service && <div><dt>Group</dt><dd>{item.productGroup || '—'}</dd></div>}
           </dl>
           {item.description && <dl><div><dt>Description</dt><dd>{item.description}</dd></div></dl>}
         </ProductSection>
-        <ProductSection icon={Barcode} title="HSN / SAC details">
+        <ProductSection icon={Barcode} title={code + ' details'}>
           <dl>
             <div><dt>Code type</dt><dd>{item.classificationType || (item.classificationCode ? 'Confirm type' : '—')}</dd></div>
-            <div><dt>HSN / SAC code</dt><dd>{item.classificationCode || 'Not configured'}</dd></div>
+            <div><dt>{code} code</dt><dd>{item.classificationCode || 'Not configured'}</dd></div>
           </dl>
         </ProductSection>
       </div>
@@ -211,7 +218,7 @@ function ProductView({ item, onClose }) {
   )
 }
 
-function ProductRow({ item, number, onView, onEdit, onDelete }) {
+function ProductRow({ catalog, item, number, onView, onEdit, onDelete }) {
   const handlers = { view: onView, edit: onEdit, delete: onDelete }
   return (
     <article className="master-record">
@@ -220,15 +227,17 @@ function ProductRow({ item, number, onView, onEdit, onDelete }) {
         <h3>{item.name}</h3>
       </div>
       <span className="master-department">{item.department || '—'}</span>
-      <span className="master-group">{item.productGroup || '—'}</span>
+      {catalog.key === 'products' && <span className="master-group">{item.productGroup || '—'}</span>}
       <span className="master-code" title={codeLabel(item)}>{item.classificationCode || '—'}</span>
-      <RowMenu name={[item.name, item.department].filter(Boolean).join(' · ')} menuLabel="Product actions" actions={actions}
+      <RowMenu name={[item.name, item.department].filter(Boolean).join(' · ')} menuLabel={catalog.title + ' actions'} actions={actions(catalog.title)}
         onChoose={action => handlers[action](item)} />
     </article>
   )
 }
 
 export default function ProductMaster() {
+  const [catalog, setCatalog] = useState(catalogs[0])
+  const service = catalog.key === 'services'
   const [revision, setRevision] = useState(0)
   const reload = () => setRevision(n => n + 1)
   const layout = useView('master-data')
@@ -242,8 +251,8 @@ export default function ProductMaster() {
   const [deleting, setDeleting] = useState(null)
   const [page, setPage] = useState(1)
   const term = query.trim().toLowerCase()
-  const { data, error, retry } = useRead('/products/search', {
-    revision, params: { term, department, catalogOrder: !sort, descending: sort === 'Name Z–A', batch: page }, delay: term ? 110 : 0,
+  const { data, error, retry } = useRead('/' + catalog.key + '/search', {
+    revision, params: { term, department, includeCounts: true, catalogOrder: !sort, descending: sort === 'Name Z–A', batch: page }, delay: term ? 110 : 0,
   })
   const { rows: matches = [], total = 0 } = data ?? {}
   const choices = [...new Set([...departments, ...(data?.departments ?? []), department].filter(Boolean))]
@@ -251,25 +260,52 @@ export default function ProductMaster() {
   if (data && number !== page) setPage(number)
   const offset = (number - 1) * pageSize
 
+  function switchCatalog(next) {
+    if (catalog === next) return
+    setCatalog(next)
+    setQuery('')
+    setSort('')
+    setDepartment('')
+    setNotice('')
+    setPage(1)
+  }
+
   return (
-    <div className="tickets ticket-page product-master" data-active="true">
+    <div className="tickets ticket-page product-master" data-active="true" data-catalog={catalog.key}>
       <section className="search-panel">
         <div className="line ticket-search-bar">
           <h1>Master Data</h1>
-          <DirectorySearch label="Search products" placeholder="Search by product or code" value={query}
+          <DirectorySearch label={'Search ' + catalog.key} placeholder={service ? 'Search by service or SAC code' : 'Search by product or code'} value={query}
             onChange={value => { setQuery(value); setPage(1) }} />
           <button className="secondary master-import-button" aria-haspopup="dialog" onClick={() => setImporting(true)}>
             <FileSpreadsheet size={17} /> Import Excel
           </button>
           <button className="primary" aria-haspopup="dialog" onClick={() => setRecord({ department })}>
-            <Plus size={17} /> Add Product
+            <Plus size={17} /> Add {catalog.title}
           </button>
         </div>
       </section>
       {notice && <div className="line panel master-notice" role="status">{notice}<button aria-label="Dismiss" onClick={() => setNotice('')}><X size={16} /></button></div>}
-      <section className="panel results" data-view={layout.view} aria-label="Products">
+      <section className="panel results" data-view={layout.view} aria-label={catalog.title + 's'}>
         <div className="history-title">
-          <h2>All products <span role="status">{total}</span></h2>
+          <div className="master-tabs" role="tablist" aria-label="Master Data">
+            {catalogs.map(tab => (
+              <button key={tab.key} id={'master-' + tab.key} role="tab" aria-controls="master-panel"
+                aria-selected={tab === catalog} tabIndex={tab === catalog ? 0 : -1}
+                onClick={() => switchCatalog(tab)}
+                onKeyDown={event => {
+                  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+                  event.preventDefault()
+                  const next = event.key === 'Home' ? catalogs[0] : event.key === 'End' ? catalogs[1]
+                    : catalogs.find(item => item !== tab)
+                  switchCatalog(next)
+                  document.getElementById('master-' + next.key).focus()
+                }}>
+                <tab.icon size={19} aria-hidden="true" />{tab.title}s
+                <span>{data?.[tab.key] ?? '…'}</span>
+              </button>
+            ))}
+          </div>
           <div className="record-tools">
             <div className="record-sort">
               <b>{department || 'All departments'}</b><ChevronDown size={15} aria-hidden="true" />
@@ -280,7 +316,7 @@ export default function ProductMaster() {
               </select>
             </div>
             <SortBy
-              ariaLabel="Sort products"
+              ariaLabel={'Sort ' + catalog.key}
               sorts={{ '': 'Catalog order', 'Name A–Z': 'Name A–Z', 'Name Z–A': 'Name Z–A' }}
               value={sort}
               onChange={next => { setSort(next); setPage(1) }}
@@ -288,37 +324,38 @@ export default function ProductMaster() {
             <ViewToggle {...layout} listFirst />
           </div>
         </div>
-        <div className="ticket-rows">
+        <div className="ticket-rows" role="tabpanel" id="master-panel" aria-labelledby={'master-' + catalog.key}>
           {layout.view === 'list' && (
             <div className="ticket-columns">
-              <span>S. No.</span><span>Product name</span><span>Department</span>
-              <span>Group</span><span>HSN / SAC code</span>
+              <span>S. No.</span><span>{catalog.title} name</span><span>Department</span>
+              {!service && <span>Group</span>}<span>{catalog.code} code</span>
               <span>Actions</span>
             </div>
           )}
           {matches.map((item, index) => (
-            <ProductRow key={item.id} item={item} number={offset + index + 1}
+            <ProductRow key={item.id} catalog={catalog} item={item} number={offset + index + 1}
               onView={setViewing} onEdit={setRecord} onDelete={setDeleting} />
           ))}
         </div>
         {error && <div role="alert" className="line panel">{error} <button onClick={retry}>Retry</button></div>}
         {!data && !error && <p role="status">Loading…</p>}
         {data && !total && <p className="empty-history">No matches</p>}
-        <CustomerPages label="Product pages" item="product" size={pageSize} chevrons prefix="Showing "
+        <CustomerPages label={catalog.title + ' pages'} item={catalog.title.toLowerCase()} size={pageSize} chevrons prefix="Showing "
           directory={{ page: number, total, goTo: setPage }} />
       </section>
-      {viewing && <ProductView item={viewing} onClose={() => setViewing(null)} />}
-      {importing && <ProductImport onClose={() => setImporting(false)} onSaved={({ imported, skipped }) => {
+      {viewing && <ProductView catalog={catalog} item={viewing} onClose={() => setViewing(null)} />}
+      {importing && <ProductImport catalog={catalog} onClose={() => setImporting(false)} onSaved={({ imported, skipped }) => {
         setImporting(false)
-        setNotice(`Imported ${imported} products. Skipped ${skipped}.`)
+        setNotice(`Imported ${imported} ${catalog.key}. Skipped ${skipped}.`)
         setQuery('')
         setDepartment('')
         setPage(1)
         reload()
       }} />}
-      {deleting && <ArchiveProduct item={deleting} onClose={() => setDeleting(null)} onSaved={reload} />}
+      {deleting && <ArchiveProduct catalog={catalog} item={deleting} onClose={() => setDeleting(null)} onSaved={reload} />}
       {record && (
         <MasterForm
+          catalog={catalog}
           choices={choices}
           record={record}
           onClose={() => setRecord(null)}
@@ -332,13 +369,14 @@ export default function ProductMaster() {
   )
 }
 
-function ArchiveProduct({ item, onClose, onSaved }) {
+function ArchiveProduct({ catalog, item, onClose, onSaved }) {
+  const label = catalog.title.toLowerCase()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   async function archive() {
     setBusy(true)
     try {
-      await request(productPath + '/' + item.id, {
+      await request('/' + catalog.key + '/' + item.id, {
         method: 'DELETE', headers: productHeaders(item), body: '{}',
       })
       onClose()
@@ -349,14 +387,14 @@ function ArchiveProduct({ item, onClose, onSaved }) {
     }
   }
   return (
-    <CustomerDialog title="Archive product?" icon={Trash2} className="delete-customer" saving={busy} onClose={onClose}>
+    <CustomerDialog title={'Archive ' + label + '?'} icon={Trash2} className="delete-customer" saving={busy} onClose={onClose}>
       <div className="delete-customer-body">
         <p>Archive <strong>{[item.name, item.department].filter(Boolean).join(' · ')}</strong>?
           Saved documents will keep their details.</p>
         {error && <p role="alert">{error}</p>}
         <div className="customer-form-actions">
           <button data-initial-focus disabled={busy} onClick={onClose}>Cancel</button>
-          <button className="primary" disabled={busy} onClick={archive}>Archive product</button>
+          <button className="primary" disabled={busy} onClick={archive}>Archive {label}</button>
         </div>
       </div>
     </CustomerDialog>

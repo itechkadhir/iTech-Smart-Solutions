@@ -1,6 +1,48 @@
 .product-master .results .ticket-rows {
   --columns: minmax(64px, 7fr) 29fr 17fr 22fr minmax(132px, 16fr) minmax(76px, 9fr);
 }
+.product-master[data-catalog="services"] .ticket-rows {
+  --columns: minmax(64px, 9fr) 33fr 25fr 23fr minmax(76px, 10fr);
+}
+.product-master .master-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2cqw;
+}
+.product-master .master-tabs button {
+  position: relative;
+  padding: 0 6px;
+  height: 38px;
+  gap: 10px;
+  color: var(--ink);
+  font-size: var(--section-title-size);
+  font-weight: 700;
+  letter-spacing: -.035em;
+  background: transparent;
+}
+.master-tabs button[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -5px;
+  height: 4px;
+  border-radius: 4px;
+  background: var(--accent);
+}
+.master-tabs button span {
+  font-size: .8em;
+  padding: .18em .6em;
+  color: var(--accent);
+  background: var(--ticket-mint);
+  border-radius: .8em;
+}
+.product-master .master-department { max-width: 100%; overflow-wrap: anywhere; }
+@container (max-width: 475px) {
+  .product-master .master-tabs { width: 100%; justify-content: space-between; }
+  .product-master .master-tabs button { padding: 0; gap: 5px; font-size: var(--page-text-size); }
+}
+@container (max-width: 290px) {
+  .product-master .master-tabs button svg { display: none; }
+}
 .product-master .ticket-search-bar h1 { align-self: center; }
 .product-master .ticket-search-bar > .directory-search { max-width: 41cqw; }
 .product-master .ticket-search-bar .master-import-button {
@@ -32,6 +74,9 @@
   grid-template-areas: "person actions" "department department" "group group" "code code" "number number";
   gap: 8px;
 }
+.product-master[data-catalog="services"] .results[data-view="grid"] .master-record {
+  grid-template-areas: "person actions" "department department" "code code" "number number";
+}
 .product-master .results[data-view="grid"] .master-number { grid-area: number; color: var(--muted); }
 .product-master .results[data-view="grid"] .master-number::before { content: "S. No. "; }
 .product-master .results[data-view="grid"] .ticket-person { grid-area: person; }
@@ -40,6 +85,7 @@
 .product-master .results[data-view="grid"] .master-group { grid-area: group; }
 .product-master .results[data-view="grid"] .master-department { grid-area: department; }
 .product-master .results[data-view="grid"] .master-code::before { content: "HSN / SAC code  "; color: var(--muted); }
+.product-master[data-catalog="services"] .results[data-view="grid"] .master-code::before { content: "SAC code  "; }
 .product-master .results[data-view="grid"] .master-group::before { content: "Group  "; color: var(--muted); }
 @container (max-width: 910px) {
   .product-master .ticket-search-bar > .directory-search { max-width: none; }
@@ -48,6 +94,10 @@
     grid-template-areas: "number person actions" "number department actions" "number group group" "number code code";
     gap: 6px;
   }
+  .product-master[data-catalog="services"] .results[data-view="list"] article {
+    grid-template-areas: "number person actions" "number department actions" "number code code";
+  }
+  .product-master[data-catalog="services"] .results[data-view="list"] .master-code::before { content: "SAC code  "; }
   .product-master .results[data-view="list"] .master-number { grid-area: number; align-self: start; color: var(--muted); }
   .product-master .results[data-view="list"] .master-code { grid-area: code; }
   .product-master .results[data-view="list"] .master-department { grid-area: department; }

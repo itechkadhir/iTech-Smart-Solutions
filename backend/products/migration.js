@@ -49,6 +49,16 @@ export async function importProductCodes(db) {
   return updated
 }
 
+// Share the catalog layout and department key without copying product rows or
+// making services eligible for product selection in existing documents.
+export async function createServiceCatalog(db) {
+  await db.query('CREATE TABLE IF NOT EXISTS service_catalog LIKE products')
+}
+
+export async function grantServices(db, database, account) {
+  await db.query("GRANT SELECT, INSERT, UPDATE ON ??.service_catalog TO ?@'127.0.0.1'", [database, account])
+}
+
 export async function migrateProducts(db) {
   await checkCatalog(db)
   for (const sql of file('./schema.sql').split(';')) {
@@ -56,6 +66,7 @@ export async function migrateProducts(db) {
   }
   await db.query(file('./hsn.sql'))
   await db.query(file('./departments.sql'))
+  await createServiceCatalog(db)
   await db.beginTransaction()
   try {
     await seed(db)
@@ -88,6 +99,7 @@ export async function migrateProducts(db) {
 }
 
 export async function grantProducts(db, database, account) {
+  await grantServices(db, database, account)
   await db.query("GRANT SELECT, INSERT, UPDATE ON ??.products TO ?@'127.0.0.1'", [
     database, account,
   ])

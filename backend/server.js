@@ -104,6 +104,7 @@ if (signatures) {
 
 app.post('/api/customers/import', express.json({ limit: '5mb' }), importCustomers)
 app.post('/api/products/import', express.json({ limit: '5mb' }))
+app.post('/api/services/import', express.json({ limit: '5mb' }))
 app.use('/api/quotations', express.json({ limit: '2mb' }))
 registerQuotations(app, db, { check, read })
 app.use('/api/tickets/:id/report', express.json({ limit: '512kb' }))

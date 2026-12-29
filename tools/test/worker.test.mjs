@@ -68,6 +68,21 @@ test('only local requests reach explicitly supported methods on the correct list
   assert.equal(calls, 0)
 })
 
+test('service catalog routes use the staff API only', async () => {
+  const calls = []
+  const env = { BACKEND: { fetch(url, options) {
+    calls.push([url, options.method])
+    return Response.json({})
+  } } }
+  for (const [suffix, method] of [['/search','POST'], ['/import','POST'], ['','POST'], ['/42','PUT'], ['/42','DELETE']]) {
+    const path = '/api/services' + suffix
+    assert.equal((await signingWorker.fetch(request(path, { ...post, method }), env)).status, 404)
+    assert.equal((await worker.fetch(request(path, { ...post, method }), env)).status, 200)
+    assert.deepEqual(calls.at(-1), ['http://127.0.0.1:3101' + path, method])
+  }
+  assert.equal(calls.length, 5)
+})
+
 test('ticket approval sends use the staff API only', async () => {
   const path = '/api/signatures/ticket-approval'
   const input = request(path, { ...post, headers: { ...post.headers, 'X-Signing-Intent': 'staff' } })

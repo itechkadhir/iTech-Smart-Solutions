@@ -4,19 +4,20 @@ import CustomerDialog from './CustomerDialog.jsx'
 import { readProducts } from './productWorkbook.js'
 import { request } from './useRecords.js'
 
-function send(products, confirm) {
-  return request('/products/import', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ products, confirm }),
-  })
-}
-
-export default function ProductImport({ onSaved, onClose }) {
+export default function ProductImport({ catalog, onSaved, onClose }) {
+  const service = catalog.key === 'services'
   const [busy, setBusy] = useState(false)
   const [book, setBook] = useState(null)
   const [sheet, setSheet] = useState('')
   const [preview, setPreview] = useState(null)
   const [error, setError] = useState('')
+
+  function send(rows, confirm) {
+    return request('/' + catalog.key + '/import', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ [catalog.key]: rows, confirm }),
+    })
+  }
 
   async function inspect(file, name) {
     setPreview(null)
@@ -28,9 +29,9 @@ export default function ProductImport({ onSaved, onClose }) {
       const selected = name ?? source.names[0]
       setBook(source)
       setSheet(selected)
-      const products = source.sheet(selected)
-      const result = await send(products)
-      setPreview({ ...result, products })
+      const rows = source.sheet(selected, catalog.key)
+      const result = await send(rows)
+      setPreview({ ...result, rows })
     } catch (err) {
       setError(err.message)
     } finally {
@@ -42,7 +43,7 @@ export default function ProductImport({ onSaved, onClose }) {
     setBusy(true)
     setError('')
     try {
-      onSaved(await send(preview.products, preview.version))
+      onSaved(await send(preview.rows, preview.version))
     } catch (err) {
       setError(err.message)
       setBusy(false)
@@ -52,8 +53,9 @@ export default function ProductImport({ onSaved, onClose }) {
   const count = preview?.statuses.filter(value => value === 'New').length ?? 0
   const conflict = preview?.statuses.includes('Conflict')
   return (
-    <CustomerDialog title="Import Excel" icon={FileSpreadsheet} className="master-import" saving={busy} onClose={onClose}>
+    <CustomerDialog title={service ? 'Import services from Excel' : 'Import Excel'} icon={FileSpreadsheet} className="master-import" saving={busy} onClose={onClose}>
       <div className="master-import-body">
+        {service && <p>Only services will be imported. Use the department sections or columns for Service name, Department and SAC code.</p>}
         <label>Excel file (.xls or .xlsx)
           <input type="file" accept=".xls,.xlsx" disabled={busy} onChange={e => {
             const file = e.target.files[0]
@@ -66,22 +68,22 @@ export default function ProductImport({ onSaved, onClose }) {
           </select>
         </label>}
         {preview && <>
-          <p role="status">{preview.products.length} rows · {new Set(preview.products.map(p => p.department)).size} departments
-            {' · '}{count} new · {preview.products.length - count} existing or repeated</p>
+          <p role="status">{preview.rows.length} rows · {new Set(preview.rows.map(p => p.department)).size} departments
+            {' · '}{count} new · {preview.rows.length - count} existing or repeated</p>
           <div className="master-preview" tabIndex={0}>
             <table>
-              <thead><tr>{['Row', 'Product name', 'Department', 'Group', 'HSN / SAC code', 'Result'].map(label =>
+              <thead><tr>{['Row', catalog.title + ' name', 'Department', ...(service ? [] : ['Group']), catalog.code + ' code', 'Result'].map(label =>
                 <th key={label}>{label}</th>)}</tr></thead>
-              <tbody>{preview.products.map((p, i) => (
+              <tbody>{preview.rows.map((p, i) => (
                 <tr key={p.row}>
-                  <td>{p.row}</td><td>{p.name}</td><td>{p.department}</td><td>{p.productGroup || '—'}</td>
+                  <td>{p.row}</td><td>{p.name}</td><td>{p.department}</td>{!service && <td>{p.productGroup || '—'}</td>}
                   <td>{p.classificationType} {p.classificationCode}</td><td>{preview.statuses[i]}</td>
                 </tr>
               ))}</tbody>
             </table>
           </div>
           <p>Identical names in different departments stay separate. Archived and unchanged entries are skipped.</p>
-          {conflict && <p role="alert">A product in the same department has different details. Resolve conflicts and review again.</p>}
+          {conflict && <p role="alert">A {catalog.title.toLowerCase()} in the same department has different details. Resolve conflicts and review again.</p>}
         </>}
         {error && <p role="alert">{error}</p>}
         <div className="customer-form-actions">

@@ -4,6 +4,8 @@ import publicWorker from './worker.dev.js'
 // Match the encoded pathname so the slash in a ticket number stays in one segment.
 const routes = [
   ['GET POST', /^\/api\/products$/],
+  ['POST', /^\/api\/services(?:\/(?:import|search))?$/],
+  ['PUT DELETE', /^\/api\/services\/\d+$/],
   ['POST', /^\/api\/(?:products|customers)\/(?:import|search)$/],
   ['GET', /^\/api\/(?:customers|ticket-number)$/],
   ['PUT DELETE', /^\/api\/(?:products|customers)\/[^/]+$/],

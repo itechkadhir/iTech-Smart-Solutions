@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto'
 import { transaction } from '../recordVersions.js'
 
-export function productFields(data, { read, check }) {
+export function productFields(data, { read, check }, service = false) {
   const department = read(data, 'department', 100).replace(/\s+/g, ' ')
   const productGroup = read(data, 'productGroup', 100)
   const classificationType = read(data, 'classificationType', 3)
   const classificationCode = read(data, 'classificationCode', 8)
   check(department, 'Enter a department.')
+  if (service) check(classificationType === 'SAC' && !productGroup, 'Services require an SAC code and no product group.')
   check(['HSN', 'SAC'].includes(classificationType), 'Choose HSN or SAC.')
   check(/^\d{4}(\d{2}){0,2}$/.test(classificationCode), 'Enter a code of 4, 6 or 8 digits.')
   return { department, productGroup, classificationCode, classificationType }
@@ -14,21 +15,23 @@ export function productFields(data, { read, check }) {
 
 const key = item => JSON.stringify([item.department, item.name]).toLowerCase()
 
-export async function importProducts(db, body, validators) {
+export async function importProducts(db, body, validators, service = false) {
   const { check, read } = validators
-  const { products, confirm } = body ?? {}
-  check(Array.isArray(products) && products.length && products.length <= 5000,
-    'Choose a worksheet with 1 to 5,000 products.')
-  const items = products.map(item => {
+  const table = service ? 'service_catalog' : 'products'
+  const rows = service ? body?.services : body?.products
+  const confirm = body?.confirm
+  check(Array.isArray(rows) && rows.length && rows.length <= 5000,
+    'Choose a worksheet with 1 to 5,000 ' + (service ? 'services.' : 'products.'))
+  const items = rows.map(item => {
     const name = read(item, 'name')
-    check(name, 'A product name is missing.')
-    return { name, ...productFields(item, validators) }
+    check(name, service ? 'A service name is missing.' : 'A product name is missing.')
+    return { name, ...productFields(item, validators, service) }
   })
 
   return transaction(db, async connection => {
     const [existing] = await connection.query(
       `SELECT name, department, productGroup, classificationCode, classificationType, deletedAt, displayOrder
-       FROM products ORDER BY id${confirm ? ' FOR UPDATE' : ''}`,
+       FROM ?? ORDER BY id${confirm ? ' FOR UPDATE' : ''}`, [table],
     )
     const catalog = new Map(existing.map(item => [key(item), item]))
     const inserts = []
@@ -45,16 +48,16 @@ export async function importProducts(db, body, validators) {
       inserts.push(item)
       return 'New'
     })
-    const version = createHash('sha256').update(JSON.stringify([items, statuses])).digest('hex')
+    const version = createHash('sha256').update(service ? 'services:' : '').update(JSON.stringify([items, statuses])).digest('hex')
     if (!confirm) return { statuses, version }
     check(confirm === version, 'The catalog changed. Preview this file again.', 409)
     check(!statuses.includes('Conflict'), 'Resolve conflicting rows before importing.', 409)
     let position = existing.reduce((n, item) => Math.max(n, item.displayOrder), 0)
     if (inserts.length) {
       await connection.query(
-        `INSERT INTO products (name, department, productGroup, classificationCode, classificationType,
+        `INSERT INTO ?? (name, department, productGroup, classificationCode, classificationType,
           description, displayOrder) VALUES ?`,
-        [inserts.map(p => [p.name, p.department, p.productGroup, p.classificationCode,
+        [table, inserts.map(p => [p.name, p.department, p.productGroup, p.classificationCode,
           p.classificationType, '', ++position])],
       )
     }
