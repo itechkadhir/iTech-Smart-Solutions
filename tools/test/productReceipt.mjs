@@ -3,7 +3,8 @@ import { chromium } from 'playwright-core'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
-const { PDFDocument } = createRequire(resolve('../backend/package.json'))('pdf-lib')
+import { readFile } from 'node:fs/promises'
+const { PDFDocument, PDFName } = createRequire(resolve('../backend/package.json'))('pdf-lib')
 
 await stage(async ({ admin, host, serve, hostPool }) => {
   assert.equal((await admin.query('SELECT DATABASE() db'))[0][0].db, 'synthetic')
@@ -39,6 +40,8 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     await page.getByLabel('Actions for ticket ' + ids[0][0], { exact: true }).first().click()
     await page.getByText('View Tickets', { exact: true }).filter({ visible: true }).first().click()
     const open = () => page.getByRole('button', { name: 'Product Receipt', exact: true }).click()
+    const card = page.getByRole('region', { name: 'Saved product receipt' })
+    assert.equal(await card.count(), 0)
     await open()
     const editor = page.locator('.product-receipt')
     await editor.getByLabel('Service engineer name').fill('Demo Engineer')
@@ -51,6 +54,8 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     assert.match(saved.receipt.number, /^PRN-\d{4}-\d{4}\/0001$/)
     assert.equal((await write(before.revision, { action: 'save' })).status, 409)
     await editor.getByLabel('Close', { exact: true }).click()
+    await card.getByText(saved.receipt.number, { exact: true }).waitFor()
+    await card.getByText('Pending', { exact: true }).waitFor()
     await open()
     await editor.getByLabel('Serial number').waitFor()
     assert.equal(await editor.getByLabel('Serial number').inputValue(), '852963741')
@@ -84,6 +89,27 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     assert.ok(final.emailedAt && final.delivery.automatic)
     assert.equal(await editor.getByText('Send email',{exact:true}).count(),0)
     await editor.getByText('Done',{exact:true}).click()
+    await card.getByText('Signed', { exact: true }).waitFor()
+    const download = page.waitForEvent('download')
+    await card.getByRole('button', { name: 'Export PDF' }).click()
+    const file = await download
+    assert.deepEqual(await readFile(await file.path()), pdf)
+    for (const name of ['View Receipt', 'Print']) {
+      const popup = page.waitForEvent('popup')
+      await card.getByRole('button', { name }).click()
+      const viewer = await popup
+      await viewer.waitForURL(/^blob:/, { waitUntil: 'commit' })
+      const bytes = Buffer.from(await page.evaluate(async url =>
+        Array.from(new Uint8Array(await (await fetch(url)).arrayBuffer())), viewer.url()))
+      await viewer.close()
+      if (name === 'View Receipt') assert.deepEqual(bytes, pdf)
+      else {
+        const copy = await PDFDocument.load(bytes)
+        assert.equal(copy.getPageCount(), 6)
+        assert.equal(copy.catalog.get(PDFName.of('OpenAction')).get(PDFName.of('N')).toString(), '/Print')
+      }
+    }
+    console.log('PASS saved receipt card, both signature states, original download, view and print copy')
     await open()
     await editor.getByText(/Email sent/).waitFor()
     await page.setViewportSize({width:1340,height:990})

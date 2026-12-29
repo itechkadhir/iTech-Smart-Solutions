@@ -332,7 +332,10 @@ export default function TicketHistory({
       className="ticket-history view-tickets"
       ref={dialog}
       aria-labelledby="history-title history-customer"
-      onClose={onClose}
+      onClose={event => {
+        // A receipt dialog can close or remount inside this ticket.
+        if (event.target === event.currentTarget) onClose()
+      }}
     >
       <div className="history-header">
         <h2 id="history-title"><HeaderIcon aria-hidden="true" /> View Tickets</h2>

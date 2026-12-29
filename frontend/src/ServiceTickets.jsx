@@ -171,7 +171,7 @@ export default function ServiceTickets({
           customer={historyCustomer}
           onStatusChange={updateTicket}
           onQuote={(ticket, onSaved) => setAction({ mode: 'quote', ticket, onSaved })}
-          onReport={ticket => setAction({ mode: 'report', ticket })}
+          onReport={(ticket, onReportClose) => setAction({ mode: 'report', ticket, onReportClose })}
           onClose={() => {
             setHistoryCustomer(null)
             list.refresh()
@@ -188,7 +188,10 @@ export default function ServiceTickets({
         <ServiceReport
           key={action.ticket.id}
           ticket={action.ticket}
-          onClose={() => setAction(null)}
+          onClose={() => {
+            action.onReportClose?.()
+            setAction(null)
+          }}
         />
       )}
       {active && action?.mode === 'delete' && (
