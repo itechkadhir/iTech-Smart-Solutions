@@ -17,11 +17,12 @@ function clock(value) {
   )
 }
 const field = (text) => ({ text: text || '—', wordBreak: /\S{17}/.test(text) ? 'break-all' : 'normal' })
-function pairs(rows, width = 115) {
+const headerField = (value) => ({ text: wrapIdentifiers(value || '—', /(\S{17,}|[^\s/-]{10,})/u) })
+function pairs(rows, width, format = field) {
   return {
     table: {
       widths: [width, 7, '*'],
-      body: rows.map(([label, value]) => [{ text: label, bold: true }, ':', field(value)]),
+      body: rows.map(([label, value]) => [{ text: label, bold: true }, ':', format(value)]),
     },
     layout: {
       hLineWidth: () => 0,
@@ -264,6 +265,7 @@ export async function challanPdf(d) {
             ...refs,
           ],
           111,
+          headerField,
         ),
         pairs(
           [
@@ -273,6 +275,7 @@ export async function challanPdf(d) {
             ['Delivery Time', clock(d.time)],
           ],
           105,
+          headerField,
         ),
         !d.sale,
       ),

@@ -1,5 +1,5 @@
 import { company, inr } from './quotation.js'
-import { letterhead, money } from './reportDefinition.js'
+import { letterhead, money, wrapIdentifiers } from './reportDefinition.js'
 
 const day = (value) => (value ? value.split('-').reverse().join('/') : '—')
 const label = (text) => ({ text, bold: true, fontSize: 12, decoration: 'underline', marginBottom: 5 })
@@ -16,10 +16,13 @@ const grid = {
   paddingTop: () => 2,
   paddingBottom: () => 2,
 }
-function line(value) {
+function line(value, narrow = false) {
   const text = value || '—'
+  const parts = text.split('₹').flatMap((part, i) => (i ? [rupee, part] : [part]))
+  // Preserve natural breaks in ordinary codes like QT-2026-2027/0124.
+  if (narrow) return { text: parts.flatMap(part => wrapIdentifiers(part, /(\S{18,}|[^\s/-]{10,})/u)) }
   return {
-    text: text.includes('₹') ? text.split('₹').flatMap((part, i) => (i ? [rupee, part] : [part])) : text,
+    text: parts.length === 1 ? text : parts,
     wordBreak: /\S{18}/u.test(text) ? 'break-all' : 'normal',
   }
 }
@@ -66,7 +69,7 @@ function parties(q) {
             {
               table: {
                 widths: [81, 8, '*'],
-                body: details.map(([key, value]) => [key, ':', line(value)]),
+                body: details.map(([key, value]) => [key, ':', line(value, true)]),
               },
               layout: {
                 hLineWidth: () => 0,
@@ -96,7 +99,7 @@ function products(rows) {
   const number = (paise) => ({
     text: inr(paise).replace('₹', ''),
     alignment: 'right',
-    wordBreak: 'break-all',
+    noWrap: true,
   })
   return {
     layout: grid,
@@ -104,12 +107,12 @@ function products(rows) {
     fontSize: 10,
     table: {
       headerRows: 1,
-      widths: [30, '*', 32, 78, 38, 112],
+      widths: [30, '*', 32, { width: 78, elasticWidth: true }, 38, { width: 112, elasticWidth: true }],
       body: [
         labels.map((text) => ({ text, alignment: 'center', bold: true, fillColor: bandFill })),
         ...rows.map((row, i) => [
           { text: String(i + 1), alignment: 'center' },
-          { stack: [line(row.name), ...(row.description ? [line(row.description)] : [])] },
+          { stack: [line(row.name, true), ...(row.description ? [line(row.description, true)] : [])] },
           { text: row.quantity, alignment: 'center', wordBreak: 'break-all' },
           number(row.unit),
           { text: (row.igst || row.sgst + row.cgst) + '%', alignment: 'center' },
@@ -137,13 +140,13 @@ function amounts(totals) {
           fillColor: index => index === lines.length - 1 ? bandFill : panelFill,
         },
         table: {
-          widths: ['*', 99],
+          widths: ['*', { width: 99, elasticWidth: true }],
           body: lines.map(([key, value], i) => {
             const bold = i === lines.length - 1
             const name = bold ? 'Grand Total' : key === 'Taxable amount' ? 'Taxable Amount' : key
             return [
               { text: name, bold },
-              { text: money(value), bold, alignment: 'right', wordBreak: 'break-all' },
+              { text: money(value), bold, alignment: 'right', noWrap: true },
             ]
           }),
         },

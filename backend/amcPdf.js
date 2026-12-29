@@ -2,6 +2,7 @@ import { amountInWords } from '../frontend/src/reportAmounts.js'
 import { amcTotals, period } from '../shared/amc.mjs'
 import { renderReceipt } from './signing/pdf.js'
 import { frame, mark, appendTerms } from './receiptPdf.js'
+import { wrapIdentifiers } from '../frontend/src/reportDefinition.js'
 
 export const termsFile = new URL('./amcTerms.pdf', import.meta.url)
 const money = (n) =>
@@ -42,6 +43,8 @@ function details(title, rows, bold = false) {
 }
 
 function products(items, amounts) {
+  const numeric = (width) => ({ width, elasticWidth: true })
+  const number = (text) => ({ text, alignment: 'center', noWrap: true })
   const header = [
     'S.No.',
     'Description',
@@ -55,25 +58,25 @@ function products(items, amounts) {
     layout: grid,
     table: {
       headerRows: 1,
-      widths: [28, '*', 65, 69, 30, 79],
+      widths: [28, '*', 65, numeric(69), numeric(30), numeric(79)],
       body: [
         header.map((text) => ({ text, bold: true, alignment: 'center' })),
         ...items.map((p, i) => [
           { text: String(i + 1), alignment: 'center' },
-          field(
-            [
-              p.description,
-              p.model && 'Model No.: ' + p.model,
-              p.serial && 'Serial No.: ' + p.serial,
-            ]
-              .filter(Boolean)
-              .join('\n'),
-          ),
-          ...[p.hsn, money(Number(p.rate)), p.quantity, money(amounts[i] / 100)].map((value) => ({
-            ...field(value),
-            alignment: 'center',
-            wordBreak: 'break-all',
-          })),
+          {
+            text: wrapIdentifiers(
+              [
+                p.description,
+                p.model && 'Model No.: ' + p.model,
+                p.serial && 'Serial No.: ' + p.serial,
+              ].filter(Boolean).join('\n') || '—',
+              /(\S{10,})/u,
+            ),
+          },
+          { text: p.hsn || '—', alignment: 'center', wordBreak: 'break-all' },
+          number(money(Number(p.rate))),
+          number(p.quantity),
+          number(money(amounts[i] / 100)),
         ]),
       ],
     },
@@ -219,6 +222,7 @@ export async function amcPdf(d) {
           },
           {
             width: 194,
+            elasticWidth: true,
             layout: grid,
             table: {
               widths: [78, '*'],
@@ -233,7 +237,7 @@ export async function amcPdf(d) {
                   text: [rupee, money(value / 100)],
                   alignment: 'right',
                   bold: i === 3,
-                  wordBreak: 'break-all',
+                  noWrap: true,
                 },
               ]),
             },
