@@ -371,7 +371,7 @@ export default function NewTicket({
   const address = (
     <section className="ticket-section new-ticket-customer">
       <h3 className="full"><ContactRound size={18} /> Address details</h3>
-      {!editing && <CustomerLookup customer={customer} onSelect={selectCustomer} onCallEntry={canSign} />}
+      {!editing && <CustomerLookup customer={customer} onSelect={selectCustomer} onCallEntry={canSign} compactSearch />}
       <label>
         Customer type
         <select

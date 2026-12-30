@@ -260,6 +260,27 @@ async function matrix(page, origin, width, theme) {
     await dialog.waitFor()
     if (label === 'Add Customer View') await dialog.locator('.customer-activity').waitFor()
     await check(label, dialog)
+    if (label === 'New Ticket form') {
+      const search = dialog.getByRole('searchbox', { name: 'Search customers', exact: true })
+      const hint = await search.evaluate(async (input) => {
+        await document.fonts.ready
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+        const style = getComputedStyle(input)
+        const text = getComputedStyle(input, '::placeholder')
+        const ctx = document.createElement('canvas').getContext('2d')
+        ctx.font = text.font || text.fontSize + ' ' + text.fontFamily
+        return {
+          width: input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+          required: ctx.measureText(input.placeholder).width,
+          value: input.placeholder,
+          description: input.getAttribute('aria-description'),
+        }
+      })
+      const full = 'Search customers by name, phone, GST or email'
+      assert.ok(hint.required <= hint.width, 'New Ticket search hint clipped')
+      assert.equal(hint.value, width <= 390 ? 'Search customers' : full)
+      if (hint.value !== full) assert.equal(hint.description, full)
+    }
     stats.dialogs++
     await page.keyboard.press('Tab')
     const within = await dialog.evaluate((el) => {
@@ -372,6 +393,14 @@ async function matrix(page, origin, width, theme) {
         for (const period of ['3-day', 'Day']) {
           await button(area, period).click()
           await check('Calendar ' + period, area)
+          const accent = theme === 'dark' ? 'rgb(139, 227, 194)' : 'rgb(7, 86, 62)'
+          const today = theme === 'dark' ? 'rgb(21, 33, 31)' : 'rgb(247, 251, 249)'
+          for (const selector of ['.bar > button', '.period button[aria-pressed=true]']) {
+            const control = area.locator(selector).first()
+            assert.equal(await control.evaluate((el) => getComputedStyle(el).color), accent, selector)
+          }
+          const header = area.locator('.week-header .current').first()
+          assert.equal(await header.evaluate((el) => getComputedStyle(el).backgroundColor), today)
           assert.equal(await button(area, period).getAttribute('aria-pressed'), 'true')
         }
       }

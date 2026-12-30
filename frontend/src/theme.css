@@ -8,6 +8,9 @@
   --border: light-dark(#dfe7e4, #31443f);
   --outline: light-dark(#cedbd5, #506760);
   --accent: light-dark(#07563e, #8be3c2);
+  /* Resolve Calendar colors before entering the task component's shadow tree. */
+  --calendar-accent: var(--accent);
+  --calendar-today: light-dark(#f7fbf9, #15211f);
   --selected: light-dark(#e3f5ed, #194736);
   --hover: light-dark(#ccebdc, #235b48);
   --track: light-dark(#e4eee9, #30453f);

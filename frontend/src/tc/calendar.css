@@ -1,6 +1,5 @@
 main.calendar-page {
   --axis: 84px;
-  --today: light-dark(#f7fbf9, #15211f);
   --rule: color-mix(in srgb, var(--border) 50%, transparent);
   & .task-panel { overflow: hidden; }
   & :is(.task-panel, .board-content, .calendar-scroll, .schedule-grid) {
@@ -8,7 +7,7 @@ main.calendar-page {
     flex-direction: column;
     flex: 1 0 auto;
   }
-  & .bar { justify-content: flex-start; }
+  & .bar { --accent: var(--calendar-accent); justify-content: flex-start; }
   & .calendar-controls[hidden] { display: none; }
   & .bar > button, & .calendar-controls input[type=date], & .period {
     border: 1px solid var(--outline);
@@ -84,7 +83,7 @@ main.calendar-page {
     letter-spacing: -.6px;
     font-weight: 640;
   }
-  & .current { background: var(--today); }
+  & .current { background: var(--calendar-today); }
   & .current b { background: #07563e; color: white; border-radius: 50%; }
   & .all { padding: 6px 10px; min-height: 42px; }
   & .time-window {

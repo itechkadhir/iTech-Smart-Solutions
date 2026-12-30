@@ -2,7 +2,15 @@
 
 30 December 2026 · Development revision `75b4d73` · Chrome on Windows
 
-## Findings
+## Readability follow-up
+
+Both findings below were fixed. In dark mode, the Calendar now uses the existing theme colors. Across the five tested widths, the measured contrast ratios were 15.26 to 1 for the current weekday, 10.32 to 1 for Today and 6.95 to 1 for the selected period. Both Day and 3-day retained these colors after reload.
+
+New Ticket now shows “Search customers” when space is tight and retains the full search hint for assistive technology. The short hint measured 108 px in 122 px and 192 px of available space on the two phone sizes. A separate check selected and cleared a sample customer to verify the field with the Clear customer button.
+
+The responsive suite now checks the Calendar colors and the New Ticket hint width and description in both themes. The findings and measurements below describe the original baseline.
+
+## Original findings
 
 The ten automated suites passed. A separate visual review and measurements identified two existing readability issues. The automated layout checks do not measure text contrast or the full length of input hints.
 
@@ -36,7 +44,7 @@ These are 844 layout observations across ten runs, including 90 page or catalog-
 
 The local business database was offline when the initial backup was attempted. It was left stopped. No fresh business database comparison was available. The tests used disposable MariaDB databases, synthetic customers, tickets and documents, and local Worker simulation. No real mail was sent. No production deployment, tunnel change or business database write was part of P5-D.
 
-The responsive run used emulated viewports. It did not verify physical devices, native mobile keyboards, iOS Safari, every operating system dropdown or every possible combination of data. The visual spot check covered Ticket History, New Ticket and Calendar at 320, 390 and 768 px. The two issues above remain open.
+The responsive run used emulated viewports. It did not verify physical devices, native mobile keyboards, iOS Safari, every operating system dropdown or every possible combination of data. The visual spot check covered Ticket History, New Ticket and Calendar at 320, 390 and 768 px. The follow-up above covers both issues.
 
 ## Repeat
 

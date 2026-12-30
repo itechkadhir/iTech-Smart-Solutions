@@ -84,7 +84,7 @@ function CustomerMatches({ term, onSelect, options, onChange, onCallEntry }) {
   )
 }
 
-export default function CustomerLookup({ customer, onSelect, onCallEntry }) {
+export default function CustomerLookup({ customer, onSelect, onCallEntry, compactSearch }) {
   const [query, setQuery] = useState('')
   const [options, setOptions] = useState({})
   const term = query.trim().toLowerCase()
@@ -99,7 +99,7 @@ export default function CustomerLookup({ customer, onSelect, onCallEntry }) {
       {onCallEntry && <strong className="lookup-caption">Search customer</strong>}
       <div className="line">
         <DirectorySearch label="Search customers" value={query} onChange={setQuery}
-          placeholder="Search customers by name, phone, GST or email" />
+          placeholder="Search customers by name, phone, GST or email" compact={compactSearch} />
         {customer && (
           <button type="button" className="secondary" onClick={() => choose(null)}>
             Clear customer
