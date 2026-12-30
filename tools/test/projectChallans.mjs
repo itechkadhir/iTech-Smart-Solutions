@@ -15,12 +15,15 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     (?, 'C1','Apex Systems Pvt. Ltd.','Arun Kumar','9876543210','test@example.invalid',
     '24, Lake Road, Velachery, Chennai 600042','IT','Normal','Project','','','','CCTV Installation',NOW(),'Pending')`, [id])
   for (const [number, customer] of [['QT-0025','C1'], ['QT-OTHER','C2']]) {
-    const quote = { number, ticketId: id, ticketCustomer: customer, name: 'Apex Systems Pvt. Ltd.',
-      items: [{ name: '4 MP Dome Camera', id: 'camera', quantity: '10', price: '3500' }] }
+    const quote = { number, response: 'Accepted', ticketId: id, ticketCustomer: customer, name: 'Apex Systems Pvt. Ltd.',
+      items: [{ name: '4 MP Dome Camera', id: 'camera', hsn: '8525', quantity: '10', price: '3500' }] }
     await admin.execute("INSERT INTO quotation_records (id,quoteNumber,details,searchText) VALUES (UUID(),?,?,'')",
       [number, JSON.stringify(quote)])
   }
   await migrateQuotationLinks(admin)
+  await admin.execute(`INSERT INTO service_reports (ticketId,details)
+    SELECT ?, JSON_OBJECT('acceptedQuote', JSON_OBJECT('id',id,'number',quoteNumber))
+    FROM quotation_records WHERE quoteNumber='QT-0025'`, [id])
   const path = origin + '/api/tickets/' + encodeURIComponent(id) + '/challan'
   const read = () => fetch(path).then(r => r.json())
   const pdf = async state => {
@@ -160,7 +163,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     await editor.getByLabel('Delivery date').fill('2026-12-28')
     await editor.getByLabel('Deliver now').fill('2')
     await editor.getByLabel('Delivery person', { exact: true }).fill('Ravi Kumar')
-    await editor.getByLabel('HSN').fill('8525')
+    assert.equal(await editor.getByLabel('HSN').inputValue(), '8525')
     await editor.getByLabel('Order reference').fill('PO-1042')
     await editor.getByLabel('Vehicle number').fill('TN 09 AB 2451')
     await editor.getByLabel('Serial numbers').fill('CAM-007, CAM-008')

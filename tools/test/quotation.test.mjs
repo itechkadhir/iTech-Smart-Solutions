@@ -47,12 +47,14 @@ test('mixed rates, zero tax and discounted lines', () => {
 
 test('quotation PDF shows each gross amount before the quotation discount', () => {
   const q = { ...newQuotation(), discount: '100', items: [
-    item('1000', 2), { ...item('', 3, 18, 0), inclusiveAmount: '100.01' }, item('50', 1, 0, 0),
+    { ...item('1000', 2), hsn: '01234567' }, { ...item('', 3, 18, 0), inclusiveAmount: '100.01' }, item('50', 1, 0, 0),
   ] }
   const rows = quotationDefinition(q, quoteTotals(q), {}).content[4].table.body
   assert.equal(rows[0].at(-1).text.join('').includes('Amount incl. GST'), true)
   assert.deepEqual(rows.slice(1).map(row => row.at(-1).text), ['2,360.00', '100.01', '50.00'])
-  assert.equal(rows[1][3].text, '1,000.00')
+  assert.equal(rows[0][2].text, 'HSN Code')
+  assert.deepEqual(rows.slice(1).map(row => row[2].text), ['01234567', '', ''])
+  assert.equal(rows[1][4].text, '1,000.00')
 })
 
 test('quotation PDF shows references, black text and tax split without designation', () => {
@@ -63,7 +65,12 @@ test('quotation PDF shows references, black text and tax split without designati
   const [customer, , details] = content[2].table.body[0]
   assert.equal(customer.fillColor, '#f1f6fc')
   assert.equal(details.fillColor, customer.fillColor)
-  assert.ok(content[4].table.body[0].every(cell => cell.fillColor === '#c3daf1'))
+  assert.ok(content[4].table.body[0].every(cell => cell.fillColor === '#1e4569' && cell.color === 'white'))
+  const legacy = structuredClone(q)
+  delete legacy.items[0].hsn
+  const original = quotationDefinition(legacy, quoteTotals(legacy), {}).content[4].table.body[0]
+  assert.equal(original.length, 6)
+  assert.ok(original.every(cell => cell.fillColor === '#c3daf1'))
   const summary = content[5].columns[1]
   assert.equal(summary.layout.fillColor(summary.table.body.length - 1), '#c3daf1')
   for (const { layout } of [content[2], content[4], summary]) {

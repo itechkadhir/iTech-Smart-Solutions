@@ -1,3 +1,4 @@
+import { productHeader, quotationColors } from '../frontend/src/quotationDefinition.js'
 import { productDescription } from '../shared/recordOptions.mjs'
 import { letterhead, wrapIdentifiers } from '../frontend/src/reportDefinition.js'
 import { amountInWords } from '../frontend/src/reportAmounts.js'
@@ -48,12 +49,13 @@ function products(d) {
   const header = d.sale
     ? ['S.No.', 'Description', 'HSN Code', ['Rate (', rupee, ')'], 'Qty', ['Amount (', rupee, ')']]
     : ['S.No.', 'Product Description', 'Serial Number', 'Qty', 'Accessories Returned']
-  const body = [header.map((text) => ({ text, bold: true, alignment: 'center' }))]
+  const quoted = d.sale && d.quotation
+  const body = [header.map((text) => ({ text, bold: true, alignment: 'center', ...(quoted && productHeader) }))]
   d.items.forEach((p, i) => {
     const description = productDescription(p) + (d.sale && p.serial ? '\nS/N: ' + p.serial : '')
     const values = d.sale
       ? [
-          { ...centered(p.hsn), wordBreak: 'break-all' },
+          { text: p.hsn ?? '', alignment: 'center', wordBreak: 'break-all' },
           number(money.format(p.rate)),
           number(p.quantity),
           number(fromPaise(p.amount)),
@@ -67,7 +69,8 @@ function products(d) {
   })
   if (d.sale)
     body.push([
-      { text: ['Total: ', rupee, fromPaise(d.total)], bold: true, alignment: 'right', colSpan: 6 },
+      { text: ['Total: ', rupee, fromPaise(d.total)], bold: true, alignment: 'right', colSpan: 6,
+        ...(quoted && { fillColor: quotationColors.bandFill }) },
       '',
       '',
       '',
@@ -78,6 +81,7 @@ function products(d) {
     margin: [0, 11, 0, 7],
     table: { headerRows: 1, widths, body },
     layout: {
+      ...(quoted && { hLineColor: () => quotationColors.border, vLineColor: () => quotationColors.border }),
       hLineWidth: () => 0.65,
       vLineWidth: () => 0.65,
       paddingTop: () => 3,

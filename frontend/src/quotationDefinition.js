@@ -6,6 +6,7 @@ const label = (text) => ({ text, bold: true, fontSize: 12, decoration: 'underlin
 const rupee = { text: '₹', font: 'Currency' }
 export const quotationColors = { panelFill: '#f1f6fc', bandFill: '#c3daf1', border: '#799aba' }
 const { panelFill, bandFill, border } = quotationColors
+export const productHeader = { fillColor: '#1e4569', color: 'white' }
 const grid = {
   hLineWidth: () => 0.65,
   vLineWidth: () => 0.65,
@@ -88,9 +89,12 @@ function parties(q) {
 }
 
 function products(rows) {
+  // Preserve the original layout for documents issued before HSN capture.
+  const showHsn = rows.some(row => row.hsn !== undefined)
   const labels = [
     'S.No.',
     'Product Description',
+    ...(showHsn ? ['HSN Code'] : []),
     'Qty',
     ['Unit Price (', rupee, ')'],
     'GST',
@@ -107,12 +111,14 @@ function products(rows) {
     fontSize: 10,
     table: {
       headerRows: 1,
-      widths: [30, '*', 32, { width: 78, elasticWidth: true }, 38, { width: 112, elasticWidth: true }],
+      widths: [30, '*', ...(showHsn ? [54] : []), 32, { width: 78, elasticWidth: true }, 38, { width: 112, elasticWidth: true }],
       body: [
-        labels.map((text) => ({ text, alignment: 'center', bold: true, fillColor: bandFill })),
+        labels.map((text) => ({ text, alignment: 'center', bold: true,
+          ...(showHsn ? productHeader : { fillColor: bandFill }) })),
         ...rows.map((row, i) => [
           { text: String(i + 1), alignment: 'center' },
           { stack: [line(row.brand ? row.brand + ' ' + row.name : row.name, true), ...(row.description ? [line(row.description, true)] : [])] },
+          ...(showHsn ? [{ text: row.hsn ?? '', alignment: 'center', noWrap: true }] : []),
           { text: row.quantity, alignment: 'center', wordBreak: 'break-all' },
           number(row.unit),
           { text: (row.igst || row.sgst + row.cgst) + '%', alignment: 'center' },

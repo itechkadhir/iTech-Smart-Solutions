@@ -7,7 +7,7 @@ import { financialYear } from './ticketRequests.js'
 import { check, decode, text, validateInk } from './signing/validation.js'
 import { challanPdf, termsFile } from './challanPdf.js'
 import { projectChallans } from './projectChallans.js'
-import { challanQuotations } from './quotationLinks.js'
+import { challanQuotation } from './quotationLinks.js'
 
 async function nextNumber(db) {
   const year = financialYear()
@@ -56,8 +56,7 @@ async function defaults(db, ticket, sale, products) {
   const { id, customer: key } = ticket
   const d = handover(ticket, sale, products)
   if (sale) {
-    const [record] = await challanQuotations(db, id, true)
-    const quote = record && decode(record.details)
+    const quote = (await challanQuotation(db, id, true))?.quote
     d.quotation = quote?.number || ''
     d.order = ''
     if (quote?.items?.length)
@@ -66,7 +65,7 @@ async function defaults(db, ticket, sale, products) {
         description: [p.name, p.description].filter(Boolean).join(' · '),
         quantity: p.quantity,
         rate: p.price,
-        hsn: '',
+        hsn: p.hsn ?? '',
         serial: '',
       }))
   } else {

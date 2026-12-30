@@ -19,6 +19,7 @@
     "test:signing-terms": "npm --prefix ../frontend run build:signing && node test/signingTerms.mjs && node test/signing.mjs",
     "test:ticket-integrity": "node test/ticketCharges.mjs && node test/exactTicket.mjs && node test/quotationIdentity.mjs",
     "test:amc-coverage": "node test/amcSync.mjs && node test/amcRenewalProtection.mjs",
+    "test:quotation-hsn": "node test/quotationHsn.mjs && node test/quotationResponse.mjs && node test/projectChallans.mjs && node test/deliveryChallan.mjs",
     "test:quotation-accuracy": "node --test test/quotation.test.mjs test/quotationAccuracy.test.mjs test/quotationBoundaries.test.mjs && node test/quotationAccuracy.mjs && node test/quotationEmail.mjs",
     "test:customer-import": "node --test ../frontend/test/customerWorkbook.test.js ../backend/test/customerLookup.test.js && node test/customerImportAccuracy.mjs && node test/customerWorkbook.mjs",
     "test:approval-protection": "npm --prefix ../frontend run build:signing && node test/approvalProtection.mjs",

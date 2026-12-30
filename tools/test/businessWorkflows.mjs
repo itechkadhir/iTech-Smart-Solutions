@@ -202,9 +202,14 @@ async function checkDocuments(view, record) {
     await region(view, 'Saved product receipt').getByText(receipt, { exact: true }).waitFor()
     await region(view, 'Saved service report').getByText(record.id, { exact: true }).waitFor()
   } else {
-    assert.equal(await region(view, 'Saved service report').count(), 0)
+    if (type === 'Project') {
+      await region(view, 'Saved service report').getByText('View Report').waitFor()
+      await button(view, 'Service Report').waitFor()
+    } else {
+      assert.equal(await region(view, 'Saved service report').count(), 0)
+      assert.equal(await button(view, 'Service Report').count(), 0)
+    }
     assert.equal(await region(view, 'Saved product receipt').count(), 0)
-    assert.equal(await button(view, 'Service Report').count(), 0)
     assert.equal(await button(view, 'Product Receipt').count(), 0)
   }
 }
@@ -223,6 +228,18 @@ async function createDocuments(page, origin, admin, type, records) {
   const view = await openTicket(page, id)
   const number = 'P5A-' + (records.length + 1)
   await quote(page, view, id, number)
+  if (type === 'Sales' || type === 'Project') {
+    // Simulate prior dispatch in this disposable database, then use the real acceptance API.
+    const [[row]] = await admin.execute('SELECT id FROM quotation_records WHERE quoteNumber=?', [number])
+    const signature = { sealed: false, strokes: [[[10, 10], [50, 80], [150, 10]]] }
+    await admin.execute(`UPDATE quotation_records SET details=JSON_SET(details,'$.emailedAt',?,
+      '$.signature',JSON_EXTRACT(?,'$'),'$.signer','Test') WHERE id=?`,
+      [new Date().toISOString(), JSON.stringify(signature), row.id])
+    await region(view, 'Linked quotations').getByText('View Quotation').click()
+    const drawer = page.locator('.ticket-quotes')
+    await button(drawer, 'Accept Quotation').click()
+    await drawer.waitFor({ state: 'hidden' })
+  }
   if (isService(type)) await serviceDocuments(page, view, type)
   await deliver(page, view, type, number)
   const table = type === 'Project' ? 'project_delivery_challans' : 'delivery_challans'

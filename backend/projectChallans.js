@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { challanQuotations } from './quotationLinks.js'
+import { challanQuotation } from './quotationLinks.js'
 import { check, decode, digest } from './signing/validation.js'
 import { challanPdf } from './challanPdf.js'
 
@@ -8,20 +8,17 @@ const stale = 'Project deliveries or quotation details changed. Reopen the chall
 const manualKey = (description, quoteId = '') =>
   'manual-' + hash([quoteId, description.trim().replace(/\s+/g, ' ').toLowerCase()])
 
-async function quotations(db, ticket) {
-  const records = await challanQuotations(db, ticket.id)
-  const result = []
-  for (const row of records) {
-    const q = decode(row.details)
-    const items = q.items.map((item, index) => ({
-      line: row.id + '/' + (item.id || index),
-      ...(item.brand && { brand: item.brand }),
-      description: [item.name, item.description].filter(Boolean).join(' · '),
-      ordered: Number(item.quantity), rate: Number(item.price).toFixed(2), hsn: '', serial: '',
-    }))
-    result.push({ id: row.id, number: q.number, items, version: hash([q.number, items]) })
-  }
-  return result
+async function quotations(db, ticket, savedId) {
+  const record = await challanQuotation(db, ticket.id, false, savedId)
+  if (!record) return []
+  const { id, quote } = record
+  const items = quote.items.map((item, index) => ({
+    line: id + '/' + (item.id || index),
+    ...(item.brand && { brand: item.brand }),
+    description: [item.name, item.description].filter(Boolean).join(' · '),
+    ordered: Number(item.quantity), rate: Number(item.price).toFixed(2), hsn: item.hsn ?? '', serial: '',
+  }))
+  return [{ id, number: quote.number, items, version: hash([quote.number, items]) }]
 }
 
 function progress(rows, quotes) {
@@ -109,7 +106,7 @@ export async function projectChallans(db, ticket, req, pdf, { handover, edit, si
     const [[row]] = await db.execute('SELECT signedPdf FROM project_delivery_challans WHERE id=?', [key])
     return { ...saved, pdf: row.signedPdf }
   }
-  const quotes = await quotations(db, ticket)
+  const quotes = await quotations(db, ticket, saved?.challan.quoteId || null)
   const totals = progress(rows, quotes)
   const base = { ...handover(ticket, true, []), project: ticket.issue?.trim().split(/\r?\n/)[0].slice(0, 160) || 'Project',
     quotation: '', quoteId: '', order: '' }

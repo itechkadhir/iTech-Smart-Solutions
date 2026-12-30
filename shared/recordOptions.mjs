@@ -68,6 +68,12 @@ export function quotationReportType(requestType) {
   if (requestLabel(requestType) === 'Project') return 'Project'
 }
 
+// Sales keeps its existing edit/resend flow until a response or revision
+// needs preserving. Never replace an accepted issue in place.
+export function requiresQuotationRevision(quote, { reportType, sale }) {
+  return Boolean(quote.emailedAt && (reportType || (sale && (quote.response || quote.series || quote.deliveryAcceptedNumber))))
+}
+
 // Reports store the full AMC name even though both forms display "AMC".
 export function reportServiceType(requestType) {
   if (requestType === 'AMC') return 'Annual Maintenance Contract'

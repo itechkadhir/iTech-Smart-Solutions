@@ -42,7 +42,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
   const quote = {
     reference: ids[3][0],
     name: 'Demo Company',
-    number: 'Q-0001',
+    number: 'Q-0001', response: 'Accepted', deliveryAcceptedNumber: 'Q-0001',
     items: [{ name: 'Printer', description: 'Colour', quantity: '3', price: '125.25' }],
   }
   await admin.query(

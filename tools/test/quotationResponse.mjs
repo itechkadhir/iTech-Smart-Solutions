@@ -42,7 +42,7 @@ for (const requestType of ['Service request', 'Project']) await stage(async ({ a
   const signature = { sealed: true, strokes: [[[10, 10], [50, 80], [150, 10]]] }
   const quote = { ...newQuotation(), ticketId, ticketCustomer: 'C1', name: 'Sample',
     email: 'test@example.invalid', signer: 'Demo', signature, number: 'QT-001', discount: '100',
-    items: [{ ...newItem(), name: 'Display', brand: 'HP', price: '4500' },
+    items: [{ ...newItem(), name: 'Display', brand: 'HP', price: '4500', hsn: '01234567' },
       { ...newItem(), name: 'Cable', quantity: '3', price: '100.01', sgst: 0, cgst: 0, igst: 18 }] }
   const id = quote.id
   const email = async (revision, quoteId = id) => {
@@ -87,6 +87,7 @@ for (const requestType of ['Service request', 'Project']) await stage(async ({ a
   assert.equal((await respond(1, 'Accepted')).status, 409)
   const original = structuredClone(quote)
   quote.items[0].price = '4200'
+  quote.items[0].hsn = '1234'
   quote.items[1].name = 'Different cable'
   quote.discount = '50'
   quote.number = 'QT-001-R1'
@@ -153,7 +154,10 @@ for (const requestType of ['Service request', 'Project']) await stage(async ({ a
       }
       await page.goto(origin + '/#quotation')
       await page.reload()
-      console.log('PASS Project ticket report appears only after accepting a linked issue')
+      const dc = await ok(await fetch(origin + '/api/tickets/' + encodeURIComponent(ticketId) + '/challan'))
+      assert.deepEqual(dc.quotes.map(q => q.number), ['QT-001'])
+      assert.deepEqual(dc.quotes[0].items.map(p => [p.hsn, p.rate]), [['01234567','4500.00'],['','100.01']])
+      console.log('PASS Project ticket report and challan use the exact accepted issue')
     } else {
       await originalButton.click()
       await page.getByText(/QT-001 · Accepted · Service Report updated/).waitFor()

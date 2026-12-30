@@ -126,9 +126,10 @@ function Product({ item, index, products, update, remove }) {
           <input maxLength={255} value={item.brand ?? ''} onChange={e => update({ brand: e.target.value })} />
         </label>
         <ProductSearch label="Product name" allowCustom required options={products} value={item.name}
-          onChange={(name, product) => update({ name, brand: item.brand || product?.brand || '' })} />
-        <label className="full">Description<input aria-label="Description" placeholder="Description or specification" maxLength={1000}
+          onChange={(name, product) => update({ name, brand: item.brand || product?.brand || '', hsn: product?.hsn ?? '' })} />
+        <label className={item.hsn ? '' : 'full'}>Description<input aria-label="Description" placeholder="Description or specification" maxLength={1000}
           value={item.description} onChange={e => update({ description: e.target.value })} /></label>
+        {item.hsn && <label>HSN Code<input value={item.hsn} readOnly /></label>}
       </div>
       <label>Qty<input type="number" required min="1" step="1" value={item.quantity}
         onChange={e => changePricing({ quantity: e.target.value })} /></label>
@@ -184,7 +185,7 @@ export default function Quotation({ active, ticket, onClose, source, target }) {
   const [dirty, setDirty] = useState(target === 'add')
   const [notice, setNotice] = useState('')
   const [autofilled, setAutofilled] = useState(Boolean(ticket))
-  const catalog = useRead('/products', { enabled: active && Boolean(draft) })
+  const catalog = useRead('/products?view=quotation', { enabled: active && Boolean(draft) })
   useUnloadWarning(Boolean(draft && dirty))
   useLayoutEffect(() => {
     if (target == null) return

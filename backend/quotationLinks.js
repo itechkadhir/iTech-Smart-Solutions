@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { decode } from './signing/validation.js'
 
 // The ticket number is editable. Only the identity table follows renames.
 // The original number/date stay with the issued quotation.
@@ -29,14 +30,25 @@ export async function linkedQuotationKeys(db, ids, earlier) {
   return rows
 }
 
-export async function challanQuotations(db, ticketId, latestOnly = false) {
-  const [rows] = await db.execute(
-    `SELECT q.id, q.details FROM quotation_records q ${identity}
+// Sales has no service report. Keep its acceptance on the quotation series.
+// For a project, the report identifies the exact accepted issue, including older revisions.
+export const salesAcceptance = "JSON_VALUE(q.details,'$.deliveryAcceptedNumber')"
+export async function challanQuotation(db, ticketId, sale, savedId = null) {
+  const number = sale ? salesAcceptance : "JSON_VALUE(s.details,'$.acceptedQuote.number')"
+  const [[row]] = await db.execute(
+    `SELECT q.id, q.details, ${number} AS acceptedNumber FROM quotation_records q ${identity}
      JOIN tickets t ON t.id=i.ticketId AND ${sameCustomer}
-     WHERE i.ticketId=? AND q.revision>0 ORDER BY q.updatedAt DESC, q.id` +
-       (latestOnly ? ' LIMIT 1' : ''), [ticketId],
+     ${sale ? '' : "LEFT JOIN service_reports s ON s.ticketId=t.id AND JSON_VALUE(s.details,'$.acceptedQuote.id')=q.id"}
+     WHERE i.ticketId=? AND q.revision>0 AND (${number} IS NOT NULL OR q.id=?)
+     ORDER BY acceptedNumber IS NOT NULL DESC LIMIT 1`, [ticketId, savedId],
   )
-  return rows
+  if (!row) return null
+  const quote = decode(row.details)
+  // A pre-existing project draft can still finish its original handover.
+  if (!row.acceptedNumber && row.id === savedId) return { id: row.id, quote }
+  const issue = [quote, ...(quote.earlierVersions ?? [])].find(item =>
+    item.number === row.acceptedNumber && item.response === 'Accepted')
+  return issue ? { id: row.id, quote: issue } : null
 }
 
 const changed = 'The ticket or its customer changed. Unlink or select the ticket again.'

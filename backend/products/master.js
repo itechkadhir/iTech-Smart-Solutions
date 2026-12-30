@@ -24,8 +24,10 @@ export function registerCatalog(app, db, { check, read }) {
       return res.json({ products })
     }
     const master = req.query.view === 'master'
+    const quotation = req.query.view === 'quotation'
     const [products] = await db.query(`
       SELECT id, name, brand
+        ${quotation ? ", CASE WHEN classificationType = 'HSN' THEN classificationCode END AS hsn" : ''}
         ${master ? ', description, displayOrder, active, createdAt, updatedAt, classificationCode, classificationType, department, productGroup' : ', department'}
       FROM products WHERE deletedAt IS NULL
         ${master ? '' : 'AND active = 1'}

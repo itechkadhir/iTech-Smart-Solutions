@@ -11,7 +11,7 @@ export const company = [
 ]
 
 export function newItem() {
-  return { id: crypto.randomUUID(), name: '', description: '', quantity: '1', price: '', sgst: 9, cgst: 9 }
+  return { id: crypto.randomUUID(), name: '', description: '', hsn: '', quantity: '1', price: '', sgst: 9, cgst: 9 }
 }
 
 export function newQuotation() {

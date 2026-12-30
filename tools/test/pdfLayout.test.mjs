@@ -49,9 +49,9 @@ function checkLine(items, label, ...amounts) {
 test('quotation keeps wide references, product text and the table inside the border', async () => {
   const wide = 'W'.repeat(16)
   const number = 'Q' + wide, reference = 'R' + wide, description = 'W' + wide
-  const item = { ...product, name: 'P' + wide, description }
+  const item = { ...product, name: 'P' + wide, description, hsn: '01234567' }
   await inspect(await renderQuotation({ ...quote, number, reference, items: [item] }),
-    [number, reference, item.name, description])
+    [number, reference, item.name, description, item.hsn])
 })
 
 for (const kind of ['After Service', 'New Product', 'Project']) {
@@ -71,7 +71,7 @@ for (const kind of ['After Service', 'New Product', 'Project']) {
 
 test('quotation keeps large prices, taxes and totals on their own rows', async () => {
   const items = await inspect(await renderQuotation({
-    ...quote, items: [{ ...product, price: '749999999925.00' }],
+    ...quote, items: [{ ...product, hsn: '85044010', price: '749999999925.00' }],
   }))
   checkLine(items, 'Printer', '7,49,99,99,99,925.00', '8,84,99,99,99,911.50')
   checkLine(items, 'Subtotal', '₹7,49,99,99,99,925.00')

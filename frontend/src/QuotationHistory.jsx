@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Download, Eye, FileText, Mail, Pencil, Plus, Printer, Trash2 } from 'lucide-react'
+import { requiresQuotationRevision } from '../../shared/recordOptions.mjs'
 import { formatTotals } from './reportAmounts.js'
 import QuotationEmail from './QuotationEmail.jsx'
 import { Box, CalendarDays, ChevronDown, History, IndianRupee, MapPin, X } from 'lucide-react'
@@ -70,7 +71,7 @@ function TicketQuotations({ selection, busy: working, error, onOutput, onClose, 
         body: JSON.stringify({ id: quote.id, revision, response, number: quote.number,
           expectedAccepted: accepted ? { id: accepted.id, number: accepted.number } : null }),
       })
-      onResponded(quote.number + ' · ' + response + (response === 'Accepted' ? ' · Service Report updated.' : ''))
+      onResponded(quote.number + ' · ' + response + (response === 'Accepted' && data.reportType ? ' · Service Report updated.' : ''))
     } catch (reason) {
       setFailure(reason.message)
       dialog.current.querySelector('.history-list').scrollTop = 0
@@ -83,7 +84,7 @@ function TicketQuotations({ selection, busy: working, error, onOutput, onClose, 
     setFailure('')
     if (accepted) setCandidate(record)
     else if (window.confirm('Accept ' + record.quote.number + ' for ' + quoteTotals(record.quote).total +
-      '? This replaces the unsigned Service Report charges on this ticket.')) respond(record, 'Accepted')
+      (data.sale ? '? New delivery challans will use these products.' : '? This replaces the unsigned Service Report charges on this ticket.'))) respond(record, 'Accepted')
   }
 
   function toggleChange() {
@@ -112,7 +113,8 @@ function TicketQuotations({ selection, busy: working, error, onOutput, onClose, 
             {data.signed && data.reportType && <p>This Service Report is signed. Its charges are locked.</p>}
             {changing && <div className="switch-note">
               <div><b>Change accepted quotation</b>
-                <small>Select a sent quotation. The Service Report will update only after you confirm the change.</small></div>
+                <small>{data.sale ? 'Select a sent quotation for the next delivery challan.' :
+                  'Select a sent quotation. The Service Report will update only after you confirm the change.'}</small></div>
               <button type="button" className="secondary" disabled={busy} onClick={toggleChange}>Cancel</button>
             </div>}
             {error && <p role="alert">{error}</p>}
@@ -133,7 +135,8 @@ function TicketQuotations({ selection, busy: working, error, onOutput, onClose, 
             <span>Current quotation</span><b>{accepted.number}</b><b>{quoteTotals(accepted).total}</b>
             <span>New quotation</span><b>{candidate.quote.number}</b><b>{quoteTotals(candidate.quote).total}</b>
           </div>
-          <p>This replaces the Service Report charges, including any products added or edited in the report.</p>
+          <p>{data.sale ? 'New delivery challans will use this quotation. Saved challans will stay unchanged.' :
+            'This replaces the Service Report charges, including any products added or edited in the report.'}</p>
           {failure && <p role="alert">{failure}</p>}
           <div className="actions">
             <button type="button" className="secondary" data-initial-focus disabled={busy}
@@ -154,13 +157,16 @@ function TicketQuote({ record, ticket, initial, busy, onOutput, onEmail, onActio
   const quote = record.legacy ? earlierDraft(record.quote) : record.quote
   const totals = quoteTotals(quote)
   const sent = Boolean(quote.emailedAt)
+  const supportsResponse = ticket.reportType || ticket.sale
+  const revise = requiresQuotationRevision(quote, ticket)
   const status = accepted ? 'Accepted' : quote.response === 'Accepted' ? 'Superseded' :
-    quote.response || (sent ? ticket.reportType ? 'Pending' : 'Sent' : 'Draft')
+    quote.response || (sent ? supportsResponse ? 'Pending' : 'Sent' : 'Draft')
   const charges = ticket.reportType && quoteTotals(quote, true)
   const amounts = charges && !charges.error && formatTotals(charges.basePaise, charges.taxPaise, ticket.advance)
   const selection = { quote, totals, revision, link, archived }
-  const eligible = ticket.reportType && sent && quote.signature && !accepted
-  const locked = busy || ticket.signed || ticket.archived
+  const eligible = supportsResponse && sent && quote.signature && !accepted
+  const locked = busy || (!ticket.sale && ticket.signed) || ticket.archived
+  const canAccept = ticket.sale ? !totals.error : Boolean(amounts)
   const [open, setOpen] = useState(initial)
   const [more, setMore] = useState(false)
   return (
@@ -173,9 +179,9 @@ function TicketQuote({ record, ticket, initial, busy, onOutput, onEmail, onActio
         <b>{totals.total}</b>
         {changing && (eligible ?
           <button type="button" className={'quote-select ' + (open ? 'primary' : 'secondary')}
-            disabled={locked || !amounts} onClick={event => { event.preventDefault(); onSelect(record) }}>
+            disabled={locked || !canAccept} onClick={event => { event.preventDefault(); onSelect(record) }}>
             Select This Quotation
-          </button> : <span className="quote-select">{accepted ? 'Used in Service Report' : 'Unavailable'}</span>)}
+          </button> : <span className="quote-select">{accepted ? ticket.sale ? 'Accepted' : 'Used in Service Report' : 'Unavailable'}</span>)}
         <ChevronDown className="history-chevron" size={18} />
       </summary>
       {open && <div className="quote-body">
@@ -190,22 +196,22 @@ function TicketQuote({ record, ticket, initial, busy, onOutput, onEmail, onActio
         </div>
         {totals.error ? <p role="alert">{totals.error}</p> : <>
           <table>
-            <thead><tr><th>Product / Service</th><th>Qty</th><th>Unit price</th><th>Amount</th></tr></thead>
+            <thead><tr><th>Product / Service</th><th>HSN Code</th><th>Qty</th><th>Unit price</th><th>Amount</th></tr></thead>
             <tbody>{totals.rows.map((item, i) => <tr key={item.id ?? i}>
               <td>{[item.brand, item.name].filter(Boolean).join(' ')}
                 {item.description && <small>{item.description}</small>}
                 <small>{item.igst ? 'IGST 18%' : 'SGST ' + item.sgst + '% · CGST ' + item.cgst + '%'} · {inr(item.gross)} incl. tax</small>
               </td>
-              <td>{item.quantity}</td><td>{inr(item.unit)}{item.inclusive && <small>{'₹' + item.price} incl. tax</small>}</td>
+              <td>{item.hsn ?? ''}</td><td>{item.quantity}</td><td>{inr(item.unit)}{item.inclusive && <small>{'₹' + item.price} incl. tax</small>}</td>
               <td>{inr(item.amount)}</td>
             </tr>)}</tbody>
           </table>
           <div className="quote-breakdown">{totals.summary.map(([label, value]) =>
             <span key={label}>{label} <b>{value}</b></span>)}</div>
         </>}
-        {amounts && (accepted || sent) && <div className="quote-balance">
-          <b>{accepted ? '✓ Accepted · Used in Service Report' : changing ? 'If selected' : 'If accepted'}</b>
-          <span>{amounts.advance && 'Advance ' + amounts.advance + ' · '}Balance <strong>{amounts.balance || amounts.total}</strong></span>
+        {((ticket.sale && accepted && !changing) || (amounts && (accepted || sent))) && <div className="quote-balance">
+          <b>{ticket.sale ? '✓ Accepted' : accepted ? '✓ Accepted · Used in Service Report' : changing ? 'If selected' : 'If accepted'}</b>
+          {amounts && <span>{amounts.advance && 'Advance ' + amounts.advance + ' · '}Balance <strong>{amounts.balance || amounts.total}</strong></span>}
           {accepted && !changing && <button type="button" className="secondary" disabled={locked ||
             !ticket.rows.some(row => !row.accepted && row.quote.emailedAt && row.quote.signature)}
             onClick={onChange}>Change Quotation</button>}
@@ -216,8 +222,8 @@ function TicketQuote({ record, ticket, initial, busy, onOutput, onEmail, onActio
           {!archived && <button type="button" className="secondary" disabled={busy} onClick={() => onEmail(selection)}>Send Email</button>}
           {onAction && !archived && <>
             <button type="button" className="secondary" disabled={busy}
-              onClick={() => onAction({ ...selection, mode: ticket.reportType && sent ? 'revise' : 'edit' })}>
-              {ticket.reportType && sent ? 'Revise Quotation' : 'Edit'}</button>
+              onClick={() => onAction({ ...selection, mode: revise ? 'revise' : 'edit' })}>
+              {revise ? 'Revise Quotation' : 'Edit'}</button>
             {!quote.issue && !accepted && <button type="button" className="secondary" disabled={busy}
               onClick={() => onAction({ ...selection, mode: 'delete' })}>Delete</button>}
           </>}
@@ -225,7 +231,7 @@ function TicketQuote({ record, ticket, initial, busy, onOutput, onEmail, onActio
             <button type="button" className="secondary" disabled={busy || ticket.archived}
               onClick={() => onRespond(record, status === 'Pending' ? 'Not Accepted' : 'Pending')}>
               {status === 'Pending' ? 'Not Accepted' : 'Pending'}</button>}
-          {eligible && <button type="button" className="primary" disabled={locked || !amounts}
+          {eligible && <button type="button" className="primary" disabled={locked || !canAccept}
             onClick={() => onSelect(record)}>Accept Quotation</button>}
         </div>}
         {more && <div className="history-info">
@@ -300,7 +306,7 @@ function SingleQuotation({ selection, busy, error, onOutput, onClose }) {
                   amount: inr(item.gross) }}
                 fields={[
                   ...(item.brand ? [['brand', 'Brand Name']] : []),
-                  ['name', 'Product name'], ['quantity', 'Quantity'], ['price', item.inclusive ? 'Unit price incl. tax' : 'Unit price'],
+                  ['name', 'Product name'], ...(item.hsn ? [['hsn', 'HSN Code']] : []), ['quantity', 'Quantity'], ['price', item.inclusive ? 'Unit price incl. tax' : 'Unit price'],
                   ['tax', 'Tax'], ['amount', 'Amount incl. tax'], ['description', 'Description'],
                 ]} />
             ))}
@@ -322,7 +328,7 @@ function Entry({ record, onAction, busy }) {
   const current = record.legacy ? earlierDraft(record.quote) : record.quote
   const quote = record.acceptedQuote ?? current
   const totals = quoteTotals(quote)
-  const issued = record.reportType && current.emailedAt
+  const issued = requiresQuotationRevision(current, record)
   const options = actions.filter(action => action.key !== 'delete' || !(current.issue || current.response === 'Accepted'))
     .map(action => issued && action.key === 'edit' ? { ...action, key: 'revise', label: 'Revise Quotation' } : action)
 

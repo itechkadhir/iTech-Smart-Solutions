@@ -18,9 +18,19 @@ const asLine = p => ({ ...p, quantity: String(left(p)), serial: '' })
 const roles = { receiver: 'Receiver', delivery: 'Delivery person' }
 const labels = ['Product / Model', 'HSN', 'Ordered', 'Delivered', 'Deliver now', 'Remaining', 'Rate (₹)', 'Amount (₹)']
 
+function remainingLines(data, id) {
+  const quote = data.quotes.find(q => q.id === id)
+  // Progress also contains historical deliveries for removed or superseded products.
+  if (id) return (quote?.items ?? []).flatMap(item => {
+    const row = data.progress.find(p => p.line === item.line)
+    return row && left(row) > 0 ? [row] : []
+  })
+  return data.progress.filter(p => !p.quoteId && left(p) > 0)
+}
+
 function withQuote(d, data, id) {
   const quote = data.quotes.find(q => q.id === id)
-  const lines = data.progress.filter(p => p.quoteId === id && left(p) > 0)
+  const lines = remainingLines(data, id)
   return { ...d, quoteId: id, quotation: quote?.number || '', quoteVersion: quote?.version || '',
     items: lines.length ? lines.map(asLine) : [blank()] }
 }
@@ -108,7 +118,7 @@ export default function ProjectDelivery({ initial, path, history, onClose, readO
   const ready = d.key && !dirty && !busy
   const pdf = '/api' + path + '/pdf?key=' + d.key + '&revision=' + saved.revision
   const patch = changes => { change({ ...d, ...changes }); setError('') }
-  const available = initial.progress.filter(p => p.quoteId === d.quoteId && left(p) > 0 && !d.items.some(item => item.line === p.line))
+  const available = remainingLines(initial, d.quoteId).filter(p => !d.items.some(item => item.line === p.line))
   const full = !available.length && d.items.every(p => remaining(p) === 0)
   const quote = initial.quotes.find(q => q.id === d.quoteId)
   const mismatch = d.quoteId && quote?.version !== d.quoteVersion
@@ -188,7 +198,7 @@ export default function ProjectDelivery({ initial, path, history, onClose, readO
                 value={search} onChange={e => setSearch(e.target.value)} />
               {initial.quotes.filter(q => q.number.toLowerCase().includes(search.trim().toLowerCase()))
                 .map(q => <button disabled={locked} key={q.id} onClick={() => choose(q.id)}>{q.number}</button>)}
-              {!initial.quotes.length && <span>No linked quotations</span>}
+              {!initial.quotes.length && <span>No accepted quotation</span>}
             </div>}
             <label>Delivery type
               <select disabled={locked} value={!dirty && d.deliveryType ? d.deliveryType : full ? 'Full delivery' : 'Partial delivery'}

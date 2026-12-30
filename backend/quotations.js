@@ -1,9 +1,9 @@
 import { queuedReads } from './queuedReads.js'
 import { publicQuote, registerResponses, retainVersions } from './quotationResponse.js'
-import { onCallRequest, quotationReportType } from '../shared/recordOptions.mjs'
+import { onCallRequest, quotationReportType, requestLabel } from '../shared/recordOptions.mjs'
 import { transaction } from './recordVersions.js'
 import {
-  hasEarlierRecords, resolveQuotationLink, sameCustomer, saveQuotationLink, ticketDay, unmodified,
+  hasEarlierRecords, resolveQuotationLink, sameCustomer, salesAcceptance, saveQuotationLink, ticketDay, unmodified,
 } from './quotationLinks.js'
 import { priceRevision, reverseAmounts } from '../shared/quotationPricing.mjs'
 import { quoteTotals } from '../frontend/src/quotation.js'
@@ -52,8 +52,10 @@ function quotation(input, { check, read }, preview = false) {
     check(igst === 0 || (igst === 18 && sgst === 0 && cgst === 0), 'IGST cannot be combined with SGST or CGST.')
     const name = read(item, 'name')
     const brand = read(item, 'brand')
+    const hsn = read(item, 'hsn', 8)
+    check(!hsn || /^\d{4}(\d{2}){0,2}$/.test(hsn), 'Enter an HSN code of 4, 6 or 8 digits.')
     const product = {
-      id, name, ...(brand && { brand }), description: read(item, 'description', 1000),
+      id, name, ...(item.hsn !== undefined && { hsn }), ...(brand && { brand }), description: read(item, 'description', 1000),
       quantity, sgst, cgst, ...(igst && { igst }),
     }
     check(name && typeof quantity === 'string' && Number.isSafeInteger(Number(quantity)) && Number(quantity) > 0,
@@ -246,12 +248,15 @@ export function registerQuotations(app, db, validation) {
     return {
       ticketId: first.linkedId, advance: first.advanceAmount, signed: Boolean(first.signed),
       onCall: first.requestType === onCallRequest, reportType: quotationReportType(first.requestType),
+      sale: requestLabel(first.requestType) === 'Sales',
       archived: Boolean(first.archivedAt),
       rows: rows.flatMap(row => {
         const quote = decode(row.details)
         return [publicQuote(quote), ...(quote.earlierVersions ?? [])].map((item, index) => ({
           quote: item, revision: Number(row.revision), legacy: Boolean(Number(row.legacy)),
-          archived: index > 0, accepted: row.acceptedId === item.id && row.acceptedNumber === item.number,
+          archived: index > 0, accepted: requestLabel(row.requestType) === 'Sales'
+            ? quote.deliveryAcceptedNumber === item.number
+            : row.acceptedId === item.id && row.acceptedNumber === item.number,
           link: { id: row.linkedId, ticketKey: row.ticketKey, ticketDate: row.ticketDate },
         }))
       }),
@@ -266,14 +271,16 @@ export function registerQuotations(app, db, validation) {
     const saved = earlier ? 'q.saved' : 'q.updatedAt'
     const group = 'PARTITION BY IF(t.id IS NULL, q.id, i.ticketKey), t.id IS NULL'
     const matches = term ? '(INSTR(q.searchText,?)>0 OR INSTR(t.id,?)>0)' : '1'
-    // Search across the ticket, but always display the report's accepted quotation first.
+    // Search across the ticket, but display the accepted issue first.
+    const acceptedNumber = `CASE WHEN t.requestType IN ('Product sales','Sales')
+      THEN ${salesAcceptance} ELSE JSON_VALUE(s.details,'$.acceptedQuote.number') END`
     const [rows] = await db.query(
       `WITH ranked AS (
          SELECT q.id, MAX(${saved}) OVER (${group}) AS saved,
-                JSON_VALUE(s.details,'$.acceptedQuote.number') AS acceptedNumber,
+                ${acceptedNumber} AS acceptedNumber,
                 MAX(${matches}) OVER (${group}) AS matched,
                 ROW_NUMBER() OVER (${group}
-                  ORDER BY s.ticketId IS NOT NULL DESC, ${matches} DESC, ${saved} DESC, q.id DESC) AS positionInTicket
+                  ORDER BY (${acceptedNumber}) IS NOT NULL DESC, ${matches} DESC, ${saved} DESC, q.id DESC) AS positionInTicket
          FROM ${keys} q ${links}
          LEFT JOIN service_reports s ON s.ticketId=t.id AND JSON_VALUE(s.details,'$.acceptedQuote.id')=q.id
          WHERE ${earlier ? '1' : 'q.revision>0'}
@@ -321,13 +328,15 @@ export function registerQuotations(app, db, validation) {
       total: rows[0]?.total ?? 0, pageSize, counts,
       rows: rows.map(row => {
         const quote = decode(row.details)
-        const accepted = row.acceptedNumber && quote.earlierVersions?.find(item => item.number === row.acceptedNumber)
+        const sale = requestLabel(row.requestType) === 'Sales'
+        const number = sale ? quote.deliveryAcceptedNumber : row.acceptedNumber
+        const accepted = number && quote.earlierVersions?.find(item => item.number === number)
         return {
           ...(accepted && { acceptedQuote: publicQuote(accepted) }),
           legacy: Number(row.legacy) === 1, revision: Number(row.revision),
           link: row.linkedId ? { id: row.linkedId, ticketKey: row.ticketKey, ticketDate: row.ticketDate } : null,
           ...(row.requestType === onCallRequest && { onCall: true }),
-          reportType: quotationReportType(row.requestType),
+          sale, reportType: quotationReportType(row.requestType),
           quote: publicQuote(quote),
         }
       }),

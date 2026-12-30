@@ -1,10 +1,10 @@
 import { transaction } from './recordVersions.js'
 import { decode } from './signing/validation.js'
-import { sameCustomer } from './quotationLinks.js'
+import { sameCustomer, salesAcceptance } from './quotationLinks.js'
 import { quoteTotals } from '../frontend/src/quotation.js'
 import { serviceReportVersion } from '../frontend/src/serviceReportTerms.js'
 import { validateReport } from './serviceReports.js'
-import { quotationReportType } from '../shared/recordOptions.mjs'
+import { quotationReportType, requestLabel, requiresQuotationRevision } from '../shared/recordOptions.mjs'
 
 const changed = 'Quotation changed. Refresh Quotation History and try again.'
 
@@ -24,20 +24,23 @@ export async function retainVersions(db, quote, revision, link, revise, check) {
   check(row, changed, 409)
   const prior = decode(row.details)
   const reportType = quotationReportType(row.requestType)
-  const issued = prior.emailedAt && reportType
+  const sale = requestLabel(row.requestType) === 'Sales'
+  const issued = requiresQuotationRevision(prior, { reportType, sale })
   if (!issued && !prior.series && !prior.response) {
     check(!revise, changed, 409)
     return
   }
-  check(link && link.ticketKey === row.ticketKey && reportType,
+  check(link && link.ticketKey === row.ticketKey && (reportType || sale),
     'Keep the original ticket and customer when revising a quotation.', 409)
   check(Boolean(issued) === revise, 'Use Revise Quotation to change a sent quotation.', 409)
   const earlier = prior.earlierVersions ?? []
   if (issued) {
     const snapshot = publicQuote(prior)
     delete snapshot.acceptedEarlier
+    delete snapshot.deliveryAcceptedNumber
     earlier.push(snapshot)
   }
+  if (prior.deliveryAcceptedNumber) quote.deliveryAcceptedNumber = prior.deliveryAcceptedNumber
   if (prior.response === 'Accepted') quote.acceptedEarlier = prior.number
   else if (prior.acceptedEarlier) quote.acceptedEarlier = prior.acceptedEarlier
   const series = prior.series || prior.number
@@ -58,12 +61,25 @@ async function linked(db, id, check, lock = false) {
      LEFT JOIN service_reports s ON s.ticketId=t.id
      WHERE q.id=? AND q.revision>0 AND t.archivedAt IS NULL${lock ? ' FOR UPDATE' : ''}`, [id])
   const reportType = quotationReportType(row?.requestType)
-  check(reportType, 'Reopen the linked On-Call or Project ticket.', 409)
-  return { ...row, reportType, quote: decode(row.details) }
+  const sale = requestLabel(row?.requestType) === 'Sales'
+  check(reportType || sale, 'Reopen the linked On-Call, Project or Sales ticket.', 409)
+  if (sale) {
+    const [[accepted]] = await db.execute(
+      `SELECT q.id, ${salesAcceptance} AS number FROM quotation_records q
+       JOIN quotation_ticket_links l ON l.quoteId=q.id
+       JOIN ticket_identities i ON i.ticketKey=l.ticketKey
+       JOIN tickets t ON t.id=i.ticketId AND ${sameCustomer}
+       WHERE l.ticketKey=? AND q.revision>0 AND ${salesAcceptance} IS NOT NULL${lock ? ' FOR UPDATE' : ''}`,
+      [row.ticketKey])
+    row.acceptedId = accepted?.id
+    row.acceptedNumber = accepted?.number
+  }
+  return { ...row, sale, reportType, quote: decode(row.details) }
 }
 
 function supersede(quote) {
   delete quote.acceptedEarlier
+  delete quote.deliveryAcceptedNumber
   for (const version of [quote, ...(quote.earlierVersions ?? [])]) {
     if (version.response === 'Accepted') version.response = 'Superseded'
   }
@@ -146,7 +162,10 @@ export function registerResponses(app, db, { check, read }) {
       }
       version.response = response
       version.respondedAt = new Date().toISOString()
-      if (response === 'Accepted') await applyToReport(connection, ticket, version, check)
+      if (response === 'Accepted') {
+        if (ticket.sale) quote.deliveryAcceptedNumber = version.number
+        else await applyToReport(connection, ticket, version, check)
+      }
       await connection.execute('UPDATE quotation_records SET details=?, revision=revision+1 WHERE id=?',
         [JSON.stringify(quote), id])
     })
