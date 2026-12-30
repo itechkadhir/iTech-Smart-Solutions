@@ -60,10 +60,12 @@ function Report({ data }) {
     ['Email', ticket.email],
     ["Service engineer's recommendation", report.recommendation],
     ['Status of the service call', report.callStatus],
+    ...(amounts.quotation ? [['Accepted quotation', amounts.quotation]] : []),
     ...(amounts.lines ?? []).map((line) => [
       line.name,
-      line.quantity + ' × ' + line.unit + (line.rates ? ' + ' + line.rates : '') + ' = ' + line.total,
+      line.quantity + ' × ' + line.unit + (!amounts.quotation && line.rates ? ' + ' + line.rates : '') + ' = ' + line.total,
     ]),
+    ...(amounts.discount ? [['Subtotal', amounts.subtotal], ['Discount', amounts.discount]] : []),
     [amounts.lines ? 'Before tax' : 'Charges', amounts.base],
     ...(amounts.taxes ?? []),
     ['Total amount', amounts.total],

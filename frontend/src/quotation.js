@@ -94,7 +94,7 @@ function proportionalShare(amount, balance, subtotal) {
   return Number((BigInt(amount) * BigInt(balance) + BigInt(subtotal) / 2n) / BigInt(subtotal))
 }
 
-export function quoteTotals({ items, discount, id, totalPaise, pricingVersion: version }) {
+export function quoteTotals({ items, discount, id, totalPaise, pricingVersion: version }, forReport = false) {
   const current = version === pricingVersion || (version == null && !id && totalPaise == null)
   const perLine = current || version === 2
   const rebate = parsePrice(discount || '0')
@@ -151,6 +151,18 @@ export function quoteTotals({ items, discount, id, totalPaise, pricingVersion: v
   const tax = taxes.reduce((sum, [, value]) => sum + value, 0)
   const adjustment = perLine || totalPaise == null ? 0 : Number(totalPaise) - taxable - tax
   if (adjustment) taxes.push(['Original adjustment', adjustment])
+  if (forReport) {
+    return {
+      subtotal: inr(subtotal), discount: rebate ? inr(rebate) : '',
+      basePaise: taxable, taxPaise: tax + adjustment,
+      taxes: taxes.map(([label, value]) => [label, inr(value)]),
+      lines: rows.map(row => ({
+        id: row.id, name: [row.brand, row.name, row.description].filter(Boolean).join(' '),
+        quantity: Number(row.quantity), unit: inr(row.unit), total: inr(row.amount),
+        rates: row.taxes.map(([label]) => label).join(' + '),
+      })),
+    }
+  }
   const totals = formatTotals(taxable, tax + adjustment)
   return {
     rows, ...totals,

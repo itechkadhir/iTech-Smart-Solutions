@@ -46,3 +46,24 @@
   .quote-history .results[data-view="list"] .quote-value { grid-area: amount; }
   .quote-history .results[data-view="list"] .quote-row-action { grid-area: actions; }
 }
+
+.quote-history .quote-response {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  margin-top: 4px;
+}
+.quote-history .quote-response select,
+.quote-history .quote-response button {
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: inherit;
+  padding: 5px;
+}
+.quote-history .quote-response button {
+  text-align: left;
+  color: var(--accent);
+}

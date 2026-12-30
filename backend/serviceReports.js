@@ -70,7 +70,9 @@ export function validateReport(report) {
   }
   if (report?.amc !== undefined && (!isAmc(report.serviceType) || report.amc?.version !== amcVersion))
     return 'Check the AMC terms and reopen the report.'
-  const optional = ['pricing','rating','time','whatsapp','callStatus','serviceReportVersion','warrantyVersion','amc', ...callNotes].filter(key => report?.[key] !== undefined).length
+  if (report?.acceptedQuote !== undefined && (!report.acceptedQuote || report.serviceType !== 'On-Call Service' ||
+      prices !== undefined || report.includeGST || report.charges !== '')) return 'Reopen the linked service report.'
+  const optional = ['acceptedQuote','pricing','rating','time','whatsapp','callStatus','serviceReportVersion','warrantyVersion','amc', ...callNotes].filter(key => report?.[key] !== undefined).length
   if (
     typeof report?.includeGST !== 'boolean' ||
     Object.keys(report).length !== Object.keys(textLimits).length + 1 + optional

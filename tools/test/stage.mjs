@@ -196,6 +196,7 @@ export async function prepare(dir) {
   for (const file of ['validation.js', 'snapshot.js', 'mail.js', 'approvalReview.js', 'ticketApproval.js']) {
     put('backend/signing/' + file, source('backend/signing/' + file))
   }
+  put('backend/quotationResponse.js', source('backend/quotationResponse.js'))
   put('backend/quotations.js', source('backend/quotations.js'))
   put('backend/quotationLinks.js', source('backend/quotationLinks.js'))
   put('backend/quotationEmail.js', source('backend/quotationEmail.js'))

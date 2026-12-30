@@ -565,6 +565,8 @@ app.put('/api/tickets/:id/report', async (req, res) => {
     const current = await reportState(connection, req.params.id, check, true)
     check(editor || !current.state.signatures, 'Reopen the signed report before saving.', 409)
     // Preserve the original type and terms on previously saved reports.
+    check(isDeepStrictEqual(report.acceptedQuote, current.state.report?.acceptedQuote),
+      'Quotation charges changed. Reopen the service report.', 409)
     const fixedType = current.state.report?.serviceType ?? current.state.ticketServiceType
     if (!editor && report.serviceType === '') report.serviceType = fixedType
     check(report.serviceType === fixedType, 'Service type changed. Reopen the service report.', 409)

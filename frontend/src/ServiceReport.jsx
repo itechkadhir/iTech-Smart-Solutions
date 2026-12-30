@@ -15,6 +15,7 @@ import SignatureSection from './signing/SignatureSection.jsx'
 import EngineerSignature from './signing/EngineerSignature.jsx'
 import CustomerDialog from './CustomerDialog.jsx'
 import { contactFields, TicketFields } from './TicketFields.jsx'
+import AcceptedCharges from './AcceptedCharges.jsx'
 import ReportCharges from './ReportCharges.jsx'
 import { pricedAmounts, priceValue, reportPricing } from './reportPricing.js'
 import { withServiceReportTerms } from './serviceReportTerms.js'
@@ -421,7 +422,7 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
             <h3>
               <IndianRupee />
               Charges details
-              {!service && (
+              {!service && !report.acceptedQuote && (
                 <button
                   type="button"
                   aria-expanded={fullPricing}
@@ -433,7 +434,9 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
               )}
             </h3>
             <div className="report-grid">
-              {fullPricing ? (
+              {report.acceptedQuote ? (
+                <AcceptedCharges quote={report.acceptedQuote} amounts={amounts} ticketId={ticket.id} signed={Boolean(saved.signatures)} />
+              ) : fullPricing ? (
                 <ReportCharges
                   pricing={pricing}
                   amounts={amounts}

@@ -158,8 +158,19 @@ function Product({ item, index, products, update, remove }) {
   )
 }
 
-export default function Quotation({ active, ticket, onClose }) {
-  const [draft, setDraft] = useState(() => ticket ? {
+export function revisionDraft(quote, link) {
+  return {
+    ...quote, number: (quote.series || quote.number) + '-R' + ((quote.issue ?? 0) + 1),
+    linkedNumber: link.id, ticketKey: link.ticketKey, signature: undefined, emailedAt: undefined,
+    response: undefined, respondedAt: undefined,
+  }
+}
+
+export default function Quotation({ active, ticket, onClose, source, target }) {
+  const [draft, setDraft] = useState(() => source ? {
+    ...source.quote,
+    ...(target === 'add' && { items: [...source.quote.items, newItem()] }),
+  } : ticket ? {
     ...newQuotation(),
     ...ticketFields(ticket),
   } : null)
@@ -167,13 +178,21 @@ export default function Quotation({ active, ticket, onClose }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [refresh, setRefresh] = useState(0)
-  const [revision, setRevision] = useState(0)
-  const [original, setOriginal] = useState(null)
-  const [dirty, setDirty] = useState(false)
+  const [revision, setRevision] = useState(source?.revision ?? 0)
+  const [revise, setRevise] = useState(Boolean(source?.revise))
+  const [original, setOriginal] = useState(source?.quote ?? null)
+  const [dirty, setDirty] = useState(target === 'add')
   const [notice, setNotice] = useState('')
   const [autofilled, setAutofilled] = useState(Boolean(ticket))
   const catalog = useRead('/products', { enabled: active && Boolean(draft) })
   useUnloadWarning(Boolean(draft && dirty))
+  useLayoutEffect(() => {
+    if (target == null) return
+    const index = target === 'add' ? source.quote.items.length : target
+    const input = document.querySelectorAll('.quotation-editor .quote-item .product-search input')[index]
+    input?.focus()
+    input?.scrollIntoView({ block: 'center' })
+  }, [source, target])
   if (!active) return null
   const totals = draft && quoteTotals(draft)
   const editing = revision > 0 || draft?.id.startsWith('legacy-')
@@ -208,7 +227,8 @@ export default function Quotation({ active, ticket, onClose }) {
     setAutofilled(true)
   }
 
-  function openQuote(quote, version, link) {
+  function openQuote(quote, version, link, revising = false) {
+    setRevise(revising)
     const editable = { ...quote }
     if (link) {
       editable.linkedNumber = link.id
@@ -219,7 +239,7 @@ export default function Quotation({ active, ticket, onClose }) {
       editable.items = quote.items.map(item => ({ ...item, id: crypto.randomUUID() }))
     }
     setOriginal(quote)
-    setDraft(editable)
+    setDraft(revising ? revisionDraft(quote, link) : editable)
     setRevision(version)
     setCustomer(null)
     setAutofilled(false)
@@ -230,7 +250,7 @@ export default function Quotation({ active, ticket, onClose }) {
 
   function closeEditor() {
     if (busy || (dirty && !window.confirm('Discard unsaved changes to this quotation?'))) return
-    if (ticket) onClose()
+    if (ticket || source) onClose()
     else {
       setDraft(null)
       setOriginal(null)
@@ -280,9 +300,9 @@ export default function Quotation({ active, ticket, onClose }) {
         await request('/quotations', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ quote: draft, revision }),
+          body: JSON.stringify({ quote: draft, revision, revise }),
         })
-        if (ticket) return onClose(draft.number)
+        if (ticket || source) return onClose(draft.number)
         setDraft(null)
         setOriginal(null)
         setRefresh(value => value + 1)
@@ -309,7 +329,7 @@ export default function Quotation({ active, ticket, onClose }) {
 
   return (
     <>
-      {!ticket && <QuotationHistory key={refresh} onOpen={openQuote} onNew={() => openQuote(newQuotation(), 0)} notice={notice} onNotice={setNotice} />}
+      {!ticket && !source && <QuotationHistory key={refresh} onOpen={openQuote} onNew={() => openQuote(newQuotation(), 0)} notice={notice} onNotice={setNotice} />}
       {draft && <div className="tickets">
         <QuotationEditor editing={editing} busy={busy} onClose={closeEditor}>
           <form className="quotation" onSubmit={output}
@@ -318,7 +338,7 @@ export default function Quotation({ active, ticket, onClose }) {
               <section className="ticket-section quote-dates">
                 <h3 className="full"><CalendarDays size={18} /> Quotation details</h3>
                 <TicketSearch draft={draft} select={selectTicket} />
-                {field('number', 'Quotation no.', { required: true, maxLength: 80 })}
+                {field('number', 'Quotation no.', { required: true, maxLength: 80, readOnly: revise || Boolean(draft.series) })}
                 {field('date', 'Quotation date', { type: 'date', required: true })}
                 {field('valid', 'Valid until', { type: 'date', min: draft.date, required: true })}
               </section>

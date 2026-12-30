@@ -1,0 +1,25 @@
+.accepted-charges {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.accepted-charges table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: .92em;
+}
+.accepted-charges th,
+.accepted-charges td {
+  padding: 6px 3px;
+  text-align: right;
+  border-bottom: 1px solid var(--border);
+}
+.accepted-charges tr > :first-child { width: 32%; text-align: left; }
+.accepted-charges tr > :nth-child(2) { width: 10%; }
+.accepted-charges tr > :nth-child(5) { width: 42px; }
+.accepted-charges td button { padding: 5px; color: var(--accent); }
+.accepted-charges > button { justify-self: start; }
+.accepted-charges .line { flex-wrap: wrap; color: var(--accent); }
+.accepted-charges .line span { display: inline-flex; gap: 4px; align-items: center; }

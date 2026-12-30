@@ -64,6 +64,11 @@ export function priceValue(line, inclusive) {
 const money = paise => currency.format(paise / 100)
 
 export function pricedAmounts(report, advanceAmount) {
+  if (report.acceptedQuote) {
+    const { number, lines, taxes, basePaise, taxPaise, subtotal, discount } = report.acceptedQuote
+    const totals = formatTotals(basePaise, taxPaise, advanceAmount)
+    return totals && { ...totals, quotation: number, lines, taxes, subtotal, discount }
+  }
   if (!report.pricing && !report.includeGST) {
     return reportAmounts(report.charges, false, advanceAmount)
   }

@@ -76,9 +76,9 @@ export function QuotationView({ selection, busy, error, onOutput, onClose }) {
                 {quote.reference && quote.reference !== quote.ticketId && <p>Reference · {quote.reference}</p>}
               </div>
               <div className="ticket-output">
-                <button type="button" className="secondary" disabled={busy} onClick={() => setEmail(true)}>
+                {!selection.archived && <button type="button" className="secondary" disabled={busy} onClick={() => setEmail(true)}>
                   <Mail size={17} /> Send Email
-                </button>
+                </button>}
                 {outputActions.map(({ key, label, icon: Icon }) => (
                   <button key={key} type="button" className="secondary" disabled={busy}
                     onClick={() => onOutput({ ...selection, mode: key })}>
@@ -113,14 +113,54 @@ export function QuotationView({ selection, busy, error, onOutput, onClose }) {
   )
 }
 
+function EarlierVersions({ quote, onAction }) {
+  const { data, error, retry } = useRead('/quotations/revisions', { params: { id: quote.id } })
+  if (error) return <button onClick={retry}>Retry loading revisions</button>
+  if (!data) return <span>Loading…</span>
+  return data.earlier.slice().reverse().map(previous => {
+    const totals = quoteTotals(previous)
+    return (
+      <button type="button" key={previous.number} onClick={() => onAction({
+        mode: 'view', archived: true, quote: previous, totals,
+      })}>
+        {previous.number} · {totals.total} · {previous.response || 'Superseded'}
+      </button>
+    )
+  })
+}
+
 function Entry({ record, onAction, busy }) {
+  const [expanded, setExpanded] = useState(false)
   const quote = record.legacy ? earlierDraft(record.quote) : record.quote
   const totals = quoteTotals(quote)
+  const issued = record.onCall && quote.emailedAt
+  const options = actions.filter(action => action.key !== 'delete' || !(quote.issue || quote.response === 'Accepted'))
+    .map(action => issued && action.key === 'edit' ? { ...action, key: 'revise', label: 'Revise Quotation' } : action)
   const initials = initialsFor(quote.name)
 
   return (
     <article>
-      <div className="row-meta"><strong>{quote.number}</strong></div>
+      <div className="row-meta">
+        <strong>{quote.number}</strong>
+        {record.onCall && <div className="quote-response">
+          {issued ? (
+            <select aria-label={'Customer response for ' + quote.number} value={quote.response || 'Pending'}
+              disabled={busy || ['Accepted', 'Superseded'].includes(quote.response)}
+              onChange={event => onAction({ mode: 'response', quote, revision: record.revision, response: event.target.value })}>
+              <option>Pending</option>
+              <option>Accepted</option>
+              <option>Not Accepted</option>
+              {quote.response === 'Superseded' && <option>Superseded</option>}
+            </select>
+          ) : <span>Draft</span>}
+          {quote.issue > 0 && <>
+            <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+              Earlier revisions ({quote.issue})
+            </button>
+            {expanded && <EarlierVersions quote={quote} onAction={onAction} />}
+          </>}
+        </div>}
+      </div>
       <div className="ticket-person">
         <span className="row-avatar" aria-hidden="true">{initials}</span>
         <div><h3>{quote.name}</h3>{quote.mobile && <p>{quote.mobile}</p>}</div>
@@ -132,7 +172,7 @@ function Entry({ record, onAction, busy }) {
       <b className="quote-value">{totals.total}</b>
       <div className="quote-row-action">
         <RowMenu name={'quotation ' + quote.number} menuLabel="Quotation actions"
-          actions={actions} disabled={busy}
+          actions={options} disabled={busy}
           onChoose={mode => onAction({ mode, quote, totals, revision: record.revision, link: record.link })} />
       </div>
     </article>
@@ -152,6 +192,7 @@ export default function QuotationHistory({ onNew, onOpen, notice, onNotice }) {
   })
 
   function close() {
+    if (dialog?.mode === 'email' || dialog?.mode === 'view') retry()
     setDialog(null)
     setActionError('')
   }
@@ -160,7 +201,26 @@ export default function QuotationHistory({ onNew, onOpen, notice, onNotice }) {
     const { mode, quote, revision, totals } = selection
     setActionError('')
     onNotice('')
-    if (mode === 'edit') return onOpen(quote, revision, selection.link)
+    if (mode === 'edit' || mode === 'revise') return onOpen(quote, revision, selection.link, mode === 'revise')
+    if (mode === 'response') {
+      const { response } = selection
+      if (response === 'Accepted' && !window.confirm('Accept ' + quote.number + ' for ' + quoteTotals(quote).total +
+        '? This replaces the unsigned Service Report charges on this ticket.')) return
+      setBusy(true)
+      try {
+        await request('/quotations/response', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: quote.id, revision, response }),
+        })
+        onNotice(quote.number + ' · ' + response + (response === 'Accepted' ? ' · Service Report updated.' : ''))
+        retry()
+      } catch (reason) {
+        setActionError(reason.message)
+      } finally {
+        setBusy(false)
+      }
+      return
+    }
     if (mode === 'view' || mode === 'delete' || mode === 'email') return setDialog(selection)
     setBusy(true)
     try {

@@ -15,7 +15,7 @@ const routes = [
   ['POST', /^\/api\/tickets\/(?:search|page|history)$/],
   ['GET PUT PATCH DELETE', /^\/api\/tickets\/[^/]+$/],
   ['PUT', /^\/api\/tickets\/[^/]+\/engineer-signature$/],
-  ['POST', /^\/api\/quotations(?:\/(?:tickets|pdf|history))?$/],
+  ['POST', /^\/api\/quotations(?:\/(?:tickets|pdf|history|response|revisions))?$/],
   ['DELETE', /^\/api\/quotations\/[^/]+$/],
   ['POST', /^\/api\/amc-(?:registrations|references|lookup|history)$/],
   ['GET PUT DELETE', /^\/api\/tickets\/[^/]+\/amc$/],

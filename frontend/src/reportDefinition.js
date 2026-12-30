@@ -132,7 +132,7 @@ function serviceDetails(ticket, report, amounts, signature) {
   // Keep separately billed items and additional products itemized.
   const inline = !extraProducts.length && !products.some(p => p.price !== '') &&
     products.length <= 1 && (!products.length || (products[0].quantity === 1 && description?.includes(items[0].name)))
-  if (inline) items.length = 0
+  if (inline || amounts.quotation) items.length = 0
   if (items.length && service.price) items.push({ ...service, name: 'Service charge', quantity: 1 })
   // Older snapshots can contain formatted lines without the original pricing fields.
   const chargeLines = items.length ? [] : amounts.lines ?? []
@@ -140,10 +140,14 @@ function serviceDetails(ticket, report, amounts, signature) {
     line.name,
     [
       line.quantity + ' × ', ...money(line.unit),
-      ...(line.rates ? [' + ' + line.rates] : []),
+      ...(!amounts.quotation && line.rates ? [' + ' + line.rates] : []),
       ' = ', ...money(line.total),
     ],
   ])
+  if (amounts.quotation) {
+    charges.unshift(['Accepted quotation', amounts.quotation, true])
+    if (amounts.discount) charges.push(['Subtotal', money(amounts.subtotal)], ['Discount', money(amounts.discount)])
+  }
   if (chargeLines.length) {
     charges.push(['Before Tax', money(amounts.base)])
   }

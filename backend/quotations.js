@@ -1,3 +1,5 @@
+import { publicQuote, registerResponses, retainVersions } from './quotationResponse.js'
+import { onCallRequest } from '../shared/recordOptions.mjs'
 import { transaction } from './recordVersions.js'
 import {
   hasEarlierRecords, resolveQuotationLink, sameCustomer, saveQuotationLink, ticketDay, unmodified,
@@ -83,6 +85,7 @@ const legacy = "SELECT CONCAT('legacy-',id) AS id, createdAt AS saved, " +
 
 export function registerQuotations(app, db, validation) {
   const { check, read } = validation
+  registerResponses(app, db, validation)
   app.post('/api/quotations/tickets', async (req, res) => {
     const term = read(req.body, 'term', 100)
     if (!term) return res.json([])
@@ -122,7 +125,9 @@ export function registerQuotations(app, db, validation) {
 
   async function pdf(input, print = false, saved) {
     const draft = quotation(input, validation, true)
-    const q = priceRevision(draft, saved ?? await savedPricing(db, draft.id))
+    const currentQuote = saved ?? await savedPricing(db, draft.id)
+    const original = currentQuote?.earlierVersions?.find(entry => entry.number === draft.number)
+    const q = priceRevision(draft, original ?? currentQuote)
     if (input.ticketId && validDay(input.ticketDate)) {
       // Saved quotations retain the date shown when linked, even if the ticket is later removed.
       q.ticketId = read(input, 'ticketId', 100)
@@ -166,7 +171,9 @@ export function registerQuotations(app, db, validation) {
       )
     } else {
       const [result] = await db.execute(
-        'UPDATE quotation_records SET revision=0, quoteNumber=UUID() WHERE id=? AND revision=?', [id, revision],
+        `UPDATE quotation_records SET revision=0, quoteNumber=UUID() WHERE id=? AND revision=?
+           AND JSON_EXTRACT(details,'$.earlierVersions') IS NULL
+           AND COALESCE(JSON_VALUE(details,'$.response'),'') <> 'Accepted'`, [id, revision],
       )
       check(result.affectedRows, 'Quotation changed. Refresh history before deleting.', 409)
     }
@@ -183,6 +190,7 @@ export function registerQuotations(app, db, validation) {
       check(!totals.error, totals.error)
       const link = await resolveQuotationLink(connection, q, req.body.quote,
         revision > 0 || earlierId.test(q.id), validation)
+      await retainVersions(connection, q, revision, link, req.body.revise === true, check)
       const search = [q.number, q.name, q.contact, q.email, q.mobile, q.subject, q.reference, q.ticketId,
         ...q.items.flatMap(item => item.brand ? [item.brand, item.name] : [item.name])].join(' ')
       const values = [q.number, JSON.stringify(q), search, q.id]
@@ -212,7 +220,7 @@ export function registerQuotations(app, db, validation) {
     // of the number printed in the original document or present in its search text.
     const filter = ticketId ? 't.id=?' : '(INSTR(q.searchText,?)>0 OR INSTR(t.id,?)>0)'
     const [rows] = await db.query(
-      `SELECT q.details, q.revision, q.legacy, t.id AS linkedId, i.ticketKey, l.ticketDate,
+      `SELECT q.details, q.revision, q.legacy, t.id AS linkedId, t.requestType, i.ticketKey, l.ticketDate,
               COUNT(*) OVER () AS total
        FROM (${sql}) q
        LEFT JOIN quotation_ticket_links l ON l.quoteId=q.id
@@ -227,7 +235,8 @@ export function registerQuotations(app, db, validation) {
       rows: rows.map(row => ({
         legacy: Number(row.legacy) === 1, revision: Number(row.revision),
         link: row.linkedId ? { id: row.linkedId, ticketKey: row.ticketKey, ticketDate: row.ticketDate } : null,
-        quote: decode(row.details),
+        ...(row.requestType === onCallRequest && { onCall: true }),
+        quote: publicQuote(decode(row.details)),
       })),
     })
   })
