@@ -54,6 +54,20 @@ test('quotation keeps wide references, product text and the table inside the bor
     [number, reference, item.name, description, item.hsn])
 })
 
+test('challan distinguishes missing draft fields from a genuine zero rate', async () => {
+  for (const rate of ['', '0']) {
+    const bytes = await challanPdf({
+      ...base, date: '', time: '', sale: true, total: 0, number: 'DC-03',
+      items: [{ description: 'Printer', quantity: '1', rate, amount: 0 }],
+    })
+    const items = await inspect(bytes, ['DeliveryDate', 'Printer'])
+    assert.doesNotMatch(items.map(item => item.str).join(''), /undefined|NaN|12:00 AM/)
+    const rowY = items.find(item => item.str === 'Printer').transform[5]
+    const prices = items.filter(item => item.str === '0.00' && Math.abs(item.transform[5] - rowY) < 1)
+    assert.equal(prices.length, rate === '' ? 0 : 2)
+  }
+})
+
 test('challan shows both signing times and seals only the delivery signature when selected', async () => {
   const ink = { strokes: [[[5, 10], [15, 70], [20, 5]]], signedAt: '2026-12-25T06:00:00Z' }
   for (const sealed of [false, true]) {

@@ -50,11 +50,12 @@ function pairs(rows, width) {
 }
 
 function header(d) {
-  const [hour, min] = d.time.split(':')
-  const time = String(Number(hour) % 12 || 12).padStart(2, '0') + ':' + min + (Number(hour) < 12 ? ' AM' : ' PM')
+  const date = d.date?.split('-').reverse().join('/')
+  const time = d.time?.replace(/^(\d{2}):(\d{2})$/, (_, hour, minutes) =>
+    String(Number(hour) % 12 || 12).padStart(2, '0') + ':' + minutes + (Number(hour) < 12 ? ' AM' : ' PM'))
   const rows = [
     ['Delivery Challan No.', d.number],
-    ['Delivery Date', d.date.split('-').reverse().join('/') + '   ' + time],
+    ['Delivery Date', [date, time].filter(Boolean).join('   ')],
     ['E-Way Bill Number', d.eway],
     ['Mode of Transport', d.transport],
     ['Vehicle Number', d.vehicle],
@@ -128,10 +129,12 @@ function products(d, extra) {
     const description = [{ text: wrapIdentifiers(productDescription(p), /(\S{12,})/u), bold: true }]
     if (d.sale && p.model) description.push({ text: wrapIdentifiers('Model Number   ' + p.model) })
     if (d.sale && p.serial) description.push({ text: wrapIdentifiers('S/N   ' + p.serial, /(\S{12,})/u) })
+    const hasRate = p.rate != null && p.rate !== ''
     const values = d.sale
       ? [
           { text: p.hsn ?? '', alignment: 'center', wordBreak: 'break-all' },
-          number(money.format(p.rate)), number(p.quantity), number(fromPaise(p.amount)),
+          number(hasRate ? money.format(p.rate) : ''), number(p.quantity ?? ''),
+          number(hasRate && p.quantity ? fromPaise(p.amount) : ''),
         ]
       : [p.serial, p.quantity, p.accessories].map(centered)
     body.push([number(String(i + 1)), { stack: description }, ...values])
