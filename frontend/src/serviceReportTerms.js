@@ -1,8 +1,12 @@
 // Keep earlier report versions intact for signature verification.
 export const serviceReportVersion = 'service-report-2026-12-30'
 
+export function usesServiceReportTerms(report) {
+  return report.serviceType === 'On-Call Service' || report.serviceType === 'Project'
+}
+
 export function withServiceReportTerms(report) {
-  return report.serviceType === 'On-Call Service' && !report.serviceReportVersion
+  return usesServiceReportTerms(report) && !report.serviceReportVersion
     ? { ...report, serviceReportVersion } : report
 }
 

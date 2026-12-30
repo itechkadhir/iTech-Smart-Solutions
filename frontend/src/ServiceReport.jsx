@@ -41,11 +41,9 @@ import './ServiceReport.css'
 const defaultEngineer = 'R. Kadhirvelan'
 const loadPdf = () => import('./reportPdf.js')
 const preparePdf = () => loadPdf().catch(() => {})
-const customerFields = [
-  ['name', 'Company name'],
-  ...contactFields,
-  ['issue', 'Problem reported by the customer'],
-]
+const addressFields = [['name', 'Company name'], ...contactFields]
+const customerFields = [...addressFields, ['issue', 'Problem reported by the customer']]
+const projectFields = [...addressFields, ['issue', 'Customer Requirement']]
 
 function initialReport(ticket, saved) {
   return {
@@ -378,7 +376,7 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
           <TicketFields
             title={'Address details · Ticket ' + ticket.id}
             ticket={ticket}
-            fields={customerFields}
+            fields={report.serviceType === 'Project' ? projectFields : customerFields}
           />
         </ReportSummary>
 
@@ -413,6 +411,7 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
           </div>
         </section>
         <CallStatus
+          project={report.serviceType === 'Project'}
           value={report.callStatus}
           disabled={Boolean(busy)}
           onChange={(value) => updateField('callStatus', value)}

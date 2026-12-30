@@ -105,11 +105,11 @@ function TicketQuotations({ selection, busy: working, error, onOutput, onClose, 
             <div className="history-toolbar">
               <div className="history-person">
                 <span className="customer-initials" aria-hidden="true">{initialsFor(name)}</span>
-                <div><h2>{name}</h2><small>Ticket {data.ticketId}{data.onCall && ' · On-Call Service'}</small></div>
+                <div><h2>{name}</h2><small>Ticket {data.ticketId}{data.reportType && ' · ' + data.reportType}</small></div>
               </div>
               <span className="history-count">{rows.length} {rows.length === 1 ? 'quotation' : 'quotations'}</span>
             </div>
-            {data.signed && data.onCall && <p>This Service Report is signed. Its charges are locked.</p>}
+            {data.signed && data.reportType && <p>This Service Report is signed. Its charges are locked.</p>}
             {changing && <div className="switch-note">
               <div><b>Change accepted quotation</b>
                 <small>Select a sent quotation. The Service Report will update only after you confirm the change.</small></div>
@@ -155,11 +155,11 @@ function TicketQuote({ record, ticket, initial, busy, onOutput, onEmail, onActio
   const totals = quoteTotals(quote)
   const sent = Boolean(quote.emailedAt)
   const status = accepted ? 'Accepted' : quote.response === 'Accepted' ? 'Superseded' :
-    quote.response || (sent ? ticket.onCall ? 'Pending' : 'Sent' : 'Draft')
-  const charges = ticket.onCall && quoteTotals(quote, true)
+    quote.response || (sent ? ticket.reportType ? 'Pending' : 'Sent' : 'Draft')
+  const charges = ticket.reportType && quoteTotals(quote, true)
   const amounts = charges && !charges.error && formatTotals(charges.basePaise, charges.taxPaise, ticket.advance)
   const selection = { quote, totals, revision, link, archived }
-  const eligible = ticket.onCall && sent && quote.signature && !accepted
+  const eligible = ticket.reportType && sent && quote.signature && !accepted
   const locked = busy || ticket.signed || ticket.archived
   const [open, setOpen] = useState(initial)
   const [more, setMore] = useState(false)
@@ -216,8 +216,8 @@ function TicketQuote({ record, ticket, initial, busy, onOutput, onEmail, onActio
           {!archived && <button type="button" className="secondary" disabled={busy} onClick={() => onEmail(selection)}>Send Email</button>}
           {onAction && !archived && <>
             <button type="button" className="secondary" disabled={busy}
-              onClick={() => onAction({ ...selection, mode: ticket.onCall && sent ? 'revise' : 'edit' })}>
-              {ticket.onCall && sent ? 'Revise Quotation' : 'Edit'}</button>
+              onClick={() => onAction({ ...selection, mode: ticket.reportType && sent ? 'revise' : 'edit' })}>
+              {ticket.reportType && sent ? 'Revise Quotation' : 'Edit'}</button>
             {!quote.issue && !accepted && <button type="button" className="secondary" disabled={busy}
               onClick={() => onAction({ ...selection, mode: 'delete' })}>Delete</button>}
           </>}
@@ -322,7 +322,7 @@ function Entry({ record, onAction, busy }) {
   const current = record.legacy ? earlierDraft(record.quote) : record.quote
   const quote = record.acceptedQuote ?? current
   const totals = quoteTotals(quote)
-  const issued = record.onCall && current.emailedAt
+  const issued = record.reportType && current.emailedAt
   const options = actions.filter(action => action.key !== 'delete' || !(current.issue || current.response === 'Accepted'))
     .map(action => issued && action.key === 'edit' ? { ...action, key: 'revise', label: 'Revise Quotation' } : action)
 

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import ProductReceipt from './ProductReceipt.jsx'
 import SavedProductReceipt from './SavedProductReceipt.jsx'
+import { reportEditorPath, useRead } from './useRecords.js'
 import SavedServiceReport from './SavedServiceReport.jsx'
 import SavedDeliveryChallans from './SavedDeliveryChallans.jsx'
 import DeliveryChallan from './DeliveryChallan.jsx'
@@ -114,6 +115,14 @@ export default function TicketView({ kind, ticket, products, approval, onUpdate,
   const [challanOpen, setChallanOpen] = useState(false)
   const [amcOpen, setAmcOpen] = useState(false)
   const commercial = kind === 'Sales' || kind === 'Project'
+  const report = useRead(reportEditorPath(ticket.id), { enabled: kind !== 'Sales', revision: serviceRevision })
+  const projectReport = kind === 'Project' && report.data?.report?.serviceType === 'Project' &&
+    Boolean(report.data.report.acceptedQuote)
+  const reportButton = (
+    <button type="button" aria-haspopup="dialog" onClick={() => onReport(ticket, refreshServiceDocuments)}>
+      <FileText />Service Report
+    </button>
+  )
   const onCall = kind === 'On-Call Service'
   const showAmounts = onCall || amountFields.some(([key]) => ticket[key] != null && ticket[key] !== '')
   const requested = ticket.promisedAt && new Date(ticket.promisedAt)
@@ -159,19 +168,20 @@ export default function TicketView({ kind, ticket, products, approval, onUpdate,
       {!commercial && ticket.engineerSignature !== undefined && <TicketEngineer ticket={ticket} />}
       <Status ticket={ticket} onUpdate={onUpdate} />
       {ticket.feedback && <div className="saved-feedback"><strong>Customer feedback</strong><p>{ticket.feedback}</p></div>}
-      <div className={commercial ? 'oc-row oc-docs oc-commercial' : 'oc-row oc-docs'}>
+      <div className={commercial && !projectReport ? 'oc-row oc-docs oc-commercial' : 'oc-row oc-docs'}>
         <b><FileText />Documents</b>
         {kind === 'AMC' && <button type="button" aria-haspopup="dialog" onClick={() => setAmcOpen(true)}><FileText />AMC Contract</button>}
-        {!commercial && <button type="button" aria-haspopup="dialog" onClick={() => onReport(ticket, refreshServiceDocuments)}><FileText />Service Report</button>}
+        {!commercial && reportButton}
         {!commercial && <button type="button" aria-haspopup="dialog" onClick={() => setReceiptOpen(true)}><FileDown />Product Receipt</button>}
         <button type="button" aria-haspopup="dialog" onClick={newQuote}><FileText />Quotation</button>
+        {projectReport && reportButton}
         <button type="button" aria-haspopup="dialog"
           onClick={() => setChallanOpen(true)}><FileText />Delivery Challan</button>
       </div>
-      {!commercial && <SavedServiceReport ticket={ticket} key={'report-' + serviceRevision} />}
+      {kind !== 'Sales' && <SavedServiceReport ticket={ticket} source={report} key={'report-' + serviceRevision} />}
       {!commercial && !receiptOpen && <SavedProductReceipt ticketId={ticket.id} key={'receipt-' + serviceRevision} />}
       {!challanOpen && <SavedDeliveryChallans ticketId={ticket.id} />}
-      <LinkedQuotations key={quoteRevision} ticketId={ticket.id} />
+      <LinkedQuotations key={quoteRevision} ticketId={ticket.id} onResponded={report.refresh} />
       {receiptOpen && <ProductReceipt id={ticket.id} onClose={() => setReceiptOpen(false)} />}
       {amcOpen && <AmcContract id={ticket.id} onChanged={() => setAmcOpen('changed')} onClose={() => {
         setAmcOpen(false)

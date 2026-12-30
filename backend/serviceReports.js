@@ -1,5 +1,5 @@
 import { serviceCallStatuses } from '../shared/recordOptions.mjs'
-import { serviceReportVersion } from '../frontend/src/serviceReportTerms.js'
+import { serviceReportVersion, usesServiceReportTerms } from '../frontend/src/serviceReportTerms.js'
 import { warrantyVersion } from '../frontend/src/warrantyTerms.js'
 import { amcVersion } from '../frontend/src/amcTerms.js'
 import { isAmc } from '../frontend/src/amcCoverage.js'
@@ -70,7 +70,9 @@ export function validateReport(report) {
   }
   if (report?.amc !== undefined && (!isAmc(report.serviceType) || report.amc?.version !== amcVersion))
     return 'Check the AMC terms and reopen the report.'
-  if (report?.acceptedQuote !== undefined && (!report.acceptedQuote || report.serviceType !== 'On-Call Service' ||
+  if (report?.serviceType === 'Project' && (!report.acceptedQuote || report.serviceReportVersion !== serviceReportVersion ||
+      report.callStatus === serviceCallStatuses[1])) return 'Reopen the accepted project report.'
+  if (report?.acceptedQuote !== undefined && (!report.acceptedQuote || !usesServiceReportTerms(report) ||
       prices !== undefined || report.includeGST || report.charges !== '')) return 'Reopen the linked service report.'
   const optional = ['acceptedQuote','pricing','rating','time','whatsapp','callStatus','serviceReportVersion','warrantyVersion','amc', ...callNotes].filter(key => report?.[key] !== undefined).length
   if (

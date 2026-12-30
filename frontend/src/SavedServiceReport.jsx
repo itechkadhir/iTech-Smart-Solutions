@@ -3,11 +3,11 @@ import { completed } from './CallWorkflow.jsx'
 import { pricedAmounts } from './reportPricing.js'
 import { withServiceReportTerms } from './serviceReportTerms.js'
 import { reportView } from './signing/reportView.js'
-import { loadServiceReport, reportEditorPath, request, useRead } from './useRecords.js'
+import { loadServiceReport, request } from './useRecords.js'
 import SavedTicketDocument from './SavedTicketDocument.jsx'
 
-export default function SavedServiceReport({ ticket }) {
-  const { data, error, retry, refresh } = useRead(reportEditorPath(ticket.id))
+export default function SavedServiceReport({ ticket, source }) {
+  const { data, error, retry, refresh } = source
   if (error) return (
     <div className="line" role="alert">
       Could not load the saved service report. <button type="button" onClick={retry}>Retry</button>

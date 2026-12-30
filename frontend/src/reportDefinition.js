@@ -1,3 +1,4 @@
+import { usesServiceReportTerms } from './serviceReportTerms.js'
 import { serviceLabel } from '../../shared/recordOptions.mjs'
 import { currency } from './reportAmounts.js'
 import { productIdentity, reportPricing, unitAmounts } from './reportPricing.js'
@@ -167,7 +168,7 @@ function serviceDetails(ticket, report, amounts, signature) {
     ['WhatsApp Number', phone(report.whatsapp)],
     ['Email ID', ticket.email],
     ['Service Product Description', description],
-    ['Problem Reported by Customer', ticket.issue],
+    [report.serviceType === 'Project' ? 'Customer Requirement' : 'Problem Reported by Customer', ticket.issue],
     ['Type of Service Call', serviceLabel(report.serviceType)],
     ...(report.amc ? [
       ['AMC Number', report.amc.number || 'Not recorded'],
@@ -387,7 +388,7 @@ export function reportDefinition(ticket, report, amounts, logo, terms, signature
       },
       ...serviceDetails(ticket, report, amounts, signature),
       signatureBlock(signature, engineerSignature, report),
-      ...(report.amc ? [] : [report.serviceType === 'On-Call Service' && report.serviceReportVersion ? serviceReportPage(terms) : termsPage(terms, report.warrantyVersion)]),
+      ...(report.amc ? [] : [usesServiceReportTerms(report) && report.serviceReportVersion ? serviceReportPage(terms) : termsPage(terms, report.warrantyVersion)]),
     ],
   }
 }

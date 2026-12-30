@@ -162,7 +162,7 @@ export function TicketSearch({ draft, select }) {
   )
 }
 
-export function LinkedQuotations({ ticketId }) {
+export function LinkedQuotations({ ticketId, onResponded }) {
   const [page, setPage] = useState(1)
   const [selection, setSelection] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -243,7 +243,7 @@ export function LinkedQuotations({ ticketId }) {
               busy={busy}
               error={failure?.message}
               onOutput={output}
-              onResponded={() => { setSelection(null); retry() }}
+              onResponded={() => { setSelection(null); retry(); onResponded() }}
               onClose={() => {
                 setFailure(null)
                 setSelection(null)

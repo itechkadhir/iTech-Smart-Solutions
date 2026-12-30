@@ -62,11 +62,17 @@ export const serviceCallTypes = [
   'Warranty',
 ]
 
+// Quotation acceptance supplies the report charges for these tickets only.
+export function quotationReportType(requestType) {
+  if (requestType === onCallRequest) return 'On-Call Service'
+  if (requestLabel(requestType) === 'Project') return 'Project'
+}
+
 // Reports store the full AMC name even though both forms display "AMC".
 export function reportServiceType(requestType) {
   if (requestType === 'AMC') return 'Annual Maintenance Contract'
   if (requestType === 'Warranty') return 'Warranty'
-  return 'On-Call Service'
+  return quotationReportType(requestType) ?? 'On-Call Service'
 }
 
 // These keys double as the allowlist for the server's order and filter parameters.

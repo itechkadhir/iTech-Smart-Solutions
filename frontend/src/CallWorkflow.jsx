@@ -56,7 +56,7 @@ export function ReportSummary({ ticket, report, children }) {
   )
 }
 
-export function CallStatus({ value, onChange, disabled }) {
+export function CallStatus({ value, onChange, disabled, project }) {
   return (
     <section className="call-panel" aria-label="Status of the service call">
       <h3>
@@ -64,7 +64,7 @@ export function CallStatus({ value, onChange, disabled }) {
         Status of the service call
       </h3>
       <div className="call-options">
-        {choices.map(([status, Icon, hint]) => (
+        {choices.map(([status, Icon, hint]) => !(project && status === atCenter) && (
           <button
             type="button"
             key={status}

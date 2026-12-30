@@ -574,6 +574,7 @@ app.put('/api/tickets/:id/report', async (req, res) => {
     // Preserve the original type and terms on previously saved reports.
     check(isDeepStrictEqual(report.acceptedQuote, current.state.report?.acceptedQuote),
       'Quotation charges changed. Reopen the service report.', 409)
+    check(current.state.ticketServiceType !== 'Project', 'Accept a sent quotation before creating a project report.', 409)
     const fixedType = current.state.report?.serviceType ?? current.state.ticketServiceType
     if (!editor && report.serviceType === '') report.serviceType = fixedType
     check(report.serviceType === fixedType, 'Service type changed. Reopen the service report.', 409)

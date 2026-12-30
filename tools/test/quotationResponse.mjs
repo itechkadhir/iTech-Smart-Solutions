@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright-core'
 import { stage } from './stage.mjs'
 import { newItem, newQuotation, quoteTotals } from '../../frontend/src/quotation.js'
@@ -12,18 +13,22 @@ Object.assign(process.env, {
   AGREEMENT_SMTP_PASS: 'test',
 })
 
-await stage(async ({ admin, host, serve, hostPool }) => {
+for (const requestType of ['Service request', 'Project']) await stage(async ({ admin, host, serve, hostPool }) => {
+  const project = requestType === 'Project'
+  const advance = project ? null : '1000'
+  console.log('Testing quotation responses for', requestType)
   assert.equal((await admin.query('SELECT DATABASE() db'))[0][0].db, 'synthetic')
   const { origin } = await serve(() => {
     const app = host.before(hostPool, {})
     app.locals.quotationTransport = async (_, data) => ({ accepted: [data.to] })
     return app
   })
-  const ticketId = 'SAMPLE-001'
+  const ticketId = project ? 'iTSS2026-2027/0003PR' : 'SAMPLE-001'
   await admin.execute(`INSERT INTO tickets (id,customer,name,contact,mobile,email,address,department,
     priority,requestType,product,brand,model,issue,date,status,advanceAmount)
     VALUES (?,'C1','Sample','User','9000000000','test@example.invalid','Test','IT','Normal',
-    'Service request','Laptop','HP','Pavilion','Display issue',NOW(),'Pending',1000)`, [ticketId])
+    ?,?,?,?,?,NOW(),'Pending',?)`, [ticketId, requestType, project ? '' : 'Laptop',
+    project ? '' : 'HP', project ? '' : 'Pavilion', project ? 'Install displays' : 'Display issue', advance])
   const post = (path, body, method = 'POST') => fetch(origin + '/api/' + path, {
     method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   })
@@ -31,7 +36,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     assert.ok(response.ok, response.ok ? '' : await response.text())
     return response.json()
   }
-  const reportPath = 'tickets/' + ticketId + '/report?editor=1'
+  const reportPath = 'tickets/' + encodeURIComponent(ticketId) + '/report?editor=1'
   const state = async () => ok(await fetch(origin + '/api/' + reportPath))
   const history = async () => ok(await post('quotations/history', { term: 'QT-001' }))
   const signature = { sealed: true, strokes: [[[10, 10], [50, 80], [150, 10]]] }
@@ -53,6 +58,15 @@ await stage(async ({ admin, host, serve, hostPool }) => {
   assert.equal((await respond(1, 'Accepted')).status, 409)
   await email(1)
   assert.equal((await state()).report, null)
+  if (project) {
+    const empty = await state()
+    assert.equal(empty.ticketServiceType, 'Project')
+    const report = { date: '2026-12-30', serial: ticketId, product: '', serviceType: 'On-Call Service',
+      action: '', recommendation: '', engineer: 'other', otherEngineer: 'Sample',
+      charges: '20', includeGST: false }
+    assert.equal((await post(reportPath, { version: empty.version, report }, 'PUT')).status, 409)
+    assert.equal((await state()).report, null)
+  }
   const declineBrowser = await chromium.launch({ channel: 'chrome' })
   try {
     const page = await declineBrowser.newPage()
@@ -109,18 +123,51 @@ await stage(async ({ admin, host, serve, hostPool }) => {
       if (process.env.ITECH_VERSION_PREVIEW) await page.screenshot({ path: process.env.ITECH_VERSION_PREVIEW + width + '.png' })
     }
     assert.equal(await drawer.locator('details[open]').count(), 1)
-    await originalButton.click()
-    await page.getByText(/QT-001 · Accepted · Service Report updated/).waitFor()
+    if (project) {
+      await page.goto(origin + '/#tickets')
+      await page.getByLabel('Actions for ticket ' + ticketId, { exact: true }).first().click()
+      await page.getByText('View Tickets', { exact: true }).filter({ visible: true }).first().click()
+      const docs = page.locator('.oc-docs')
+      await docs.getByText('Delivery Challan').waitFor()
+      assert.equal(await docs.getByText('Service Report').count(), 0)
+      await page.locator('.linked-quotes').getByText('View Quotation').click()
+      await drawer.getByText(/ · Project/).waitFor()
+      await drawer.getByText('QT-001', { exact: true }).click()
+      await originalButton.click()
+      await docs.getByText('Service Report').waitFor()
+      const saved = page.getByRole('region', { name: 'Saved service report' })
+      await saved.getByText('View Report').waitFor()
+      const download = page.waitForEvent('download')
+      await saved.getByText('Export PDF').click()
+      const bytes = await readFile(await (await download).path())
+      const output = getDocument({ data: new Uint8Array(bytes), verbosity: 0 })
+      const pdf = await output.promise
+      const firstPage = (await (await pdf.getPage(1)).getTextContent()).items.map(item => item.str).join(' ')
+      assert.match(firstPage, /Project/)
+      assert.match(firstPage, /QT-001/)
+      assert.doesNotMatch(firstPage, /QT-001-R1|Different cable/)
+      await output.destroy()
+      for (const width of [360, 1440]) {
+        await page.setViewportSize({ width, height: 900 })
+        assert.ok(await docs.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+      }
+      await page.goto(origin + '/#quotation')
+      await page.reload()
+      console.log('PASS Project ticket report appears only after accepting a linked issue')
+    } else {
+      await originalButton.click()
+      await page.getByText(/QT-001 · Accepted · Service Report updated/).waitFor()
+    }
     await meta.getByText('QT-001', { exact: true }).waitFor()
     assert.equal(await meta.innerText(), 'QT-001')
     assert.equal(await page.locator('.quote-value').innerText(), quoteTotals(original).total)
     const old = (await state()).report
     assert.equal(old.acceptedQuote.number, 'QT-001')
-    assert.equal(pricedAmounts(old, '1000').total, quoteTotals(original).total)
+    assert.equal(pricedAmounts(old, advance).total, quoteTotals(original).total)
     assert.equal((await acceptVersion(3, 'QT-001-R1')).status, 409)
     await openView()
     await drawer.getByText(/Used in Service Report/).waitFor()
-    assert.equal(await drawer.locator('.quote-balance strong').innerText(), pricedAmounts(old, '1000').balance)
+    assert.equal(await drawer.locator('.quote-balance strong').innerText(), pricedAmounts(old, advance).balance || quoteTotals(original).total)
     if (process.env.ITECH_VERSION_PREVIEW) await page.screenshot({ path: process.env.ITECH_VERSION_PREVIEW + 'Accepted.png' })
     await drawer.getByRole('button', { name: 'Change Quotation' }).click()
     const selectQuote = drawer.getByRole('button', { name: 'Select This Quotation' })
@@ -145,7 +192,8 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     await page.getByText(/QT-001-R1 · Accepted · Service Report updated/).waitFor()
     console.log('PASS earlier declined issue, exact amount, ticket quotation selection, stale rejection and switching')
     const saved = await state()
-    const amounts = pricedAmounts(saved.report, '1000')
+    assert.equal(saved.report.serviceType, project ? 'Project' : 'On-Call Service')
+    const amounts = pricedAmounts(saved.report, advance)
     assert.equal(amounts.total, quoteTotals(quote).total)
     assert.equal(amounts.quotation, 'QT-001-R1')
     assert.equal(amounts.lines.length, 2)
@@ -165,6 +213,14 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     await page.getByRole('button', { name: 'Service Report', exact: true }).first().click()
     const panel = page.locator('.accepted-charges')
     await panel.getByText('QT-001 · Accepted').waitFor()
+    if (project) {
+      assert.equal(await page.getByLabel('Type of service call').inputValue(), 'Project')
+      assert.equal(await page.locator('.call-options').getByText('Product Receipt').count(), 0)
+      await page.getByLabel('Action taken by the service engineer').fill('Installed the display')
+      await page.getByRole('button', { name: 'Completed', exact: true }).last().click()
+      await page.getByRole('button', { name: 'Save Report', exact: true }).click()
+      await page.getByText('Report saved', { exact: true }).waitFor()
+    }
     for (const width of [360, 1440]) {
       await page.setViewportSize({ width, height: 900 })
       assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
@@ -242,6 +298,13 @@ await stage(async ({ admin, host, serve, hostPool }) => {
   const doc = await task.promise
   const text = (await (await doc.getPage(1)).getTextContent()).items.map(item => item.str).join(' ')
   assert.match(text, /QT-001-R2/)
+  if (project) {
+    assert.match(text, /Project/)
+    assert.match(text, /Installed the display/)
+    assert.match(text, /Customer Requirement/)
+    assert.equal(snapshot.report.serviceType, 'Project')
+    assert.equal(snapshot.terms[0].title, 'Service Working Hours')
+  }
   assert.match(text, /Discount/)
   assert.match(text, /New sample product/)
   await task.destroy()
@@ -257,5 +320,14 @@ await stage(async ({ admin, host, serve, hostPool }) => {
   assert.equal(versions.signed, true)
   assert.deepEqual(versions.earlier.filter(item => item.response === 'Accepted').map(item => item.number), ['QT-001-R2'])
   assert.deepEqual(await state(), signed)
+  if (project) {
+    const completed = await ok(await post(reportPath, { report: signed.report, version: signed.version, snapshot,
+      role: 'customer', input: { name: 'Test Customer', strokes: signature.strokes } }, 'PUT'))
+    assert.ok(completed.signatures.customer && completed.signatures.engineer)
+    assert.deepEqual(await state(), completed)
+    assert.equal((await respond(13, 'Accepted')).status, 409)
+    assert.deepEqual(await state(), completed)
+    console.log('PASS saved Project PDF export, both signatures and protected charges')
+  }
   console.log('PASS revised pricing, GST, advance, PDF and signed report protection')
 })

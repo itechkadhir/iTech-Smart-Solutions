@@ -1,6 +1,6 @@
 import { queuedReads } from './queuedReads.js'
 import { publicQuote, registerResponses, retainVersions } from './quotationResponse.js'
-import { onCallRequest } from '../shared/recordOptions.mjs'
+import { onCallRequest, quotationReportType } from '../shared/recordOptions.mjs'
 import { transaction } from './recordVersions.js'
 import {
   hasEarlierRecords, resolveQuotationLink, sameCustomer, saveQuotationLink, ticketDay, unmodified,
@@ -245,7 +245,8 @@ export function registerQuotations(app, db, validation) {
     check(first, 'Ticket changed. Reopen Quotation History.', 409)
     return {
       ticketId: first.linkedId, advance: first.advanceAmount, signed: Boolean(first.signed),
-      onCall: first.requestType === onCallRequest, archived: Boolean(first.archivedAt),
+      onCall: first.requestType === onCallRequest, reportType: quotationReportType(first.requestType),
+      archived: Boolean(first.archivedAt),
       rows: rows.flatMap(row => {
         const quote = decode(row.details)
         return [publicQuote(quote), ...(quote.earlierVersions ?? [])].map((item, index) => ({
@@ -326,6 +327,7 @@ export function registerQuotations(app, db, validation) {
           legacy: Number(row.legacy) === 1, revision: Number(row.revision),
           link: row.linkedId ? { id: row.linkedId, ticketKey: row.ticketKey, ticketDate: row.ticketDate } : null,
           ...(row.requestType === onCallRequest && { onCall: true }),
+          reportType: quotationReportType(row.requestType),
           quote: publicQuote(quote),
         }
       }),

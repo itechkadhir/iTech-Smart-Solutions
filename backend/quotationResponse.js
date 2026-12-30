@@ -4,7 +4,7 @@ import { sameCustomer } from './quotationLinks.js'
 import { quoteTotals } from '../frontend/src/quotation.js'
 import { serviceReportVersion } from '../frontend/src/serviceReportTerms.js'
 import { validateReport } from './serviceReports.js'
-import { onCallRequest } from '../shared/recordOptions.mjs'
+import { quotationReportType } from '../shared/recordOptions.mjs'
 
 const changed = 'Quotation changed. Refresh Quotation History and try again.'
 
@@ -23,12 +23,13 @@ export async function retainVersions(db, quote, revision, link, revise, check) {
      WHERE q.id=? AND q.revision=? FOR UPDATE`, [quote.id, revision])
   check(row, changed, 409)
   const prior = decode(row.details)
-  const issued = prior.emailedAt && row.requestType === onCallRequest
+  const reportType = quotationReportType(row.requestType)
+  const issued = prior.emailedAt && reportType
   if (!issued && !prior.series && !prior.response) {
     check(!revise, changed, 409)
     return
   }
-  check(link && link.ticketKey === row.ticketKey && row.requestType === onCallRequest,
+  check(link && link.ticketKey === row.ticketKey && reportType,
     'Keep the original ticket and customer when revising a quotation.', 409)
   check(Boolean(issued) === revise, 'Use Revise Quotation to change a sent quotation.', 409)
   const earlier = prior.earlierVersions ?? []
@@ -56,8 +57,9 @@ async function linked(db, id, check, lock = false) {
      JOIN tickets t ON t.id=i.ticketId AND ${sameCustomer}
      LEFT JOIN service_reports s ON s.ticketId=t.id
      WHERE q.id=? AND q.revision>0 AND t.archivedAt IS NULL${lock ? ' FOR UPDATE' : ''}`, [id])
-  check(row?.requestType === onCallRequest, 'Reopen the linked On-Call ticket.', 409)
-  return { ...row, quote: decode(row.details) }
+  const reportType = quotationReportType(row?.requestType)
+  check(reportType, 'Reopen the linked On-Call or Project ticket.', 409)
+  return { ...row, reportType, quote: decode(row.details) }
 }
 
 function supersede(quote) {
@@ -70,12 +72,12 @@ function supersede(quote) {
 async function applyToReport(db, ticket, quote, check) {
   const [[saved]] = await db.execute('SELECT details FROM service_reports WHERE ticketId=? FOR UPDATE', [ticket.id])
   const report = saved ? decode(saved.details) : {
-    date: ticket.day, serial: ticket.id, serviceType: 'On-Call Service',
+    date: ticket.day, serial: ticket.id, serviceType: ticket.reportType,
     product: [ticket.product, ticket.brand, ticket.model].filter(Boolean).join(' '),
     action: '', recommendation: '', engineer: 'R. Kadhirvelan', otherEngineer: '', callStatus: '',
   }
   check(!report.signatures, 'This report is signed. Its charges cannot be replaced.', 409)
-  check(report.serviceType === 'On-Call Service', 'The saved report is not On-Call Service.', 409)
+  check(report.serviceType === ticket.reportType, 'The saved report belongs to a different ticket type.', 409)
   const totals = quoteTotals(quote, true)
   check(!totals.error, totals.error)
   // Only the accepted snapshot can replace pricing. Keep notes, receipt status and work details.
