@@ -9,6 +9,11 @@ const customerFields =
 const ticketFields =
   'id, customer, name, mobile, email, historyKey, department, priority, requestType, issue, date, status'
 const directorySize = 64
+const contactFields = ['customer', 'name', 'email', 'mobile']
+const searchable = {
+  t: [...contactFields, 'id'],
+  c: [...contactFields, 'contact', 'whatsapp', 'address', 'gst'],
+}
 
 // All identifiers here are constants. Search text is bound as data, including
 // literal %, _ and backslashes. Binary comparison keeps accents significant.
@@ -35,10 +40,7 @@ function predicates({ term, mobile, name }) {
     return tests
   }
   function quick(alias) {
-    const columns = ['customer', 'name', 'email', 'mobile']
-    if (alias === 't') columns.push('id')
-    if (alias === 'c') columns.push('contact', 'whatsapp', 'address', 'gst')
-    const any = columns.map((key) => contains(alias + '.' + key, term))
+    const any = searchable[alias].map((key) => contains(alias + '.' + key, term))
     const digits = /^[+()\d\s.-]+$/.test(term) && term.replace(/\D/g, '')
     if (digits) {
       any.push(phone(alias + '.mobile', digits))
@@ -144,14 +146,89 @@ async function matchingApprovals(db, tests, values) {
   }
 }
 
-export async function searchTickets(db, search, format) {
+// Full ticket numbers and names must still match substrings and customer
+// fields. For several different literal searches arriving together, narrow
+// the scan once, then run each original predicate on those keys in the same
+// snapshot. Keep the regular plan for phone aliases and broad matches.
+const candidateLimit = 256
+const literal = /^(?=.*[a-z])[a-z0-9 _/-]{4,80}$/
+
+async function candidateKeys(connection, terms) {
+  const pattern = terms.join('|')
+  // Only literal ASCII alternatives from the allowlist above reach REGEXP.
+  // LOWER uses each original column's collation, as in predicates().
+  const match = alias => 'CONCAT_WS(CHAR(0), ' +
+    searchable[alias].map(key => `LOWER(${alias}.${key})`).join(', ') + ') REGEXP BINARY ?'
+  const [rows] = await connection.execute(
+    `SELECT t.id, t.customer FROM tickets t WHERE t.archivedAt IS NULL AND (
+       ${match('t')}
+       OR t.customer COLLATE utf8mb4_nopad_bin IN (
+         SELECT c.customer COLLATE utf8mb4_nopad_bin FROM customers c
+         WHERE ${match('c')}
+       )
+     ) LIMIT ${candidateLimit + 1}`, [pattern, pattern],
+  )
+  if (rows.length > candidateLimit) return null
+  return { ids: rows.map(row => row.id), customers: [...new Set(rows.map(row => row.customer))] }
+}
+
+export function ticketSearchBatch(db, load) {
+  let pending
+  let busy = 0
+  async function flush(group) {
+    if (group === pending) pending = undefined
+    const terms = [...new Set(group.map(entry => entry.search.term))]
+    let results
+    if (terms.length >= 3) {
+      try {
+        results = await transaction(db, async connection => {
+          const [[{ isolation }]] = await connection.query('SELECT @@tx_isolation AS isolation')
+          if (isolation !== 'REPEATABLE-READ') return null
+          const keys = await candidateKeys(connection, terms)
+          if (!keys) return null
+          const pages = []
+          for (const { search } of group) pages.push(await load(search, connection, keys))
+          return pages
+        })
+      } catch (error) {
+        // Retry separately so a failed batch cannot fail unrelated searches.
+        console.warn('Ticket batch unavailable, reading separately', error.code ?? 'query error')
+      }
+    }
+    group.forEach(({ resolve }, index) => resolve(results?.[index]))
+  }
+  return async search => {
+    const eligible = search.batch && search.includeApproval && !search.approval && literal.test(search.term)
+    if (!eligible) return load(search, db)
+    busy++
+    try {
+      // Never hold an isolated lookup just in case another user searches.
+      if (busy === 1) return await load(search, db)
+      if (!pending || pending.length >= 64) {
+        pending = []
+        setTimeout(flush, 12, pending)
+      }
+      const page = await new Promise(resolve => pending.push({ search, resolve }))
+      return page ?? await load(search, db)
+    } finally {
+      busy--
+    }
+  }
+}
+
+export async function searchTickets(db, search, format, candidates) {
   const { values, advanced, quick, bind } = predicates(search)
   const tests = [...advanced('t'), 't.archivedAt IS NULL']
+  if (candidates) {
+    if (!candidates.ids.length) return { rows: [], total: 0 }
+    tests.push('t.id IN (' + bind(candidates.ids) + ')')
+  }
   if (search.term) {
     // Include customers hidden only from the directory. A linked GST match
     // must satisfy the same mobile and company filters as the saved customer.
     const direct = quick('t')
     const customer = [...advanced('c'), quick('c')]
+    if (candidates) customer.push('c.customer IN (' + bind(candidates.customers) + ')')
     // Matching binary, no-pad collations let MariaDB materialize the customer
     // keys once while preserving case, accents and trailing spaces.
     tests.push(`(${direct} OR t.customer COLLATE utf8mb4_nopad_bin IN

@@ -100,9 +100,9 @@ export async function database(dir) {
       'CREATE DATABASE synthetic CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci',
     )
     await admin.query('USE synthetic')
+    await admin.query(readFileSync('../backend/quotationSchema.sql', 'utf8'))
     const schema = readFileSync('../backend/schema.sql', 'utf8')
     for (const s of schema.split(';')) if (s.trim()) await admin.query(s)
-    await admin.query(readFileSync('../backend/quotationSchema.sql', 'utf8'))
     await migrateProducts(admin)
     await migrateQuotationLinks(admin)
     const users = {}
@@ -188,6 +188,7 @@ export async function prepare(dir) {
   put('backend/recordProtection.js', source('backend/recordProtection.js'))
   put('backend/ticketRequests.js', source('backend/ticketRequests.js'))
   put('backend/search.js', source('backend/search.js'))
+  put('backend/queuedReads.js', source('backend/queuedReads.js'))
   put('package.json', '{"type":"module"}')
   put('backend/serviceReports.js', source('backend/serviceReports.js'))
   put('backend/reportSignatures.js', source('backend/reportSignatures.js'))

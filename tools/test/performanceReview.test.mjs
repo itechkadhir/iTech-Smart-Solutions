@@ -26,6 +26,15 @@ test('Database time includes all statements and the wait share uses total elapse
   assert.deepEqual(checkouts, [2])
 })
 
+test('Shared results count towards latency without duplicating database time', () => {
+  const follower = { name: 'dashboard', ms: 190, profile: { shared: true, wait: 0, statements: {}, checkouts: 0 } }
+  const { dashboard } = breakdown([sample(100, 20, 70), follower])
+  assert.equal(dashboard.shared, 1)
+  assert.equal(dashboard.p95, 190)
+  assert.equal(dashboard.waitPercent, 20)
+  assert.throws(() => breakdown([follower]), /Missing database timing/)
+})
+
 test('Profiling rejects incomplete or double-counted measurements', () => {
   assert.throws(() => breakdown([sample(100, 0, undefined)]), /Incomplete timing/)
   assert.throws(() => breakdown([sample(100, 60, 60)]), /Double-counted/)

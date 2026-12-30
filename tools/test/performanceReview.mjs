@@ -14,23 +14,34 @@ export function breakdown(rows) {
   for (const [name, main] of Object.entries(mainQueries)) {
     const group = rows.filter(row => row.name === name && !row.error)
     if (!group.length) continue
+    // A follower receives the same result, but owns no SQL or checkout.
+    // Keep every HTTP latency and attribute database work only to its owner.
     for (const row of group) {
       const { wait, statements, checkouts } = row.profile
+      if (row.profile.shared) {
+        assert.equal(checkouts, 0)
+        assert.equal(wait, 0)
+        assert.deepEqual(statements, {})
+        continue
+      }
       assert.ok(checkouts > 0 && wait >= 0 && statements[main] >= 0, 'Incomplete timing for ' + name)
       assert.ok(Object.values(statements).every(ms => ms >= 0))
       assert.ok(wait + sum(Object.values(statements)) <= row.ms + 1, 'Double-counted database time')
     }
+    const owners = group.filter(row => !row.profile.shared)
+    assert.ok(owners.length > 0, 'Missing database timing for ' + name)
     const sample = read => {
-      const data = group.map(row => read(row.profile))
+      const data = owners.map(row => read(row.profile))
       return { mean: round(sum(data) / data.length), p95: stats(data.map(ms => ({ ms }))).p95 }
     }
     result[name] = {
       ...stats(group),
-      checkouts: [...new Set(group.map(row => row.profile.checkouts))],
+      shared: group.length - owners.length,
+      checkouts: [...new Set(owners.map(row => row.profile.checkouts))],
       wait: sample(p => p.wait),
       database: sample(p => sum(Object.values(p.statements))),
       main: sample(p => p.statements[main]),
-      waitPercent: round(100 * sum(group.map(r => r.profile.wait)) / sum(group.map(r => r.ms))),
+      waitPercent: round(100 * sum(owners.map(r => r.profile.wait)) / sum(owners.map(r => r.ms))),
     }
   }
   return result

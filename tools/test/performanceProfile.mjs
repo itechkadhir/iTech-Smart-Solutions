@@ -1,5 +1,6 @@
 // Only loaded in the disposable perf server. Keep request attribution even
 // when a pooled connection is handed off by a different request.
+import { subscribe } from 'node:diagnostics_channel'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import assert from 'node:assert/strict'
 
@@ -17,6 +18,10 @@ function statement(sql) {
 
 export function profileReads(pool) {
   const context = new AsyncLocalStorage()
+  subscribe('itech.shared-read', () => {
+    const trace = context.getStore()
+    if (trace) trace.shared = true
+  })
   const examples = new Map()
   const core = pool.pool
   const acquire = core.getConnection.bind(core)
@@ -80,7 +85,7 @@ export function profileReads(pool) {
           Object.entries(trace.statements).map(([label, ms]) => [label, round(ms)]),
         )
         res.set('X-Fixture-Profile', JSON.stringify({
-          wait: round(trace.wait), checkouts: trace.checkouts, statements,
+          wait: round(trace.wait), checkouts: trace.checkouts, statements, shared: trace.shared,
         }))
         return json(body)
       }

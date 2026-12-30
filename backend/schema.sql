@@ -169,3 +169,12 @@ ALTER TABLE tickets
   ADD INDEX IF NOT EXISTS ix_ticket_customer (customer, date, createdAt, id),
   ALGORITHM=INPLACE, LOCK=NONE;
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS archivedAt DATETIME(6) NULL;
+
+ALTER TABLE tickets
+  ADD INDEX IF NOT EXISTS ix_ticket_recent (archivedAt, createdAt, id),
+  ADD INDEX IF NOT EXISTS ix_ticket_active_status (archivedAt, status, date),
+  ALGORITHM=INPLACE, LOCK=NONE;
+
+ALTER TABLE quotation_records
+  ADD INDEX IF NOT EXISTS ix_quotation_revision (revision),
+  ALGORITHM=INPLACE, LOCK=NONE;

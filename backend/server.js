@@ -1,11 +1,12 @@
 import { nextTicketPrefix, requestExtras } from './ticketRequests.js'
+import { queuedReads } from './queuedReads.js'
 import { ticketStatusSql } from './recordOrder.js'
 import { isDeepStrictEqual } from 'node:util'
 import express from 'express'
 import mysql from 'mysql2/promise'
 import { registerProtection } from './recordProtection.js'
 import { insertCustomers, lockCustomers, planCustomerImport, releaseCustomers } from './customerLookup.js'
-import { recentTickets, searchCustomers, searchTickets, ticketHistory, ticketPage } from './search.js'
+import { recentTickets, searchCustomers, searchTickets, ticketSearchBatch, ticketHistory, ticketPage } from './search.js'
 import {
   recordPageSize,
   onCallRequest,
@@ -298,14 +299,26 @@ app.post('/api/amc-references', async (req, res) => {
   res.json(rows)
 })
 
+const readDashboard = queuedReads()
+const readTicketSearch = queuedReads()
+const loadTicketSearch = ticketSearchBatch(db, async (search, source, candidates) => {
+  if (!search.approval && !search.includeApproval) return searchTickets(source, search, formatTicket)
+  // Keep the page, approval badges and count on one snapshot while customers sign.
+  return transaction(source, async connection => {
+    const result = await searchTickets(connection, search, formatTicket, candidates)
+    if (search.includeApproval && !search.approval && result.rows) await addTicketApprovals(connection, result.rows)
+    return result
+  })
+})
+
 app.get('/api/tickets', async (req, res) => {
   if (req.query.view === 'dashboard') {
     const zone = read(req.query, 'zone', 100)
-    const summary = await dashboardRows(db, zone)
-    if (req.query.recent === '4') {
-      return res.json({ summary, recent: await recentTickets(db, formatTicket) })
-    }
-    return res.json(summary)
+    const recent = req.query.recent === '4'
+    return res.json(await readDashboard([zone, recent], async () => {
+      const summary = await dashboardRows(db, zone)
+      return recent ? { summary, recent: await recentTickets(db, formatTicket) } : summary
+    }))
   }
   if (req.query.view === 'filters') {
     const [rows] = await db.query(
@@ -395,13 +408,7 @@ app.post('/api/tickets/search', async (req, res) => {
   }
   search.includeApproval = req.body?.includeApproval === true
   if (req.body?.approvals?.length === 1) search.approval = req.body.approvals[0]
-  if (!search.approval && !search.includeApproval) return res.json(await searchTickets(db, search, formatTicket))
-  // Keep the page, approval badges and count on one snapshot while customers sign.
-  res.json(await transaction(db, async connection => {
-    const result = await searchTickets(connection, search, formatTicket)
-    if (search.includeApproval && !search.approval && result.rows) await addTicketApprovals(connection, result.rows)
-    return result
-  }))
+  res.json(await readTicketSearch(search, () => loadTicketSearch(search)))
 })
 
 app.post('/api/tickets/page', async (req, res) => {

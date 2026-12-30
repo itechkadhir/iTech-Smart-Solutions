@@ -1,3 +1,4 @@
+import { queuedReads } from './queuedReads.js'
 import { publicQuote, registerResponses, retainVersions } from './quotationResponse.js'
 import { onCallRequest } from '../shared/recordOptions.mjs'
 import { transaction } from './recordVersions.js'
@@ -208,29 +209,47 @@ export function registerQuotations(app, db, validation) {
     res.status(revision ? 200 : 201).json({ revision: revision + 1 })
   })
 
+  const readHistory = queuedReads()
   app.post('/api/quotations/history', async (req, res) => {
     const ticketId = read(req.body, 'ticketId', 100)
     const term = read(req.body, 'term', 255)
     const page = req.body?.page ?? 1
     check(Number.isSafeInteger(page) && page > 0 && page <= 100000000, 'Invalid page.')
+    const order = req.body?.oldest === true ? 'ASC' : 'DESC'
+    const includeCounts = req.body?.includeCounts !== false
+    res.json(await readHistory([ticketId, term, page, order, includeCounts],
+      () => historyPage(ticketId, term, page, order, includeCounts)))
+  })
+
+  async function historyPage(ticketId, term, page, order, includeCounts) {
     const includeEarlier = await hasEarlierRecords(db)
     const sql = includeEarlier ? current + ' UNION ALL ' + legacy : current
-    const order = req.body?.oldest === true ? 'ASC' : 'DESC'
     // Read the current ticket number from the permanent association, independently
     // of the number printed in the original document or present in its search text.
     const filter = ticketId ? 't.id=?' : '(INSTR(q.searchText,?)>0 OR INSTR(t.id,?)>0)'
-    const [rows] = await db.query(
+    // For the unfiltered current register, page the ordered keys before
+    // joining large JSON documents. The scalar count uses the same snapshot.
+    const simple = !includeEarlier && !ticketId && !term
+    const links = `LEFT JOIN quotation_ticket_links l ON l.quoteId=q.id
+       LEFT JOIN ticket_identities i ON i.ticketKey=l.ticketKey
+       LEFT JOIN tickets t ON t.id=i.ticketId AND ${sameCustomer}`
+    const [rows] = simple ? await db.query(
+      `SELECT q.details, q.revision, 0 AS legacy, t.id AS linkedId, t.requestType, i.ticketKey, l.ticketDate,
+              (SELECT COUNT(*) FROM quotation_records WHERE revision > 0) AS total
+       FROM (SELECT id, updatedAt FROM quotation_records WHERE revision > 0
+             ORDER BY updatedAt ${order}, id ${order} LIMIT ? OFFSET ?) p
+       JOIN quotation_records q ON q.id=p.id ${links}
+       ORDER BY p.updatedAt ${order}, p.id ${order}`,
+      [pageSize, (page - 1) * pageSize],
+    ) : await db.query(
       `SELECT q.details, q.revision, q.legacy, t.id AS linkedId, t.requestType, i.ticketKey, l.ticketDate,
               COUNT(*) OVER () AS total
-       FROM (${sql}) q
-       LEFT JOIN quotation_ticket_links l ON l.quoteId=q.id
-       LEFT JOIN ticket_identities i ON i.ticketKey=l.ticketKey
-       LEFT JOIN tickets t ON t.id=i.ticketId AND ${sameCustomer}
+       FROM (${sql}) q ${links}
        WHERE ${filter} ORDER BY q.saved ${order}, q.id ${order} LIMIT ? OFFSET ?`,
       [...(ticketId ? [ticketId] : [term, term]), pageSize, (page - 1) * pageSize],
     )
-    const counts = req.body?.includeCounts === false ? undefined : await summaryCounts(includeEarlier)
-    res.json({
+    const counts = includeCounts ? await summaryCounts(includeEarlier) : undefined
+    return {
       total: rows[0]?.total ?? 0, pageSize, counts,
       rows: rows.map(row => ({
         legacy: Number(row.legacy) === 1, revision: Number(row.revision),
@@ -238,8 +257,8 @@ export function registerQuotations(app, db, validation) {
         ...(row.requestType === onCallRequest && { onCall: true }),
         quote: publicQuote(decode(row.details)),
       })),
-    })
-  })
+    }
+  }
 
   async function summaryCounts(includeEarlier) {
     const dates = "SELECT JSON_UNQUOTE(JSON_EXTRACT(details, '$.valid')) AS expiry FROM quotation_records WHERE revision > 0" +
