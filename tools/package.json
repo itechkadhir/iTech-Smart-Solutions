@@ -27,6 +27,7 @@
     "test:p3b": "node --test ../shared/tc/model.test.mjs && node test/calendarValidation.mjs && node test/dashboardMidnight.mjs",
     "test:p3c": "node --test test/taskStorage.test.mjs && node test/taskStorage.mjs",
     "test:p3d": "node test/taskAccessibility.mjs",
+    "test:p3e": "node --test \"../frontend/test/*.test.js\" \"../backend/test/*.test.js\" \"test/*.test.mjs\" ../shared/tc/model.test.mjs && node test/taskLifecycle.mjs && node test/p86.mjs --p3e --local-worker",
     "test": "node --test ../shared/tc/model.test.mjs test/zone.test.mjs && node test/run.mjs"
   },
   "devDependencies": {

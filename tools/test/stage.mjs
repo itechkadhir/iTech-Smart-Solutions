@@ -288,13 +288,13 @@ export async function prepare(dir) {
   }
 }
 
-export async function serve(factory, dir, { signing = false } = {}) {
+export async function serve(factory, dir, { signing = false, worker = process.env.ITECH_TEST_WORKER === '1' } = {}) {
   const port = await freePort()
   const origin = 'http://127.0.0.1:' + port
   const app = factory(origin)
   const require = createRequire(resolve('../backend/package.json'))
   app.use(require('express').static(join(dir, 'frontend', 'dist')))
-  if (process.env.ITECH_TEST_WORKER === '1') {
+  if (worker) {
     const { serveWorker } = await import('./localWorker.mjs')
     return serveWorker(app, origin, signing)
   }

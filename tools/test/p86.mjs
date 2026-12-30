@@ -17,18 +17,31 @@ for (const key of Object.keys(env)) {
 }
 
 const p2c = process.argv.includes('--p2c')
-const suites = p2c ? [
+const p3e = process.argv.includes('--p3e')
+const pricingAndImports = [
   ['quotationAccuracy'], ['customerImportRollback'], ['quotationEmail'], ['customerImportAccuracy'],
   ['quotationPdf'], ['customerWorkbook'], ['quotationHistory'], ['quotationLinks'], ['quotationIdentity'],
   ['p2', '--p4'], ['regressions'], ['customerDeletion'], ['recordProtection'], ['run'],
   ['approvalProtection'], ['ticketCharges'], ['exactTicket'], ['amcSync'], ['amcRenewalProtection'],
-] : [
+]
+const workflows = [
   ['products'], ['recordProtection'], ['p2', '--p4'], ['run'], ['ticketRequests'], ['regressions'],
   ['signing'], ['serviceCallWorkflow'], ['productReceipt'], ['amcReceipt'], ['warranty'],
   ['signingTerms'], ['reportEmail'], ['reportEmail', '--amc'], ['serviceReportPdf'],
   ['deliveryChallan'], ['projectChallans'], ['quotationEmail'], ['quotationLinks'], ['quotationPdf'],
 ]
-if (localWorker && !p2c) suites.push(['amc'], ['amcRegistration'], ['amcHistory'], ['quotationHistory'], ['customerDeletion'])
+if (localWorker) workflows.push(['amc'], ['amcRegistration'], ['amcHistory'], ['quotationHistory'], ['customerDeletion'])
+
+// Exercise the P3 changes together with earlier business workflows. A suite
+// with different arguments (e.g. AMC report email) is a separate check.
+const taskChecks = [
+  ['taskReliability'], ['calendarValidation'], ['dashboardMidnight'], ['taskStorage'],
+  ['taskAccessibility'], ['p3'], ['ticketApproval'],
+]
+const suites = p3e
+  ? [...new Map([...taskChecks, ...pricingAndImports, ...workflows]
+      .map(args => [JSON.stringify(args), args])).values()]
+  : p2c ? pricingAndImports : workflows
 
 function run(cwd, args) {
   return new Promise((resolve, reject) => {
@@ -61,7 +74,7 @@ try {
   if (!built) throw Error('Test signing page build failed')
   const queue = [...suites]
   await Promise.all([worker(queue), worker(queue)])
-  const label = p2c ? 'P2-C' : localWorker ? 'Local Worker' : 'P8.6'
+  const label = p3e ? 'P3-E' : p2c ? 'P2-C' : localWorker ? 'Local Worker' : 'P8.6'
   console.log(label + ' suites passed', suites.length - failures.length, 'of', suites.length)
   if (failures.length) {
     console.error('Failed suites', failures.join(', '))
