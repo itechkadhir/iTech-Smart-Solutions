@@ -222,6 +222,8 @@ function signatures(d) {
     unbreakable: true,
     stack: [
       panels(panel(false), panel(true)),
+      { text: '(Refer to the Delivery Terms and Conditions on the following page.)',
+        alignment: 'center', fontSize: 9, marginTop: 6 },
       { table: { widths: ['*'], body: [[{ text: statement }]] }, marginTop: 6, layout: grid },
     ],
   }

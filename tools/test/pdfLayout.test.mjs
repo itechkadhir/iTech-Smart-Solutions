@@ -95,7 +95,15 @@ for (const kind of ['After Service', 'New Product', 'Project']) {
       items: [{ description: 'Printer', quantity: '1', rate: '100', amount: 10000,
         ordered: 1, delivered: 0, remaining: 0 }],
     }
-    await inspect(await challanPdf(doc), [eway, transport, vehicle])
+    const items = await inspect(await challanPdf(doc), [eway, transport, vehicle])
+    const note = '(Refer to the Delivery Terms and Conditions on the following page.)'
+    const lines = items.filter(item => item.str === note)
+    assert.equal(lines.length, 1)
+    const [line] = lines
+    assert.ok(Math.abs(line.transform[4] + line.width / 2 - 595.28 / 2) < 1)
+    for (const caption of ['Receiver’s Signature', 'Delivery Person’s Signature & Seal']) {
+      assert.ok(items.find(item => item.str === caption).transform[5] > line.transform[5])
+    }
   })
 }
 

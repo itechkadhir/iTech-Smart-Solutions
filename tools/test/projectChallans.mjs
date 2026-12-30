@@ -51,7 +51,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
       assert.equal(body.match(/Signed at\s*:/g)?.length ?? 0, signatures)
       const labels = ['Ordered', 'Previously delivered', 'Delivered today', 'Remaining']
       assert.ok(body.includes(labels.map((label, i) => label + ': ' + quantities[i]).join(' ')), body)
-      assert.doesNotMatch(body, /Terms and Conditions/)
+      assert.ok(body.includes('(Refer to the Delivery Terms and Conditions on the following page.)'))
       assert.equal(body.match(/ IST/g)?.length ?? 0, signatures)
       const terms = await pageText(2)
       assert.match(terms, /1\.\s*Product Verification/)
