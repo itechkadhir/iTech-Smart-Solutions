@@ -12,8 +12,17 @@ const file = join(temp.path, 'fixture.sql')
 const sql =
   'CREATE TABLE fixture (id int PRIMARY KEY) ENGINE=InnoDB;\nINSERT INTO `fixture` VALUES (1);\n'
 await writeFile(file, sql)
-const verify = () => verifyBackup(file, temp.path, ['fixture'], 'utf8mb4_unicode_ci')
-assert.deepEqual(await verify(), { fixture: 1 })
+const verify = inspect => verifyBackup(file, temp.path, ['fixture'], 'utf8mb4_unicode_ci', inspect)
+let inspected = false
+const counts = await verify(async db => {
+  const [[row]] = await db.query('SELECT id FROM fixture')
+  assert.equal(row.id, 1)
+  await assert.rejects(db.query('DELETE FROM fixture'), { code: 'ER_CANT_EXECUTE_IN_READ_ONLY_TRANSACTION' })
+  inspected = true
+})
+assert.equal(inspected, true)
+assert.deepEqual(counts, { fixture: 1 })
+console.log('PASS isolated restore inspection rejects writes')
 await writeFile(file, sql + 'DELETE FROM fixture;\n')
 await assert.rejects(verify, /verification failed/)
 console.log('PASS isolated restore and detection of missing records')

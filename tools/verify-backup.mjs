@@ -32,7 +32,7 @@ export async function digest(file) {
 }
 
 // One INSERT per record lets verification use the dump's own consistent snapshot.
-export async function verifyBackup(file, folder, tables, collation) {
+export async function verifyBackup(file, folder, tables, collation, inspectRestore) {
   if (!/^utf8mb4_[a-z0-9_]+$/.test(collation)) throw Error('Unexpected database collation')
   const counts = new Map(tables.map((name) => [name, 0]))
   for await (const line of createInterface({ input: createReadStream(file), crlfDelay: Infinity })) {
@@ -104,6 +104,15 @@ export async function verifyBackup(file, folder, tables, collation) {
       const [[{ total }]] = await connection.query('SELECT COUNT(*) AS total FROM ??', [table])
       if (result.Msg_text !== 'OK' || total !== expected)
         throw Error('Restore verification failed for ' + table)
+    }
+    // Optional read-only inspection of the disposable restore before teardown.
+    if (inspectRestore) {
+      await connection.query('START TRANSACTION READ ONLY')
+      try {
+        await inspectRestore(connection)
+      } finally {
+        await connection.rollback()
+      }
     }
     return Object.fromEntries(counts)
   } finally {
