@@ -91,20 +91,18 @@ export function ProductFields({ items, setItems, totals, renewal, editing = fals
         <div className="full amc-product" key={i}>
           <div className="amc-four">
             {input(i, 'brand', 'Brand Name', 255)}
-            {input(i, 'description', 'Description', 2000, { required: true })}
+            {input(i, 'description', 'Description', 2000)}
             {input(i, 'model', 'Model number', 255)}
             {input(i, 'serial', 'Serial number', 1000)}
           </div>
           <div className="amc-four">
             {input(i, 'hsn', 'HSN code', 32)}
             {input(i, 'rate', 'Rate (₹)', 12, {
-              required: true,
               inputMode: 'decimal',
               pattern: '[0-9]{1,9}([.][0-9]{1,2})?',
               title: 'Enter a rate with up to two decimal places.',
             })}
             {input(i, 'quantity', 'Quantity', 5, {
-              required: true,
               inputMode: 'numeric',
               pattern: '[1-9][0-9]{0,4}',
             })}
@@ -207,7 +205,6 @@ export default function AmcRegistration({ ticket, preview, onSave, onSaved, onCl
         <input
           type={type}
           maxLength={maxLength}
-          required={key === 'name'}
           value={profile[key] ?? ''}
           onChange={(e) => setProfile({ ...profile, [key]: e.target.value })}
         />
@@ -222,8 +219,8 @@ export default function AmcRegistration({ ticket, preview, onSave, onSaved, onCl
     const role = event.nativeEvent.submitter?.value || ''
     if (linked && !source) return window.alert('Find a saved AMC first.')
     if (renewal && !confirmed) return window.alert('Confirm the renewal details and terms.')
-    if ((!existing && !totals) || (!renewal && (!fields.day || !fields.time)))
-      return window.alert('Check the registration date, time and product prices.')
+    if (!existing && !totals)
+      return window.alert('Check the product quantities and prices.')
     if (
       role &&
       !window.confirm('Save the ticket and AMC contract now to review and sign on this device?')
@@ -238,7 +235,7 @@ export default function AmcRegistration({ ticket, preview, onSave, onSaved, onCl
       submissionId,
       gst: profile.type === 'Company' ? profile.gst || '' : '',
       id: fields.id.trim(),
-      date: renewal ? ticket.date : new Date(fields.day + 'T' + fields.time),
+      date: renewal || !fields.day || !fields.time ? ticket.date : new Date(fields.day + 'T' + fields.time),
       amcExpiry: linked ? source.expiry : expiry,
       amcNumber: linked ? source.number : fields.number.trim(),
       ...(existing && {
@@ -253,8 +250,8 @@ export default function AmcRegistration({ ticket, preview, onSave, onSaved, onCl
         ? { revision: source.revision, productIndex: Number(fields.productIndex) }
         : {
             ...(renewal && { revision: source.revision, confirmed }),
-            date: fields.day || ticket.day,
-            time: fields.time || ticket.time,
+            date: fields.day ?? ticket.day ?? '',
+            time: fields.time ?? ticket.time ?? '',
             start,
             expiry,
             visits,
@@ -378,7 +375,6 @@ export default function AmcRegistration({ ticket, preview, onSave, onSaved, onCl
               <label className="full">
                 Address
                 <textarea
-                  required
                   rows={2}
                   maxLength={6000}
                   value={profile.address || ''}
@@ -437,7 +433,6 @@ export default function AmcRegistration({ ticket, preview, onSave, onSaved, onCl
                   <label data-display={renewal ? amcDate(start) : undefined}>
                     Start date
                     <input
-                      required
                       type="date"
                       min={renewal && source ? nextPeriod(source.expiry).start : undefined}
                       value={start}
@@ -447,7 +442,6 @@ export default function AmcRegistration({ ticket, preview, onSave, onSaved, onCl
                   <label data-display={renewal ? amcDate(expiry) : undefined}>
                     Expiry date
                     <input
-                      required
                       type="date"
                       value={expiry}
                       min={start}
@@ -461,7 +455,6 @@ export default function AmcRegistration({ ticket, preview, onSave, onSaved, onCl
                   <label>
                     Preventive maintenance visits
                     <input
-                      required
                       inputMode="numeric"
                       pattern="[0-9]{1,5}"
                       maxLength={5}
@@ -472,7 +465,6 @@ export default function AmcRegistration({ ticket, preview, onSave, onSaved, onCl
                   <label>
                     Breakdown calls
                     <input
-                      required
                       inputMode="numeric"
                       pattern="[0-9]{1,5}"
                       maxLength={5}
@@ -514,7 +506,7 @@ export default function AmcRegistration({ ticket, preview, onSave, onSaved, onCl
                     <RenewalConfirmation
                       confirmed={confirmed}
                       setConfirmed={setConfirmed}
-                      disabled={!source || start <= source.expiry || expiry < start}
+                      disabled={!source || Boolean(start && start <= source.expiry) || Boolean(expiry && expiry < start)}
                     />
                   )}
                   <div className="amc-party">
@@ -522,7 +514,6 @@ export default function AmcRegistration({ ticket, preview, onSave, onSaved, onCl
                       Customer signatory
                       <input
                         name="receiver"
-                        required
                         maxLength={255}
                         value={receiver ?? (profile.contact || profile.name || '')}
                         onChange={(e) => setReceiver(e.target.value)}
@@ -543,7 +534,6 @@ export default function AmcRegistration({ ticket, preview, onSave, onSaved, onCl
                       Authorized signatory
                       <input
                         name="person"
-                        required
                         maxLength={255}
                         value={person}
                         onChange={(e) => setPerson(e.target.value)}

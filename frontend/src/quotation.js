@@ -66,13 +66,14 @@ function lineTaxes(row, base, exactTax) {
 
 export function productAmounts(item, perLine = true) {
   const quantity = Number(item.quantity)
-  if (!Number.isSafeInteger(quantity) || quantity < 1) return null
+  if (item.quantity !== '' && (!Number.isSafeInteger(quantity) || quantity < 1)) return null
   const { sgst, cgst, igst = 0 } = item
   if (perLine && (![sgst, cgst].every(rate => [0, 9, 18].includes(rate)) ||
       sgst + cgst > 18 || (igst !== 0 && (igst !== 18 || sgst || cgst)))) return null
   const reversed = item.inclusiveAmount !== undefined
   const price = parsePrice(reversed ? item.inclusiveAmount : item.price || '0')
   if (price === null || (reversed && item.inclusive)) return null
+  if (item.quantity === '') return { ...item, unit: price, amount: 0, gross: 0, taxes: [] }
   if (reversed || (perLine && item.inclusive)) {
     const gross = reversed ? price : price * quantity
     if (!Number.isSafeInteger(gross * 118)) return null
@@ -157,7 +158,7 @@ export function quoteTotals({ items, discount, id, totalPaise, pricingVersion: v
       taxes: taxes.map(([label, value]) => [label, inr(value)]),
       lines: rows.map(row => ({
         id: row.id, name: [row.brand, row.name, row.description].filter(Boolean).join(' '),
-        quantity: Number(row.quantity), unit: inr(row.unit), total: inr(row.amount),
+        quantity: row.quantity === '' ? '' : Number(row.quantity), unit: inr(row.unit), total: inr(row.amount),
         rates: row.taxes.map(([label]) => label).join(' + '),
       })),
     }

@@ -1,15 +1,15 @@
 import { createHash } from 'node:crypto'
 import { transaction } from '../recordVersions.js'
 
-export function productFields(data, { read, check }, service = false) {
+export function productFields(data, { read, check }, service = false, allowBlank = false) {
   const department = read(data, 'department', 100).replace(/\s+/g, ' ')
   const productGroup = read(data, 'productGroup', 100)
   const classificationType = read(data, 'classificationType', 3)
   const classificationCode = read(data, 'classificationCode', 8)
-  check(department, 'Enter a department.')
+  check(allowBlank || department, 'Enter a department.')
   if (service) check(classificationType === 'SAC' && !productGroup, 'Services require an SAC code and no product group.')
   check(['HSN', 'SAC'].includes(classificationType), 'Choose HSN or SAC.')
-  check(/^\d{4}(\d{2}){0,2}$/.test(classificationCode), 'Enter a code of 4, 6 or 8 digits.')
+  check((allowBlank && !classificationCode) || /^\d{4}(\d{2}){0,2}$/.test(classificationCode), 'Enter a code of 4, 6 or 8 digits.')
   return { department, productGroup, classificationCode, classificationType }
 }
 

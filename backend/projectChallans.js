@@ -45,8 +45,9 @@ function progress(rows, quotes) {
 // The ticket row is locked by the caller for the entire operation. Recheck the
 // totals at BOTH signatures so two pending handovers cannot exceed the order.
 function quantities(d, input, totals, quote, signing) {
+  if (signing) check(d.items.length && d.items.every(p => p.quantity), 'Complete delivery quantities before signing.')
   const lines = new Set()
-  let complete = true
+  let complete = d.items.length > 0
   d.items.forEach((p, index) => {
     const source = input.items[index]
     const line = typeof source.line === 'string' && source.line && !source.line.startsWith('manual-')
@@ -64,6 +65,11 @@ function quantities(d, input, totals, quote, signing) {
     }
     check(!lines.has(line), 'Combine duplicate product rows into one delivery quantity.')
     lines.add(line)
+    if (!signing && !plan && !quoted && !source.ordered) {
+      complete = false
+      Object.assign(p, { line, ordered: '', delivered: 0, remaining: '' })
+      return
+    }
     const ordered = plan?.ordered ?? Number(source.ordered)
     const delivered = plan?.delivered || 0
     check(Number.isSafeInteger(ordered) && ordered > 0 && ordered <= 999999, 'Enter a positive ordered quantity.')

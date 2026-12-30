@@ -82,11 +82,12 @@ test('report-only products require valid names, quantities, distinct keys and ta
     ...report, pricing: { service, products: [], extraProducts },
   })
   assert.equal(validate([extra]), null)
+  assert.equal(validate([{ ...extra, name: '', quantity: '', price: '' }]), null)
   assert.equal(validate([]), null)
   assert.ok(validate(null))
   assert.ok(validate([extra, extra]))
   for (const fields of [
-    { name: '   ' }, { name: 'x'.repeat(256) }, { quantity: 0 }, { quantity: 1.2 },
+    { name: 'x'.repeat(256) }, { quantity: 0 }, { quantity: 1.2 },
     { sgst: 18, cgst: 9 }, { price: '-4' }, { tax118: true }, { productId: 2 },
   ]) {
     assert.ok(validate([{ ...extra, ...fields }]))

@@ -45,6 +45,5 @@ export function requestExtras(data, type, check, read, previous) {
   const amcType = read(data, 'amcType')
   const amcNumber = read(data, 'amcNumber', 100)
   check(amcTypes.includes(amcType), 'Choose an AMC type.')
-  check(amcType === 'New AMC' || amcNumber, 'Enter an AMC number.')
   return { ...extras, amcType, amcNumber: amcNumber || null, amcExpiry: date('amcExpiry') }
 }

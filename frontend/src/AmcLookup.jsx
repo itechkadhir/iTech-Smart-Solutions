@@ -17,6 +17,7 @@ function shift(value, days) {
   return date.toISOString().slice(0, 10)
 }
 export function nextPeriod(expiry) {
+  if (!expiry) return { start: '', expiry: '' }
   const start = shift(expiry, 1)
   const anniversary = new Date(start)
   anniversary.setUTCFullYear(anniversary.getUTCFullYear() + 1)
@@ -191,7 +192,6 @@ export function ExistingFields({ source, ticket }) {
           <select
             name="productIndex"
             value={selected}
-            required
             onChange={(e) => setSelection({ source, index: Number(e.target.value) })}
           >
             {source?.items.map((p, i) => (
@@ -212,7 +212,7 @@ export function ExistingFields({ source, ticket }) {
         </h3>
         <label className="full">
           Problem description
-          <textarea name="issue" required maxLength={12000} rows={4} defaultValue={ticket.issue} />
+          <textarea name="issue" maxLength={12000} rows={4} defaultValue={ticket.issue} />
         </label>
         <label data-display={amcDate(day)}>
           Requested date
@@ -220,7 +220,6 @@ export function ExistingFields({ source, ticket }) {
             type="date"
             name="promisedDay"
             value={day}
-            required={!!time}
             onChange={(e) => setDay(e.target.value)}
           />
         </label>
@@ -230,7 +229,6 @@ export function ExistingFields({ source, ticket }) {
             type="time"
             name="promisedTime"
             value={time}
-            required={!!day}
             onChange={(e) => setTime(e.target.value)}
           />
         </label>

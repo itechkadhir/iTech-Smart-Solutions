@@ -16,7 +16,7 @@ import { request, useRead } from './useRecords.js'
 import { earlierDraft, inr, quoteTotals } from './quotation.js'
 import './QuotationHistory.css'
 
-const day = value => new Date(value + 'T00:00:00').toLocaleDateString('en-GB', {
+const day = value => !value ? '' : new Date(value + 'T00:00:00').toLocaleDateString('en-GB', {
   year: 'numeric', month: 'short', day: '2-digit',
 })
 

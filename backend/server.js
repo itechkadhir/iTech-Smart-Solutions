@@ -185,8 +185,6 @@ function directoryCustomer(data, index) {
       check(Object.hasOwn(row, field), 'Unexpected customer field.')
       check(typeof value === 'string' && value.isWellFormed(), 'Invalid text in ' + field + '.')
     }
-    const hasDetails = Object.keys(row).some(field => field !== 'type' && row[field])
-    check(hasDetails, 'Enter a customer ID, name or address details.')
     return row
   } catch (error) {
     if (error.publicMessage) error.publicMessage = 'Customer row ' + (index + 1) + '. ' + error.publicMessage
@@ -653,7 +651,6 @@ app.put('/api/customers/:serial', async (req, res) => {
   }
   // Leave the saved GST untouched while the field is hidden.
   if (data.type !== 'Individual') details.gst = read(data, 'gst', 50)
-  check(Object.values(details).some(Boolean), 'Enter at least one customer detail.')
   if (data.type !== undefined) details.type = choice(data.type, customerTypes)
   await transaction(db, async connection => {
     const [[row]] = await connection.execute('SELECT * FROM customers WHERE serial = ? AND archivedAt IS NULL FOR UPDATE', [req.params.serial])

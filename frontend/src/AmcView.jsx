@@ -116,7 +116,7 @@ function Summary({ data, path, open, row, profile }) {
   const name = d.customer.name.trim() || 'Unnamed customer'
   const pdf = '/api' + path + '/pdf?revision=' + encodeURIComponent(data.revision)
   const manage = (role) => open('manage', row, role, profile)
-  const time = new Date(d.date + 'T' + d.time).toLocaleTimeString('en-US', {
+  const time = !d.time ? '' : new Date((d.date || '2000-01-01') + 'T' + d.time).toLocaleTimeString('en-US', {
     hour: '2-digit',
     minute: '2-digit',
   })

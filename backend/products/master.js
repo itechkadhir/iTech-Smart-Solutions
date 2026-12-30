@@ -143,7 +143,6 @@ function registerMaster(app, db, { check, read }, service) {
   async function save(req, res) {
     const data = req.body
     const name = read(data, 'name')
-    check(name, 'Enter a name.')
     const editing = Boolean(req.params.id)
     const values = { name }
     if (!service && data.brand !== undefined) values.brand = read(data, 'brand', 255)
@@ -158,8 +157,9 @@ function registerMaster(app, db, { check, read }, service) {
     if (!editing || data.description !== undefined) {
       values.description = read(data, 'description', 4000)
     }
-    if (service || (data.department !== undefined && !(editing && data.department === ''))) {
-      Object.assign(values, productFields(data, { read, check }, service), { classificationUpdatedAt: new Date() })
+    // Older clients round-trip classification fields on unassigned products.
+    if (service || (data.department !== undefined && (!editing || data.department || data.editClassification === true))) {
+      Object.assign(values, productFields(data, { read, check }, service, true), { classificationUpdatedAt: new Date() })
     } else if (data.hsnCode !== undefined) {
       check(typeof data.hsnCode === 'string', 'Enter an HSN code of 4, 6 or 8 digits.')
       const code = read(data, 'hsnCode', 8)

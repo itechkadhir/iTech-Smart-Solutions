@@ -131,8 +131,7 @@ function AmcFields({ customer, editing, markChanged, onRegister }) {
       <label className="full amc-number">
         {numberOptional ? 'AMC number (optional)' : mode === 'AMC Renewal' ? 'Previous AMC number' : 'Search AMC number'}
         {editing && !numberOptional && <Search size={16} aria-hidden="true" />}
-        <input name="amcNumber" type="search" autoComplete="off" maxLength={100}
-          required={!numberOptional} pattern={numberOptional ? undefined : '.*\\S.*'} value={number}
+        <input name="amcNumber" value={number} type="search" autoComplete="off" maxLength={100}
           placeholder={numberOptional ? 'Enter if assigned' : 'Search or enter AMC number'}
           onChange={event => { setSearching(true); setNumber(event.target.value); setExpiry(''); setLinked(false) }} />
       </label>
@@ -254,7 +253,6 @@ function RequestedDateTime({ value }) {
           type="date"
           name="promisedDay"
           value={day}
-          required={Boolean(time)}
           onChange={event => setPromise([event.target.value, time])}
         />
       </label>
@@ -264,7 +262,6 @@ function RequestedDateTime({ value }) {
           type="time"
           name="promisedTime"
           value={time}
-          required={Boolean(day)}
           onChange={event => setPromise([day, event.target.value])}
         />
       </label>
@@ -295,7 +292,7 @@ export default function NewTicket({
   const canSign = !editing && request === onCallRequest
   const agreement = useTicketAgreement()
   const ready = Boolean(request && request !== 'Service')
-  const canSubmit = ready && !(canSign && agreement.waiting)
+  const canSubmit = !(canSign && agreement.waiting)
   const [email, setEmail] = useState(customer?.email ?? '')
   const Icon = editing ? Pencil : TicketPlus
   const PriorityPicker = editing ? ChoicePicker : OptionPopup
@@ -318,7 +315,7 @@ export default function NewTicket({
   function ticketData(form) {
     const submitted = new FormData(form)
     submitted.delete('serviceType')
-    submitted.set('requestType', request)
+    submitted.set('requestType', ready ? request : onCallRequest)
     const data = Object.fromEntries(submitted)
     const { day, time, promisedDay, promisedTime, ...fields } = data
     const jobNumber = fields.id.trim()

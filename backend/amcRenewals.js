@@ -63,8 +63,10 @@ export async function lockCoverage(db, number, predecessor, owner, validate = ch
       validate(typeof from === 'string' && typeof until === 'string', 'Check the AMC dates.')
       const start = from.trim()
       const end = until.trim()
-      validate(!priorExpiry || start > priorExpiry, 'Start the renewal after the previous expiry date.')
+      validate(!start || !priorExpiry || start > priorExpiry, 'Start the renewal after the previous expiry date.')
+      if (!start || !end) return
       for (const row of relatives) {
+        if (!row.start || !row.expiry) continue
         if (number && key(row.predecessor) === key(number)) {
           validate(end < row.start, 'Expiry must be before the next renewal starts.', 409)
         }

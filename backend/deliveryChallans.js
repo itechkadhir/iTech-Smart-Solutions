@@ -109,18 +109,17 @@ function edit(d, input) {
     'transport',
     'condition',
   ]) {
-    const optional = d.project && ['phone', 'receiverPhone'].includes(key)
-    d[key] = read(key, key === 'address' ? 6000 : key === 'condition' ? 2000 : 255, !optional)
+    d[key] = read(key, key === 'address' ? 6000 : key === 'condition' ? 2000 : 255)
   }
   for (const key of ['gst', 'eway', 'vehicle']) d[key] = read(key)
-  d.discrepancies = read('discrepancies', 2000, !d.project) || 'None'
-  d.date = read('date', 10, true)
-  d.time = read('time', 5, true)
+  d.discrepancies = read('discrepancies', 2000) || 'None'
+  d.date = read('date', 10)
+  d.time = read('time', 5)
   check(
-    /^\d{4}-\d\d-\d\d$/.test(d.date) &&
+    (!d.date || (/^\d{4}-\d\d-\d\d$/.test(d.date) &&
       Number.isFinite(Date.parse(d.date)) &&
-      new Date(d.date).toISOString().startsWith(d.date) &&
-      /^([01]\d|2[0-3]):[0-5]\d$/.test(d.time),
+      new Date(d.date).toISOString().startsWith(d.date))) &&
+      (!d.time || /^([01]\d|2[0-3]):[0-5]\d$/.test(d.time)),
     'Check the delivery date and time.',
   )
   if (d.sale) {
@@ -129,21 +128,21 @@ function edit(d, input) {
     d.accessories = read('accessories', 2000)
   } else {
     d.original = read('original', 6000)
-    d.work = read('work', 12000, true)
+    d.work = read('work', 12000)
     d.problem = read('problem', 12000)
-    d.payment = read('payment', 255, true)
+    d.payment = read('payment', 255)
   }
   check(
-    Array.isArray(input.items) && input.items.length && input.items.length <= 50,
-    'Enter 1 to 50 products.',
+    Array.isArray(input.items) && input.items.length <= 50,
+    'Enter up to 50 products.',
   )
   let total = 0
   d.items = input.items.map((p) => {
     const brand = text(p?.brand ?? '', 255, 'the brand name', false)
-    const description = text(p?.description, 3000, 'the product description')
+    const description = text(p?.description, 3000, 'the product description', false)
     const serial = text(p.serial, 1000, 'the serial number', false)
-    const quantity = text(p.quantity, 6, 'the quantity')
-    check(/^[1-9]\d{0,5}$/.test(quantity), 'Enter a positive whole quantity.')
+    const quantity = text(p.quantity, 6, 'the quantity', false)
+    check(!quantity || /^[1-9]\d{0,5}$/.test(quantity), 'Enter a positive whole quantity.')
     if (!d.sale)
       return {
         brand,
@@ -153,9 +152,9 @@ function edit(d, input) {
         accessories: text(p.accessories, 2000, 'the accessories', false),
       }
     const hsn = text(p.hsn, 32, 'the HSN code', false)
-    const rate = text(p.rate, 14, 'the unit rate')
+    const rate = text(p.rate, 14, 'the unit rate', false)
     check(
-      /^\d{1,10}(\.\d{1,2})?$/.test(rate),
+      !rate || /^\d{1,10}(\.\d{1,2})?$/.test(rate),
       'Enter a non-negative rate with up to two decimal places.',
     )
     const amount = Math.round(Number(rate) * 100) * Number(quantity)
@@ -178,6 +177,8 @@ function sign(d, body) {
     body.action === 'sign' && body.consent === true && !d[key],
     'Confirm the handover before signing.',
   )
+  check(d.receiver && d.person && d.items.length && d.items.every(item => item.description && item.quantity),
+    'Complete signatory names and delivery items before signing.')
   d[key] = {
     strokes: validateInk(body.strokes),
     sealed: body.role === 'delivery' && body.sealed === true,

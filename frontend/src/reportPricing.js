@@ -17,8 +17,8 @@ function validBrand(brand) {
 }
 
 export function validReportProduct({ name, quantity, brand }) {
-  return validBrand(brand) && typeof name === 'string' && name.isWellFormed() && name.trim().length > 0 &&
-    name.length <= 255 && Number.isSafeInteger(quantity) && quantity > 0 && quantity <= 4294967295
+  return validBrand(brand) && typeof name === 'string' && name.isWellFormed() &&
+    name.length <= 255 && (quantity === '' || (Number.isSafeInteger(quantity) && quantity > 0 && quantity <= 4294967295))
 }
 
 export function reportProductName(line) {
@@ -65,9 +65,9 @@ function validChargeItem(item) {
     validBrand(item.brand) &&
     (item.description === undefined || (typeof item.description === 'string' && item.description.isWellFormed() && item.description.length <= 1000)) &&
     typeof id === 'string' && id.length > 0 && id.length <= 64 &&
-    typeof name === 'string' && name.isWellFormed() && name.trim() && name.length <= 1512 &&
-    Number.isSafeInteger(quantity) && quantity > 0 &&
-    typeof inclusive === 'boolean' && parsePrice(price) !== null &&
+    typeof name === 'string' && name.isWellFormed() && name.length <= 1512 &&
+    (quantity === '' || (Number.isSafeInteger(quantity) && quantity > 0)) &&
+    typeof inclusive === 'boolean' && (price === '' || parsePrice(price) !== null) &&
     (inclusiveAmount === undefined || (!inclusive && parsePrice(inclusiveAmount) !== null))
 }
 

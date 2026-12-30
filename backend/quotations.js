@@ -23,13 +23,14 @@ function validDay(value) {
 
 function quotation(input, { check, read }, preview = false) {
   check(typeof input?.id === 'string' && (uuid.test(input.id) || earlierId.test(input.id)), 'Invalid quotation ID.')
-  check(validDay(input.date) && ((preview && !input.valid) || (validDay(input.valid) && input.valid >= input.date)), 'Check quotation dates.')
+  check((input.date === '' || validDay(input.date)) && (input.valid === '' || (preview && !input.valid) ||
+    (validDay(input.valid) && input.valid >= input.date)), 'Check quotation dates.')
   const q = { id: input.id, date: input.date, valid: input.valid, number: read(input, 'number', 80) }
   for (const key of ['name', 'contact', 'mobile', 'email', 'gst', 'address', 'subject', 'reference',
     'terms', 'payment', 'notes', 'signer', 'designation']) {
     q[key] = read(input, key, 65535)
   }
-  check(q.number && q.name, 'Enter a quotation number and customer name.')
+  if (!q.number) q.number = 'Q-' + q.id.slice(0, 12).toUpperCase()
   if (input.signature) {
     check(q.signer, 'Enter the authorized signatory name.')
     try {
@@ -38,7 +39,7 @@ function quotation(input, { check, read }, preview = false) {
       check(false, error.safe ? error.message : 'Invalid signature.')
     }
   }
-  check(Array.isArray(input.items) && input.items.length, 'Add at least one product.')
+  check(Array.isArray(input.items), 'Invalid quotation products.')
   const ids = new Set()
   function price(value) {
     const paise = parsePrice(value)
@@ -58,16 +59,16 @@ function quotation(input, { check, read }, preview = false) {
       id, name, ...(item.hsn !== undefined && { hsn }), ...(brand && { brand }), description: read(item, 'description', 1000),
       quantity, sgst, cgst, ...(igst && { igst }),
     }
-    check(name && typeof quantity === 'string' && Number.isSafeInteger(Number(quantity)) && Number(quantity) > 0,
-      'Check the product name and quantity.')
+    check(typeof quantity === 'string' && (quantity === '' || (Number.isSafeInteger(Number(quantity)) && Number(quantity) > 0)),
+      'Check the product quantity.')
     check([sgst, cgst].every(rate => [0, 9, 18].includes(rate)) && sgst + cgst <= 18, 'Check the tax rates.')
     if (item.inclusiveAmount !== undefined) {
       const gross = price(item.inclusiveAmount)
       check(!item.inclusive, 'Check the tax-inclusive amount.')
-      const line = reverseAmounts(gross, Number(quantity), igst || sgst, cgst)
+      const line = reverseAmounts(gross, Number(quantity || 1), igst || sgst, cgst)
       return { ...product, price: line.price, inclusiveAmount: item.inclusiveAmount }
     }
-    price(item.price)
+    if (item.price !== '') price(item.price)
     return { ...product, price: item.price, ...(item.inclusive === true && { inclusive: true }) }
   })
   q.discount = input.discount ?? ''

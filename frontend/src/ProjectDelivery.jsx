@@ -260,7 +260,7 @@ export default function ProjectDelivery({ initial, path, history, onClose, readO
         <span role="status">{busy ? 'Please wait…' : dirty ? 'Unsaved changes' : d.number ? <><Check /> Saved</> : 'Save before signing'}</span>}
       <button disabled={!ready} onClick={() => window.open(pdf, '_blank', 'noopener')}><Eye />Preview / Print</button>
       <button disabled={!ready} onClick={() => window.open(pdf + '&download=1', '_blank', 'noopener')}><Download />Export PDF</button>
-      {!locked && <button className="dc-primary" disabled={!d.items.length || (d.number && !dirty) || Boolean(mismatch)}
+      {!locked && <button className="dc-primary" disabled={busy || (d.number && !dirty) || Boolean(mismatch)}
         onClick={() => submit({ action: 'save', details: d })}><Check />Save challan</button>}
     </footer>
     {role && <Signing role={role} d={d} seal={seal} busy={busy} error={error} pdf={pdf} submit={submit}

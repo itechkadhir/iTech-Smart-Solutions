@@ -169,7 +169,9 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
   await api('tickets', { ...ticket, id: 'manual-call', products: [custom] }, 201)
   assert.equal((await api('tickets/manual-call')).products[0].product, custom.product)
   const sale = { id: 'past-sale', requestType: 'Product sales' }
-  for (const product of [' ', 'x'.repeat(256), 123]) {
+  await api('tickets', { ...sale, id: 'blank-sale', products: [{ ...custom, product: ' ' }] }, 201)
+  assert.equal((await api('tickets/blank-sale')).products[0].product, '')
+  for (const product of ['x'.repeat(256), 123]) {
     await api('tickets', { ...sale, products: [{ ...custom, product }] }, 400)
   }
   await api('tickets', { ...sale, products: [third] }, 201)
@@ -410,7 +412,7 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
       assert.equal(await valid(), false)
       await field(first, 'Quantity').fill('1')
       await button(form, 'Add Product').click()
-      assert.equal(await valid(), false)
+      assert.equal(await valid(), true)
       await manualName(second).fill('Laser Printer')
       await field(second, 'Quantity').fill('2')
       assert.equal(await form.getByLabel('Serial Number').count(), 0)
@@ -596,7 +598,7 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
       await add.click()
       const added = additions.first()
       await checkReportProductMenu(page, product(added))
-      assert.ok(await button(report, 'Save Report').isDisabled())
+      assert.ok(await button(report, 'Save Report').isEnabled())
       await product(added).fill('wireless key')
       const reportOption = added.getByRole('option', { name: 'Wireless Keyboard', exact: true })
       if (mobile) await reportOption.tap()

@@ -72,6 +72,7 @@ function MasterForm({ catalog, choices, record, onClose, onSaved }) {
         headers: productHeaders(record),
         body: JSON.stringify({
           ...Object.fromEntries(form),
+          ...(record.id && { editClassification: true }),
           ...(!record.id && { description: '', displayOrder: 0, active: true }),
         }),
       })
@@ -102,7 +103,6 @@ function MasterForm({ catalog, choices, record, onClose, onSaved }) {
               <input
                 name="name"
                 placeholder={'Enter ' + title.toLowerCase() + ' name'}
-                required
                 data-initial-focus
                 maxLength={255}
                 defaultValue={record.name}
@@ -113,7 +113,7 @@ function MasterForm({ catalog, choices, record, onClose, onSaved }) {
             </label>}
             <label className={service ? 'full' : undefined}>Department
               <span className="master-choice">
-                <input required name="department" list="product-departments" placeholder="Select department"
+                <input name="department" list="product-departments" placeholder="Select department"
                   maxLength={100} defaultValue={record.department} />
                 <ChevronDown size={17} aria-hidden="true" />
               </span>
@@ -132,7 +132,7 @@ function MasterForm({ catalog, choices, record, onClose, onSaved }) {
             <h3 className="full" id="product-code-title"><Barcode size={18} /> {code} details</h3>
             <label>Code type
               {service ? <input readOnly name="classificationType" value="SAC" /> : <span className="master-choice">
-                <select name="classificationType" required defaultValue={record.classificationType ?? 'HSN'}>
+                <select name="classificationType" defaultValue={record.classificationType ?? 'HSN'}>
                   <option>HSN</option><option>SAC</option>
                 </select>
                 <ChevronDown size={17} aria-hidden="true" />
@@ -140,7 +140,7 @@ function MasterForm({ catalog, choices, record, onClose, onSaved }) {
             </label>
             <label>{code} code
               <input name="classificationCode" defaultValue={record.classificationCode ?? ''} inputMode="numeric"
-                required pattern="[0-9]{4}|[0-9]{6}|[0-9]{8}" placeholder="Enter 4, 6 or 8 digits" title="Enter 4, 6 or 8 digits." />
+                pattern="[0-9]{4}|[0-9]{6}|[0-9]{8}" placeholder="Enter 4, 6 or 8 digits" title="Enter 4, 6 or 8 digits." />
             </label>
           </fieldset>
           {error && <p role="alert">{error}</p>}
