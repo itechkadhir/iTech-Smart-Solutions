@@ -1,4 +1,4 @@
-import { stage } from './stage.mjs'
+import { capturePdf, stage } from './stage.mjs'
 import { chromium } from 'playwright-core'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -273,6 +273,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
       await view.getByRole('button',{name:'Export PDF',exact:true}).click()
       const pdf = await exported
       const file = readFileSync(await pdf.path())
+      capturePdf('ticket-engineer-' + type, file)
       const bytes = file.toString('latin1')
       assert.ok(bytes.startsWith('%PDF-'))
       if (type === 'Warranty') {
@@ -507,6 +508,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     await button('Export PDF').click()
     const file = await download
     assert.match(file.suggestedFilename(),/^Ticket-.*SE\.pdf$/)
+    capturePdf('ticket-engineer-On-Call', readFileSync(await file.path()))
     await button('Remove seal').click()
     await button('Add company seal').waitFor()
     assert.equal((await readInk()).sealed,false)

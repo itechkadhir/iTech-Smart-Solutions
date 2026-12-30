@@ -1,5 +1,5 @@
 import { getDocument } from '../../frontend/node_modules/pdfjs-dist/legacy/build/pdf.mjs'
-import { stage } from './stage.mjs'
+import { capturePdf, stage } from './stage.mjs'
 import { chromium } from 'playwright-core'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -65,6 +65,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     const download = page.waitForEvent('download')
     await editor.getByText('Export PDF').click()
     const buffer = readFileSync(await (await download).path())
+    capturePdf('quotation', buffer)
     const exported = await getDocument({ data: new Uint8Array(buffer), verbosity: 0 }).promise
     assert.equal(exported.numPages, 2)
     const original = await getDocument({
@@ -103,7 +104,9 @@ await stage(async ({ admin, host, serve, hostPool }) => {
       ...q,
       items: Array.from({ length: 22 }, () => ({ ...q.items[0], description: 'Sample '.repeat(80) })),
     }
-    assert.ok((await PDFDocument.load(await (await pdf(long)).arrayBuffer())).getPageCount() > 4)
+    const expanded = await (await pdf(long)).arrayBuffer()
+    capturePdf('quotation-long', expanded)
+    assert.ok((await PDFDocument.load(expanded)).getPageCount() > 4)
     const legacy = {
       ...q,
       id: 'legacy-42',

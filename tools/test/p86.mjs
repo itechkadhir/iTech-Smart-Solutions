@@ -38,6 +38,15 @@ const taskChecks = [
   ['taskReliability'], ['calendarValidation'], ['dashboardMidnight'], ['taskStorage'],
   ['taskAccessibility'], ['p3'], ['ticketApproval'],
 ]
+const p5c = process.argv.includes('--p5c')
+const documents = [
+  ['ticketRequests'], ['ticketApproval'], ['emailJourney'], ['serviceReportPdf'], ['approvalProtection'],
+  ['quotationPdf'], ['quotationHistory'], ['quotationLinks'], ['quotationEmail'],
+  ['productReceipt'], ['warranty'], ['amcReceipt'], ['deliveryChallan'], ['projectChallans'],
+  ['amc'], ['amcHistory'], ['reportEmail'], ['reportEmail', '--amc'],
+]
+delete env.ITECH_TEST_PDFS
+if (p5c) env.ITECH_TEST_PDFS = mkdtempSync(join(tmpdir(), 'itech-p5c-'))
 const p5b = process.argv.includes('--p5b')
 const emailAndSigning = [
   ['emailJourney'],
@@ -45,7 +54,7 @@ const emailAndSigning = [
   ['warranty'], ['quotationEmail'], ['productReceipt'], ['amcReceipt'],
   ['reportEmail'], ['reportEmail', '--amc'], ['serviceCallWorkflow'],
 ]
-const suites = p5b ? emailAndSigning : p3e
+const suites = p5c ? documents : p5b ? emailAndSigning : p3e
   ? [...new Map([...taskChecks, ...pricingAndImports, ...workflows]
       .map(args => [JSON.stringify(args), args])).values()]
   : p2c ? pricingAndImports : workflows
@@ -81,12 +90,23 @@ try {
   if (!built) throw Error('Test signing page build failed')
   const queue = [...suites]
   await Promise.all([worker(queue), worker(queue)])
-  const label = p5b ? 'P5-B' : p3e ? 'P3-E' : p2c ? 'P2-C' : localWorker ? 'Local Worker' : 'P8.6'
+  if (p5c && !failures.length) {
+    const ok = await run(tools, ['test/documentPages.mjs', env.ITECH_TEST_PDFS])
+    if (!ok) {
+      console.error('PDF verification failed')
+      process.exitCode = 1
+    }
+  }
+  const label = p5c ? 'P5-C' : p5b ? 'P5-B' : p3e ? 'P3-E' : p2c ? 'P2-C' : localWorker ? 'Local Worker' : 'P8.6'
   console.log(label + ' suites passed', suites.length - failures.length, 'of', suites.length)
   if (failures.length) {
     console.error('Failed suites', failures.join(', '))
     process.exitCode = 1
   }
 } finally {
+  if (p5c) {
+    if (process.argv.includes('--keep-pdfs')) console.log('Synthetic PDFs:', env.ITECH_TEST_PDFS)
+    else rmSync(env.ITECH_TEST_PDFS, { recursive: true, force: true, maxRetries: 3 })
+  }
   rmSync(signing, { recursive: true, force: true, maxRetries: 3 })
 }

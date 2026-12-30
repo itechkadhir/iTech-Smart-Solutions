@@ -1,4 +1,4 @@
-import { stage } from './stage.mjs'
+import { capturePdf, stage } from './stage.mjs'
 import { chromium } from 'playwright-core'
 import assert from 'node:assert/strict'
 import { migrateQuotationLinks } from '../../backend/quotationLinkMigration.js'
@@ -172,6 +172,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
       const pdf = Buffer.from(
         await (await fetch(path(n) + '/pdf?revision=' + final.revision)).arrayBuffer(),
       )
+      capturePdf(n === 0 ? 'challan-service' : 'challan-sales', pdf)
       assert.equal((await PDFDocument.load(pdf)).getPageCount(), 2)
       const download = await fetch(path(n) + '/pdf?download=1&revision=' + final.revision)
       assert.match(download.headers.get('content-disposition'), /^attachment/)
@@ -236,6 +237,8 @@ await stage(async ({ admin, host, serve, hostPool }) => {
   const next = await saved.json()
   const pdf = await fetch(path(1) + '/pdf?revision=' + next.revision)
   assert.equal(pdf.status, 200)
-  assert.ok((await PDFDocument.load(await pdf.arrayBuffer())).getPageCount() > 2)
+  const expanded = await pdf.arrayBuffer()
+  capturePdf('challan-long', expanded)
+  assert.ok((await PDFDocument.load(expanded)).getPageCount() > 2)
   console.log('PASS draft numbering and long multi-product warranty document')
 })

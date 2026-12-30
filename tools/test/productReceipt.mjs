@@ -1,4 +1,4 @@
-import { stage } from './stage.mjs'
+import { capturePdf, stage } from './stage.mjs'
 import { chromium } from 'playwright-core'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -85,6 +85,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     assert.ok(final.receipt.engineerInk.sealed && final.receipt.customerInk)
     assert.equal((await write(final.revision, { action: 'clear', role: 'customer' })).status, 409)
     const pdf = Buffer.from(await (await fetch(path(0) + '/pdf?revision=' + final.revision)).arrayBuffer())
+    capturePdf('receipt-service', pdf)
     assert.equal((await PDFDocument.load(pdf)).getPageCount(), 2)
     assert.ok(final.emailedAt && final.delivery.automatic)
     assert.equal(await editor.getByText('Send email',{exact:true}).count(),0)
@@ -134,7 +135,9 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     assert.match(next.receipt.number, /\/0002$/)
     const pages = await fetch(path(1) + '/pdf?revision=' + next.revision)
     assert.ok(next.receipt.warrantyVersion)
-    assert.ok((await PDFDocument.load(await pages.arrayBuffer())).getPageCount() > 2) // multiple body pages + one warranty page
+    const expanded = await pages.arrayBuffer()
+    capturePdf('receipt-long', expanded)
+    assert.ok((await PDFDocument.load(expanded)).getPageCount() > 2) // multiple body pages + one warranty page
     console.log('PASS multi-product warranty receipt with long text, pagination and sequential number')
     await admin.execute("UPDATE tickets SET email='' WHERE id=?", [ids[2][0]])
     let offline = await (await fetch(path(2))).json()

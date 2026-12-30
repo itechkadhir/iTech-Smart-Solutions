@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { stage } from './stage.mjs'
+import { capturePdf, stage } from './stage.mjs'
 import { chromium } from 'playwright-core'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -131,14 +131,16 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     await editor.locator('.call-summary summary').click()
     assert.equal(await editor.getByLabel('Report time').inputValue(), '11:30')
     assert.equal(await editor.getByLabel('WhatsApp number').inputValue(), '9000000000')
-    const download = async () => {
+    const download = async (long = false) => {
       const file = page.waitForEvent('download')
       await editor.getByText('Save PDF', { exact: true }).click()
-      return PDFDocument.load(readFileSync(await (await file).path()))
+      const bytes = readFileSync(await (await file).path())
+      if (long) capturePdf('report-long', bytes)
+      return PDFDocument.load(bytes)
     }
     assert.equal((await download()).getPageCount(), 2)
     await editor.getByLabel('Action taken by the service engineer').fill('Diagnostic step. '.repeat(600))
-    assert.ok((await download()).getPageCount() > 2)
+    assert.ok((await download(true)).getPageCount() > 2)
     const [[row]] = await admin.query('SELECT status FROM tickets WHERE id=?', [ids[0][0]])
     assert.equal(row.status, 'Pending')
     console.log(

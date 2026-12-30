@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { chromium } from 'playwright-core'
 import { getDocument } from '../../frontend/node_modules/pdfjs-dist/legacy/build/pdf.mjs'
 import { receiptMessage } from '../../backend/signing/mail.js'
-import { stage } from './stage.mjs'
+import { capturePdf, stage } from './stage.mjs'
 
 async function pages(bytes) {
   const task = getDocument({ data: new Uint8Array(bytes), verbosity: 0 })
@@ -132,6 +132,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
   assert.ok(sent[0].text.includes(active.terms))
   const pdf = async state => Buffer.from(await (await fetch(path + '/pdf?revision=' + state.revision)).arrayBuffer())
   assert.deepEqual(await pdf(final), sent[0].pdf)
+  capturePdf('receipt-amc', sent[0].pdf)
   const [front, ...terms] = await pages(sent[0].pdf)
   assert.match(front, /Clause 11 does not apply to covered work/)
   assert.match(front, /Customer Name & Signature/)

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { chromium } from 'playwright-core'
 import { getDocument } from '../../frontend/node_modules/pdfjs-dist/legacy/build/pdf.mjs'
-import { stage } from './stage.mjs'
+import { capturePdf, stage } from './stage.mjs'
 import { publicSite } from '../../backend/signing/public.js'
 import { warrantyTerms, warrantyVersion } from '../../frontend/src/warrantyTerms.js'
 import { digest } from '../../backend/signing/validation.js'
@@ -270,6 +270,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     const pdf = Buffer.from(
       await (await fetch(path(1) + '/pdf?revision=' + final.revision)).arrayBuffer(),
     )
+    capturePdf('receipt-warranty', pdf)
     assert.deepEqual(pdf, sent[0].bytes)
     assert.deepEqual((await pages(pdf)).slice(1), [terms.join(' ')])
     console.log(

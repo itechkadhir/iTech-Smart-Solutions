@@ -7,7 +7,7 @@ import { publicSite } from '../../backend/signing/public.js'
 import { staffRoutes } from '../../backend/signing/staff.js'
 import { message } from '../../backend/signing/mail.js'
 import { signingConfig } from '../../backend/signing/validation.js'
-import { stage } from './stage.mjs'
+import { capturePdf, stage } from './stage.mjs'
 import { chooseTicketAction } from './ticketMenu.mjs'
 
 const env = {
@@ -24,10 +24,11 @@ const post = (body, origin) => ({
   body: JSON.stringify(body),
 })
 
-async function pdf(page, status) {
+async function pdf(page, status, type) {
   const download = page.waitForEvent('download', { timeout: 20000 })
   await page.getByRole('button', { name: 'Export PDF', exact: true }).click()
   const data = new Uint8Array(readFileSync(await (await download).path()))
+  capturePdf('ticket-' + type + '-' + status, data)
   const loading = getDocument({ data, isEvalSupported: false })
   try {
     const doc = await loading.promise
@@ -94,7 +95,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
       await chooseTicketAction(page, id, 'View Tickets')
       const panel = page.locator('.oc-approval')
       await panel.getByText(/Not approved/).waitFor()
-      await pdf(page, 'Not approved')
+      await pdf(page, 'Not approved', type)
       await panel.getByRole('button', { name: 'Send approval email' }).click()
       await panel.getByText(/Awaiting customer approval/).waitFor()
       const mail = outbox.at(-1)
@@ -154,7 +155,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
         await badge.filter({ hasText: /^Approved$/ }).waitFor({ timeout: 20000 })
         await chooseTicketAction(page, id, 'View Tickets')
       }
-      await pdf(page, 'Approved')
+      await pdf(page, 'Approved', type)
       if (!i) {
         await panel.getByText(/Approved ·/).waitFor({ timeout: 20000 })
       }

@@ -3,7 +3,7 @@ import { migrateQuotationLinks } from '../../backend/quotationLinkMigration.js'
 import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright-core'
 import { getDocument } from '../../frontend/node_modules/pdfjs-dist/legacy/build/pdf.mjs'
-import { stage } from './stage.mjs'
+import { capturePdf, stage } from './stage.mjs'
 import { chooseTicketAction } from './ticketMenu.mjs'
 
 await stage(async ({ admin, host, serve, hostPool }) => {
@@ -79,6 +79,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
   await verifyChallan(first, [10, 0, 4, 6], 1)
   const signed = await write(first, signature('delivery'))
   const original = await pdf(signed)
+  capturePdf('challan-project', original)
   await write(signed, { action: 'clear', role: 'delivery' }, 409)
   const b = await draft(await read(), '2')
   await write(await write(b, signature('delivery')), signature('receiver'))
@@ -130,6 +131,26 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     await card(signed.challan.number).getByText('Signed', { exact: true }).waitFor()
     assert.equal(await cards.count(), 2)
     assert.deepEqual(await exported(signed.challan.number), original)
+    for (const label of ['View Challan', 'Print']) {
+      const popup = page.waitForEvent('popup')
+      await button(card(signed.challan.number), label).click()
+      const viewer = await popup
+      await viewer.waitForURL(/^blob:/, { waitUntil: 'commit' })
+      const bytes = await page.evaluate(async url =>
+        Array.from(new Uint8Array(await (await fetch(url)).arrayBuffer())), viewer.url())
+      await viewer.close()
+      if (label === 'View Challan') assert.deepEqual(Buffer.from(bytes), original)
+      const task = getDocument({ data: new Uint8Array(bytes), verbosity: 0 })
+      try {
+        const doc = await task.promise
+        assert.equal(doc.numPages, 2)
+        const action = await doc.getOpenAction()
+        assert.equal(action?.get('action'), label === 'Print' ? 'Print' : undefined)
+      } finally {
+        await task.destroy()
+      }
+    }
+    console.log('PASS saved project challan preview, export and print action')
     await button(page, 'Delivery Challan').click()
     await history.getByText('6 of 10 delivered').waitFor()
     await button(history, 'New Delivery Challan').click()

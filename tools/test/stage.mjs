@@ -288,6 +288,14 @@ export async function prepare(dir) {
   }
 }
 
+// P5-C takes copies only from synthetic test fixtures. Never replace an earlier sample.
+export function capturePdf(name, bytes) {
+  const directory = process.env.ITECH_TEST_PDFS
+  if (!directory) return
+  assert.match(name, /^[a-z0-9 -]+$/i)
+  writeFileSync(join(directory, name + '.pdf'), new Uint8Array(bytes), { flag: 'wx' })
+}
+
 export async function serve(factory, dir, { signing = false, worker = process.env.ITECH_TEST_WORKER === '1' } = {}) {
   const port = await freePort()
   const origin = 'http://127.0.0.1:' + port

@@ -12,7 +12,7 @@ import { borderedTerms } from '../../backend/termsPdf.js'
 import { warrantyVersion } from '../../frontend/src/warrantyTerms.js'
 import customerWorker from '../../frontend/worker.signing.js'
 import { migrate } from '../../backend/tc/migration.mjs'
-import { grantTeamTables, stage } from './stage.mjs'
+import { grantTeamTables, capturePdf, stage } from './stage.mjs'
 import { chooseTicketAction } from './ticketMenu.mjs'
 
 // The browser's HTTPS requests are fulfilled in process. Only the disposable
@@ -217,6 +217,7 @@ async function exercise(browser, origin, customerOrigin, admin, messages, [reque
     const preview = await post('/email/preview', { revision: after.version })
     assert.equal(preview.status, 200)
     const pdf = Buffer.from(await preview.arrayBuffer())
+    capturePdf('report-' + key, pdf)
     const body = {
       revision: after.version,
       token: preview.headers.get('x-preview-id'),
