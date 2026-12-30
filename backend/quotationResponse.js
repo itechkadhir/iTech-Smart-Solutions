@@ -117,7 +117,13 @@ export function registerResponses(app, db, { check, read }) {
       const version = number === undefined || number === quote.number ? quote :
         quote.earlierVersions?.find(item => item.number === number)
       check(ticket.revision === revision && version?.emailedAt && version.signature && version.id === id, changed, 409)
-      check(response === 'Accepted' || version === quote, changed, 409)
+      const expected = req.body.expectedAccepted
+      if (expected !== undefined) {
+        check(expected === null ? !ticket.acceptedId :
+          expected.id === ticket.acceptedId && expected.number === ticket.acceptedNumber,
+        'The accepted quotation changed. Reopen View Quotation before continuing.', 409)
+      }
+      check(response === 'Accepted' || ['Pending', 'Not Accepted'].includes(version.response || 'Pending'), changed, 409)
       check(ticket.acceptedId !== id || ticket.acceptedNumber !== version.number, changed, 409)
       if (response === 'Accepted') {
         supersede(quote)

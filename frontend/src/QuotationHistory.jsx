@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Download, Eye, FileText, Mail, Pencil, Plus, Printer, Trash2 } from 'lucide-react'
-import QuotationVersions from './QuotationVersions.jsx'
+import { formatTotals } from './reportAmounts.js'
 import QuotationEmail from './QuotationEmail.jsx'
 import { Box, CalendarDays, ChevronDown, History, IndianRupee, MapPin, X } from 'lucide-react'
 import { contactFields, TicketFields } from './TicketFields.jsx'
@@ -36,7 +36,211 @@ const actions = [
 const initialsFor = name => name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase()
 const addressFields = [...contactFields, ['gst', 'GSTIN']]
 
-export function QuotationView({ selection, busy, error, onOutput, onClose }) {
+export function QuotationView(props) {
+  return props.selection.link?.ticketKey ? <TicketQuotations {...props} /> : <SingleQuotation {...props} />
+}
+
+function TicketQuotations({ selection, busy: working, error, onOutput, onClose, onAction, onResponded }) {
+  const [changing, setChanging] = useState(false)
+  const [candidate, setCandidate] = useState(null)
+  const [saving, setSaving] = useState(false)
+  const [failure, setFailure] = useState('')
+  const busy = working || saving
+  const dialog = useRef(null)
+  const [email, setEmail] = useState(null)
+  const { data, error: loadError, retry } = useRead('/quotations/history', {
+    params: { ticketKey: selection.link.ticketKey },
+  })
+  useLayoutEffect(() => {
+    const modal = dialog.current
+    modal.showModal()
+    return () => modal.close()
+  }, [])
+  const rows = (data?.rows ?? []).slice().sort((a, b) => Number(b.accepted) - Number(a.accepted))
+  const accepted = rows.find(row => row.accepted)?.quote
+  const initial = rows.find(row => row.accepted) ?? rows.find(row => row.quote.id === selection.quote.id) ?? rows[0]
+  const name = initial?.quote.name || selection.quote.name
+  async function respond({ quote, revision }, response) {
+    if (busy) return
+    setSaving(true)
+    setFailure('')
+    try {
+      await request('/quotations/response', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: quote.id, revision, response, number: quote.number,
+          expectedAccepted: accepted ? { id: accepted.id, number: accepted.number } : null }),
+      })
+      onResponded(quote.number + ' · ' + response + (response === 'Accepted' ? ' · Service Report updated.' : ''))
+    } catch (reason) {
+      setFailure(reason.message)
+      dialog.current.querySelector('.history-list').scrollTop = 0
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  function select(record) {
+    setFailure('')
+    if (accepted) setCandidate(record)
+    else if (window.confirm('Accept ' + record.quote.number + ' for ' + quoteTotals(record.quote).total +
+      '? This replaces the unsigned Service Report charges on this ticket.')) respond(record, 'Accepted')
+  }
+
+  function toggleChange() {
+    setChanging(!changing)
+    setFailure('')
+    dialog.current.querySelector('.history-list').scrollTop = 0
+  }
+
+  return (
+    <dialog ref={dialog} className="ticket-history quotation-view" aria-labelledby="quotation-view-title"
+      onCancel={event => { event.preventDefault(); if (!busy) onClose() }}>
+      <div className="history-header">
+        <h2 id="quotation-view-title"><History aria-hidden="true" /> View Quotation</h2>
+        <button type="button" aria-label="Close" disabled={busy} onClick={onClose}><X size={30} /></button>
+      </div>
+      <div className="history-list ticket-quotes" data-changing={changing}>
+        {loadError ? <p role="alert">{loadError} <button type="button" onClick={retry}>Retry</button></p> :
+          !data ? <p role="status">Loading quotations…</p> : <>
+            <div className="history-toolbar">
+              <div className="history-person">
+                <span className="customer-initials" aria-hidden="true">{initialsFor(name)}</span>
+                <div><h2>{name}</h2><small>Ticket {data.ticketId}{data.onCall && ' · On-Call Service'}</small></div>
+              </div>
+              <span className="history-count">{rows.length} {rows.length === 1 ? 'quotation' : 'quotations'}</span>
+            </div>
+            {data.signed && data.onCall && <p>This Service Report is signed. Its charges are locked.</p>}
+            {changing && <div className="switch-note">
+              <div><b>Change accepted quotation</b>
+                <small>Select a sent quotation. The Service Report will update only after you confirm the change.</small></div>
+              <button type="button" className="secondary" disabled={busy} onClick={toggleChange}>Cancel</button>
+            </div>}
+            {error && <p role="alert">{error}</p>}
+            {failure && !candidate && <p role="alert">{failure}</p>}
+            <div className="quote-head" aria-hidden="true"><span>Quotation</span><span>Date</span><span>Status</span><span>Total</span></div>
+            {rows.map(record => (
+              <TicketQuote key={record.quote.id + ':' + record.quote.number + ':' + changing} record={record}
+                ticket={data} initial={!changing && record === initial} busy={busy} onOutput={onOutput}
+                onEmail={setEmail} onAction={onAction} changing={changing} onSelect={select}
+                onChange={toggleChange} onRespond={respond} />
+            ))}
+          </>}
+      </div>
+      {candidate && <CustomerDialog title="Change Accepted Quotation?" icon={FileText} className="quote-confirm"
+        saving={busy} onClose={() => setCandidate(null)}>
+        <section>
+          <div className="quote-comparison">
+            <span>Current quotation</span><b>{accepted.number}</b><b>{quoteTotals(accepted).total}</b>
+            <span>New quotation</span><b>{candidate.quote.number}</b><b>{quoteTotals(candidate.quote).total}</b>
+          </div>
+          <p>The Service Report charges will be updated.</p>
+          {failure && <p role="alert">{failure}</p>}
+          <div className="actions">
+            <button type="button" className="secondary" data-initial-focus disabled={busy}
+              onClick={() => setCandidate(null)}>Cancel</button>
+            <button type="button" className="primary" disabled={busy}
+              onClick={() => respond(candidate, 'Accepted')}>Confirm Change</button>
+          </div>
+        </section>
+      </CustomerDialog>}
+      {email && <QuotationEmail selection={email} onClose={() => { setEmail(null); retry() }} />}
+    </dialog>
+  )
+}
+
+function TicketQuote({ record, ticket, initial, busy, onOutput, onEmail, onAction,
+  changing, onSelect, onChange, onRespond }) {
+  const { accepted, archived, revision, link } = record
+  const quote = record.legacy ? earlierDraft(record.quote) : record.quote
+  const totals = quoteTotals(quote)
+  const sent = Boolean(quote.emailedAt)
+  const status = accepted ? 'Accepted' : quote.response === 'Accepted' ? 'Superseded' :
+    quote.response || (sent ? ticket.onCall ? 'Pending' : 'Sent' : 'Draft')
+  const charges = ticket.onCall && quoteTotals(quote, true)
+  const amounts = charges && !charges.error && formatTotals(charges.basePaise, charges.taxPaise, ticket.advance)
+  const selection = { quote, totals, revision, link, archived }
+  const eligible = ticket.onCall && sent && quote.signature && !accepted
+  const locked = busy || ticket.signed || ticket.archived
+  const [open, setOpen] = useState(initial)
+  const [more, setMore] = useState(false)
+  return (
+    <details name="ticket-quotation" open={open} onToggle={event => setOpen(event.currentTarget.open)} data-accepted={accepted}>
+      <summary>
+        <span className="quote-id"><FileText /><span><b>{quote.number}</b>
+          <small>{quote.issue ? 'Revision ' + quote.issue : 'Original'}</small></span></span>
+        <time dateTime={quote.date}>{day(quote.date)}</time>
+        <span className="quote-status">{accepted && '✓ '}{status}</span>
+        <b>{totals.total}</b>
+        {changing && (eligible ?
+          <button type="button" className={'quote-select ' + (open ? 'primary' : 'secondary')}
+            disabled={locked || !amounts} onClick={event => { event.preventDefault(); onSelect(record) }}>
+            Select This Quotation
+          </button> : <span className="quote-select">{accepted ? 'Used in Service Report' : 'Unavailable'}</span>)}
+        <ChevronDown className="history-chevron" size={18} />
+      </summary>
+      {open && <div className="quote-body">
+        <div className="line history-request">
+          <strong>{quote.subject || 'Quotation details'}</strong>
+          <div className="ticket-output">
+            {outputActions.map(({ key, label, icon: Icon }) => (
+              <button key={key} type="button" className="secondary" disabled={busy}
+                onClick={() => onOutput({ ...selection, mode: key })}><Icon size={16} /> {label}</button>
+            ))}
+          </div>
+        </div>
+        {totals.error ? <p role="alert">{totals.error}</p> : <>
+          <table>
+            <thead><tr><th>Product / Service</th><th>Qty</th><th>Unit price</th><th>Amount</th></tr></thead>
+            <tbody>{totals.rows.map((item, i) => <tr key={item.id ?? i}>
+              <td>{[item.brand, item.name].filter(Boolean).join(' ')}
+                {item.description && <small>{item.description}</small>}
+                <small>{item.igst ? 'IGST 18%' : 'SGST ' + item.sgst + '% · CGST ' + item.cgst + '%'} · {inr(item.gross)} incl. tax</small>
+              </td>
+              <td>{item.quantity}</td><td>{inr(item.unit)}{item.inclusive && <small>{'₹' + item.price} incl. tax</small>}</td>
+              <td>{inr(item.amount)}</td>
+            </tr>)}</tbody>
+          </table>
+          <div className="quote-breakdown">{totals.summary.map(([label, value]) =>
+            <span key={label}>{label} <b>{value}</b></span>)}</div>
+        </>}
+        {amounts && (accepted || sent) && <div className="quote-balance">
+          <b>{accepted ? '✓ Accepted · Used in Service Report' : changing ? 'If selected' : 'If accepted'}</b>
+          <span>{amounts.advance && 'Advance ' + amounts.advance + ' · '}Balance <strong>{amounts.balance || amounts.total}</strong></span>
+          {accepted && !changing && <button type="button" className="secondary" disabled={locked ||
+            !ticket.rows.some(row => !row.accepted && row.quote.emailedAt && row.quote.signature)}
+            onClick={onChange}>Change Quotation</button>}
+        </div>}
+        {!changing && <div className="quote-controls">
+          <button type="button" className="secondary" aria-expanded={more} onClick={() => setMore(!more)}>
+            Details <ChevronDown size={14} /></button>
+          {!archived && <button type="button" className="secondary" disabled={busy} onClick={() => onEmail(selection)}>Send Email</button>}
+          {onAction && !archived && <>
+            <button type="button" className="secondary" disabled={busy}
+              onClick={() => onAction({ ...selection, mode: ticket.onCall && sent ? 'revise' : 'edit' })}>
+              {ticket.onCall && sent ? 'Revise Quotation' : 'Edit'}</button>
+            {!quote.issue && !accepted && <button type="button" className="secondary" disabled={busy}
+              onClick={() => onAction({ ...selection, mode: 'delete' })}>Delete</button>}
+          </>}
+          {eligible && ['Pending', 'Not Accepted'].includes(status) &&
+            <button type="button" className="secondary" disabled={busy || ticket.archived}
+              onClick={() => onRespond(record, status === 'Pending' ? 'Not Accepted' : 'Pending')}>
+              {status === 'Pending' ? 'Not Accepted' : 'Pending'}</button>}
+          {eligible && <button type="button" className="primary" disabled={locked || !amounts}
+            onClick={() => onSelect(record)}>Accept Quotation</button>}
+        </div>}
+        {more && <div className="history-info">
+          {quote.valid && <p>Valid until {day(quote.valid)}</p>}
+          {quote.ticketId && <p>Ticket Number · {quote.ticketId} · {day(quote.ticketDate)}</p>}
+          {quote.reference && quote.reference !== quote.ticketId && <p>Reference · {quote.reference}</p>}
+          <TicketFields ticket={quote} fields={addressFields} title={<><MapPin />Address details</>} />
+          <TicketFields ticket={quote} fields={[['signer', 'Authorized signature']]} />
+        </div>}
+      </div>}
+    </details>
+  )
+}
+
+function SingleQuotation({ selection, busy, error, onOutput, onClose }) {
   const { quote, totals } = selection
   const [email, setEmail] = useState(false)
   const dialog = useRef(null)
@@ -115,36 +319,26 @@ export function QuotationView({ selection, busy, error, onOutput, onClose }) {
 }
 
 function Entry({ record, onAction, busy }) {
-  const quote = record.legacy ? earlierDraft(record.quote) : record.quote
+  const current = record.legacy ? earlierDraft(record.quote) : record.quote
+  const quote = record.acceptedQuote ?? current
   const totals = quoteTotals(quote)
-  const issued = record.onCall && quote.emailedAt
-  const options = actions.filter(action => action.key !== 'delete' || !(quote.issue || quote.response === 'Accepted'))
+  const issued = record.onCall && current.emailedAt
+  const options = actions.filter(action => action.key !== 'delete' || !(current.issue || current.response === 'Accepted'))
     .map(action => issued && action.key === 'edit' ? { ...action, key: 'revise', label: 'Revise Quotation' } : action)
+
+  function choose(mode) {
+    // Archived snapshots can be printed, but edits and email still target the current record.
+    const target = outputActions.some(action => action.key === mode) ? quote : current
+    onAction({ mode, quote: target, totals: target === quote ? totals : quoteTotals(target),
+      revision: record.revision, link: record.link })
+  }
+
   const initials = initialsFor(quote.name)
 
   return (
     <article>
       <div className="row-meta">
         <strong>{quote.number}</strong>
-        {record.onCall && <div className="quote-response">
-          {issued ? (
-            <select aria-label={'Customer response for ' + quote.number} value={quote.response || 'Pending'}
-              disabled={busy || ['Accepted', 'Superseded'].includes(quote.response)}
-              onChange={event => onAction({ mode: 'response', quote, revision: record.revision, response: event.target.value })}>
-              <option>Pending</option>
-              <option>Accepted</option>
-              <option>Not Accepted</option>
-              {quote.response === 'Superseded' && <option>Superseded</option>}
-            </select>
-          ) : <span>Draft</span>}
-          {quote.acceptedEarlier && <strong>{quote.acceptedEarlier} · Accepted</strong>}
-          {quote.issue > 0 && (
-            <button type="button" aria-haspopup="dialog" disabled={busy}
-              onClick={() => onAction({ mode: 'versions', quote })}>
-              Version history ({quote.issue + 1})
-            </button>
-          )}
-        </div>}
       </div>
       <div className="ticket-person">
         <span className="row-avatar" aria-hidden="true">{initials}</span>
@@ -158,7 +352,7 @@ function Entry({ record, onAction, busy }) {
       <div className="quote-row-action">
         <RowMenu name={'quotation ' + quote.number} menuLabel="Quotation actions"
           actions={options} disabled={busy}
-          onChoose={mode => onAction({ mode, quote, totals, revision: record.revision, link: record.link })} />
+          onChoose={choose} />
       </div>
     </article>
   )
@@ -168,17 +362,16 @@ export default function QuotationHistory({ onNew, onOpen, notice, onNotice }) {
   const [term, setTerm] = useState('')
   const [page, setPage] = useState(1)
   const [oldest, setOldest] = useState(false)
-  const [versions, setVersions] = useState(null)
   const [dialog, setDialog] = useState(null)
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
   const layout = useView('quotations')
   const { data, error, retry } = useRead('/quotations/history', {
-    params: { term: term.trim(), page, oldest, includeCounts: false }, delay: term ? 150 : 0,
+    params: { term: term.trim(), page, oldest, groupTickets: true, includeCounts: false }, delay: term ? 150 : 0,
   })
 
   function close() {
-    if (!versions && (dialog?.mode === 'email' || dialog?.mode === 'view')) retry()
+    if (dialog?.mode === 'email' || dialog?.mode === 'view') retry()
     setDialog(null)
     setActionError('')
   }
@@ -187,27 +380,9 @@ export default function QuotationHistory({ onNew, onOpen, notice, onNotice }) {
     const { mode, quote, revision, totals } = selection
     setActionError('')
     onNotice('')
-    if (mode === 'versions') return setVersions(quote)
-    if (mode === 'edit' || mode === 'revise') return onOpen(quote, revision, selection.link, mode === 'revise')
-    if (mode === 'response') {
-      const { response } = selection
-      if (response === 'Accepted' && !window.confirm('Accept ' + quote.number + ' for ' + quoteTotals(quote).total +
-        '? This replaces the unsigned Service Report charges on this ticket.')) return
-      setBusy(true)
-      try {
-        await request('/quotations/response', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: quote.id, revision, response, number: quote.number }),
-        })
-        setVersions(null)
-        onNotice(quote.number + ' · ' + response + (response === 'Accepted' ? ' · Service Report updated.' : ''))
-        retry()
-      } catch (reason) {
-        setActionError(reason.message)
-      } finally {
-        setBusy(false)
-      }
-      return
+    if (mode === 'edit' || mode === 'revise') {
+      setDialog(null)
+      return onOpen(quote, revision, selection.link, mode === 'revise')
     }
     if (mode === 'view' || mode === 'delete' || mode === 'email') return setDialog(selection)
     setBusy(true)
@@ -252,7 +427,7 @@ export default function QuotationHistory({ onNew, onOpen, notice, onNotice }) {
           </button>
         </div>
       </section>
-      {!versions && !dialog && actionError && <p role="alert">{actionError}</p>}
+      {!dialog && actionError && <p role="alert">{actionError}</p>}
       {notice && <p role="status">{notice}</p>}
       <section className="panel results" aria-label="Quotation history" data-view={layout.view}>
         <div className="history-title">
@@ -283,11 +458,10 @@ export default function QuotationHistory({ onNew, onOpen, notice, onNotice }) {
         {data && <CustomerPages directory={{ page, total: data.total, goTo: setPage }}
           size={data.pageSize} label="Quotation history pages" item="quotation" />}
       </section>
-      {versions && <QuotationVersions quote={versions} busy={busy} error={dialog ? '' : actionError}
-        onAction={choose} onClose={() => { setVersions(null); setActionError('') }} />}
       {dialog?.mode === 'email' && <QuotationEmail selection={dialog} onClose={close} />}
       {dialog?.mode === 'view' && (
-        <QuotationView selection={dialog} busy={busy} error={actionError} onOutput={choose} onClose={close} />
+        <QuotationView selection={dialog} busy={busy} error={actionError} onOutput={choose} onAction={choose} onClose={close}
+          onResponded={message => { onNotice(message); close() }} />
       )}
       {dialog?.mode === 'delete' && (
         <CustomerDialog title="Delete quotation?" className="quotation-delete" icon={Trash2} saving={busy} onClose={close}>

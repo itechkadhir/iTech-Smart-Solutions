@@ -217,9 +217,75 @@ export function registerQuotations(app, db, validation) {
     check(Number.isSafeInteger(page) && page > 0 && page <= 100000000, 'Invalid page.')
     const order = req.body?.oldest === true ? 'ASC' : 'DESC'
     const includeCounts = req.body?.includeCounts !== false
+    const ticketKey = read(req.body, 'ticketKey', 36)
+    if (ticketKey) return res.json(await ticketQuotations(ticketKey))
+    if (req.body?.groupTickets === true && !ticketId) {
+      return res.json(await readHistory(['group', term, page, order],
+        () => groupedHistory(term, page, order)))
+    }
     res.json(await readHistory([ticketId, term, page, order, includeCounts],
       () => historyPage(ticketId, term, page, order, includeCounts)))
   })
+
+  const links = `LEFT JOIN quotation_ticket_links l ON l.quoteId=q.id
+       LEFT JOIN ticket_identities i ON i.ticketKey=l.ticketKey
+       LEFT JOIN tickets t ON t.id=i.ticketId AND ${sameCustomer}`
+
+  async function ticketQuotations(ticketKey) {
+    const source = await hasEarlierRecords(db) ? current + ' UNION ALL ' + legacy : current
+    const [rows] = await db.query(
+      `SELECT q.details, q.revision, q.legacy, t.id AS linkedId, t.requestType, t.advanceAmount,
+              t.archivedAt, i.ticketKey, l.ticketDate,
+              JSON_VALUE(s.details,'$.acceptedQuote.number') AS acceptedNumber,
+              JSON_VALUE(s.details,'$.acceptedQuote.id') AS acceptedId,
+              JSON_EXTRACT(s.details,'$.signatures') IS NOT NULL AS signed
+       FROM (${source}) q ${links} LEFT JOIN service_reports s ON s.ticketId=t.id
+       WHERE i.ticketKey=? AND t.id IS NOT NULL ORDER BY q.saved DESC, q.id DESC`, [ticketKey])
+    const first = rows[0]
+    check(first, 'Ticket changed. Reopen Quotation History.', 409)
+    return {
+      ticketId: first.linkedId, advance: first.advanceAmount, signed: Boolean(first.signed),
+      onCall: first.requestType === onCallRequest, archived: Boolean(first.archivedAt),
+      rows: rows.flatMap(row => {
+        const quote = decode(row.details)
+        return [publicQuote(quote), ...(quote.earlierVersions ?? [])].map((item, index) => ({
+          quote: item, revision: Number(row.revision), legacy: Boolean(Number(row.legacy)),
+          archived: index > 0, accepted: row.acceptedId === item.id && row.acceptedNumber === item.number,
+          link: { id: row.linkedId, ticketKey: row.ticketKey, ticketDate: row.ticketDate },
+        }))
+      }),
+    }
+  }
+
+  // Rank matching keys before paging so a ticket never straddles register pages.
+  async function groupedHistory(term, page, order) {
+    const earlier = await hasEarlierRecords(db)
+    const source = earlier ? current + ' UNION ALL ' + legacy : current
+    const keys = earlier ? '(' + source + ')' : 'quotation_records'
+    const saved = earlier ? 'q.saved' : 'q.updatedAt'
+    const group = 'PARTITION BY IF(t.id IS NULL, q.id, i.ticketKey), t.id IS NULL'
+    const matches = term ? '(INSTR(q.searchText,?)>0 OR INSTR(t.id,?)>0)' : '1'
+    // Search across the ticket, but always display the report's accepted quotation first.
+    const [rows] = await db.query(
+      `WITH ranked AS (
+         SELECT q.id, MAX(${saved}) OVER (${group}) AS saved,
+                JSON_VALUE(s.details,'$.acceptedQuote.number') AS acceptedNumber,
+                MAX(${matches}) OVER (${group}) AS matched,
+                ROW_NUMBER() OVER (${group}
+                  ORDER BY s.ticketId IS NOT NULL DESC, ${matches} DESC, ${saved} DESC, q.id DESC) AS positionInTicket
+         FROM ${keys} q ${links}
+         LEFT JOIN service_reports s ON s.ticketId=t.id AND JSON_VALUE(s.details,'$.acceptedQuote.id')=q.id
+         WHERE ${earlier ? '1' : 'q.revision>0'}
+       ), pageKeys AS (
+         SELECT id, saved, acceptedNumber, COUNT(*) OVER () AS total FROM ranked WHERE positionInTicket=1 AND matched
+         ORDER BY saved ${order}, id ${order} LIMIT ? OFFSET ?
+       )
+       SELECT q.details, q.revision, q.legacy, t.id AS linkedId, t.requestType, i.ticketKey, l.ticketDate, p.total, p.acceptedNumber
+       FROM pageKeys p JOIN (${source}) q ON q.id=p.id ${links}
+       ORDER BY p.saved ${order}, p.id ${order}`,
+      [...(term ? [term, term, term, term] : []), pageSize, (page - 1) * pageSize])
+    return registerPage(rows)
+  }
 
   async function historyPage(ticketId, term, page, order, includeCounts) {
     const includeEarlier = await hasEarlierRecords(db)
@@ -230,9 +296,6 @@ export function registerQuotations(app, db, validation) {
     // For the unfiltered current register, page the ordered keys before
     // joining large JSON documents. The scalar count uses the same snapshot.
     const simple = !includeEarlier && !ticketId && !term
-    const links = `LEFT JOIN quotation_ticket_links l ON l.quoteId=q.id
-       LEFT JOIN ticket_identities i ON i.ticketKey=l.ticketKey
-       LEFT JOIN tickets t ON t.id=i.ticketId AND ${sameCustomer}`
     const [rows] = simple ? await db.query(
       `SELECT q.details, q.revision, 0 AS legacy, t.id AS linkedId, t.requestType, i.ticketKey, l.ticketDate,
               (SELECT COUNT(*) FROM quotation_records WHERE revision > 0) AS total
@@ -249,14 +312,23 @@ export function registerQuotations(app, db, validation) {
       [...(ticketId ? [ticketId] : [term, term]), pageSize, (page - 1) * pageSize],
     )
     const counts = includeCounts ? await summaryCounts(includeEarlier) : undefined
+    return registerPage(rows, counts)
+  }
+
+  function registerPage(rows, counts) {
     return {
       total: rows[0]?.total ?? 0, pageSize, counts,
-      rows: rows.map(row => ({
-        legacy: Number(row.legacy) === 1, revision: Number(row.revision),
-        link: row.linkedId ? { id: row.linkedId, ticketKey: row.ticketKey, ticketDate: row.ticketDate } : null,
-        ...(row.requestType === onCallRequest && { onCall: true }),
-        quote: publicQuote(decode(row.details)),
-      })),
+      rows: rows.map(row => {
+        const quote = decode(row.details)
+        const accepted = row.acceptedNumber && quote.earlierVersions?.find(item => item.number === row.acceptedNumber)
+        return {
+          ...(accepted && { acceptedQuote: publicQuote(accepted) }),
+          legacy: Number(row.legacy) === 1, revision: Number(row.revision),
+          link: row.linkedId ? { id: row.linkedId, ticketKey: row.ticketKey, ticketDate: row.ticketDate } : null,
+          ...(row.requestType === onCallRequest && { onCall: true }),
+          quote: publicQuote(quote),
+        }
+      }),
     }
   }
 

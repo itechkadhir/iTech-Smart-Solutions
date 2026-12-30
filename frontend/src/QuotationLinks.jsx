@@ -215,7 +215,7 @@ export function LinkedQuotations({ ticketId }) {
                 busy={busy}
                 onView={() => {
                   setFailure(null)
-                  setSelection({ quote, totals, revision: record.revision })
+                  setSelection({ quote, totals, revision: record.revision, link: record.link })
                 }}
                 onExport={() => output({ mode: 'download', quote, totals })}
                 onPrint={() => output({ mode: 'print', quote, totals })}
@@ -243,6 +243,7 @@ export function LinkedQuotations({ ticketId }) {
               busy={busy}
               error={failure?.message}
               onOutput={output}
+              onResponded={() => { setSelection(null); retry() }}
               onClose={() => {
                 setFailure(null)
                 setSelection(null)
