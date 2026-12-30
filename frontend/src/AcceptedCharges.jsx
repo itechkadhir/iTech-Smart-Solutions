@@ -16,15 +16,20 @@ export default function AcceptedCharges({ quote, amounts, signed, ticketId }) {
     setError('')
     setNotice('')
     try {
-      const { quote: latest, link, revision } = await request('/quotations/revisions', {
+      const { quote: latest, earlier, accepted, signed: locked, link, revision } = await request('/quotations/revisions', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: quote.id }),
       })
-      if (link.id !== ticketId) throw Error('Ticket changed. Reopen the report.')
+      const approved = [latest, ...earlier].find(item => item.number === quote.number)
+      if (locked || link.id !== ticketId || accepted !== quote.number || !approved) {
+        throw Error('The ticket or accepted quotation changed. Reopen the report.')
+      }
       const revise = Boolean(latest.emailedAt)
-      const draft = revise ? revisionDraft(latest, link) : { ...latest, ticketKey: link.ticketKey, linkedNumber: link.id }
-      if (latest.number !== quote.number && !window.confirm('Open the latest quotation ' + latest.number +
+      if (!revise && !window.confirm('Continue editing the existing draft ' + latest.number +
         '? The report will retain ' + quote.number + ' until a new revision is accepted.')) return
+      // Number from the latest issue, but carry forward the products and discount the customer approved.
+      const draft = revise ? revisionDraft({ ...latest, items: approved.items, discount: approved.discount }, link)
+        : { ...latest, ticketKey: link.ticketKey, linkedNumber: link.id }
       const target = index === 'add' ? index : draft.items.findIndex(item => item.id === quote.lines[index].id)
       if (target === -1) throw Error('This item was removed in the latest revision. Open Quotation History to review it.')
       setEditor({ source: { quote: draft, revision, revise }, target })

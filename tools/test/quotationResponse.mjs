@@ -58,6 +58,8 @@ await stage(async ({ admin, host, serve, hostPool }) => {
   assert.equal((await respond(1, 'Accepted')).status, 409)
   const original = structuredClone(quote)
   quote.items[0].price = '4200'
+  quote.items[1].name = 'Different cable'
+  quote.discount = '50'
   quote.number = 'QT-001-R1'
   await ok(await post('quotations', { quote, revision: 2, revise: true }))
   const acceptVersion = (revision, number) => post('quotations/response', { id, revision, response: 'Accepted', number })
@@ -107,12 +109,14 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     const forged = structuredClone(saved.report)
     forged.acceptedQuote.basePaise = 0
     assert.equal((await post(reportPath, { version: saved.version, report: forged }, 'PUT')).status, 409)
+    // Switch back to the original after testing the latest version.
+    await ok(await acceptVersion(5, original.number))
     await page.goto(origin + '/#tickets')
     await page.getByLabel('Actions for ticket ' + ticketId, { exact: true }).first().click()
     await page.getByText('View Tickets', { exact: true }).filter({ visible: true }).first().click()
     await page.getByRole('button', { name: 'Service Report', exact: true }).first().click()
     const panel = page.locator('.accepted-charges')
-    await panel.getByText('QT-001-R1 · Accepted').waitFor()
+    await panel.getByText('QT-001 · Accepted').waitFor()
     for (const width of [360, 1440]) {
       await page.setViewportSize({ width, height: 900 })
       assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
@@ -125,17 +129,29 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     await panel.getByText('Add Product').click()
     await editor.waitFor()
     assert.equal(await editor.locator('.quote-item').count(), 3)
+    const added = editor.locator('.quote-item').last()
+    await added.getByRole('combobox', { name: 'Product name' }).fill('New sample product')
+    await added.getByLabel(/Unit price/).fill('100')
+    await editor.getByText('Save Quotation', { exact: true }).click()
+    await panel.getByText(/QT-001-R2 saved/).waitFor()
+    const draft = await ok(await post('quotations/revisions', { id }))
+    assert.equal(draft.quote.discount, original.discount)
+    assert.deepEqual(draft.quote.items.map(item => [item.name, item.price]),
+      [['Display', '4500'], ['Cable', '100.01'], ['New sample product', '100']])
+    assert.equal((await state()).report.acceptedQuote.number, original.number)
+    await panel.getByText('Add Product').click()
+    await editor.waitFor()
+    assert.equal(await editor.locator('.quote-item').count(), 4)
     await editor.getByText('Cancel', { exact: true }).click()
     console.log('PASS single row, revision history, accepted-only transfer, edit/add, mobile, price lock')
   } finally { await browser.close() }
   const first = await state()
-  quote.number = 'QT-001-R2'
-  quote.items[0].price = '4000'
-  await ok(await post('quotations', { quote, revision: 5, revise: true }))
-  await email(6)
+  const revisionDraft = await ok(await post('quotations/revisions', { id }))
+  await ok(await post('quotations', { quote: { ...revisionDraft.quote, signature }, revision: revisionDraft.revision }))
+  await email(8)
   assert.deepEqual(await state(), first)
-  await ok(await respond(6, 'Accepted'))
-  await ok(await acceptVersion(7, 'QT-001-R1'))
+  await ok(await respond(8, 'Accepted'))
+  await ok(await acceptVersion(9, 'QT-001-R1'))
   const second = { ...quote, id: crypto.randomUUID(), number: 'SECOND' }
   await ok(await post('quotations', { quote: second, revision: 0 }))
   await email(1, second.id)
@@ -145,12 +161,13 @@ await stage(async ({ admin, host, serve, hostPool }) => {
   assert.equal(prior.accepted, null)
   assert.equal(prior.quote.acceptedEarlier, undefined)
   assert.ok(prior.earlier.every(item => item.response !== 'Accepted'))
-  await ok(await acceptVersion(9, 'QT-001-R2'))
+  await ok(await acceptVersion(11, 'QT-001-R2'))
   const other = await ok(await post('quotations/revisions', { id: second.id }))
   assert.equal(other.quote.response, 'Superseded')
   console.log('PASS intermediate revision and one active acceptance across separate quotations')
   const latest = await state()
   assert.equal(latest.report.acceptedQuote.number, 'QT-001-R2')
+  assert.equal(latest.report.acceptedQuote.lines.at(-1).name, 'New sample product')
   assert.equal((await history()).total, 1)
   const [[ticket]] = await admin.execute('SELECT * FROM tickets WHERE id=?', [ticketId])
   const { snapshot } = snapshotOf({ ...ticket, details: latest.report })
@@ -160,15 +177,16 @@ await stage(async ({ admin, host, serve, hostPool }) => {
   const text = (await (await doc.getPage(1)).getTextContent()).items.map(item => item.str).join(' ')
   assert.match(text, /QT-001-R2/)
   assert.match(text, /Discount/)
+  assert.match(text, /New sample product/)
   await task.destroy()
   const signed = await ok(await post(reportPath, { report: latest.report, version: latest.version, snapshot,
     role: 'engineer', input: signature }, 'PUT'))
   assert.ok(signed.signatures.engineer)
   quote.number = 'QT-001-R3'
-  await ok(await post('quotations', { quote, revision: 10, revise: true }))
-  await email(11)
-  assert.equal((await respond(11, 'Accepted')).status, 409)
-  assert.equal((await acceptVersion(11, 'QT-001')).status, 409)
+  await ok(await post('quotations', { quote, revision: 12, revise: true }))
+  await email(13)
+  assert.equal((await respond(13, 'Accepted')).status, 409)
+  assert.equal((await acceptVersion(13, 'QT-001')).status, 409)
   const versions = await ok(await post('quotations/revisions', { id }))
   assert.equal(versions.signed, true)
   assert.deepEqual(versions.earlier.filter(item => item.response === 'Accepted').map(item => item.number), ['QT-001-R2'])
