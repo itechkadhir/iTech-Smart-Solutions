@@ -12,6 +12,7 @@ import { TicketSearch, ticketFields } from './QuotationLinks.jsx'
 import CustomerLookup from './CustomerMatches.jsx'
 import ProductSearch from './ProductSearch.jsx'
 import { request, useRead } from './useRecords.js'
+import { taxRateLabel } from './reportAmounts.js'
 import { selectTax } from './reportPricing.js'
 import { newItem, newQuotation, productAmounts, quoteTotals } from './quotation.js'
 import { priceRevision } from '../../shared/quotationPricing.mjs'
@@ -103,7 +104,7 @@ function Product({ item, index, products, update, remove }) {
   }
   function tax(key) {
     return (
-      <label>{key.toUpperCase()}
+      <label>{taxRateLabel(key, item[key])}
         <select aria-label={key.toUpperCase()} value={item[key]} disabled={!!item.igst || item[key === 'sgst' ? 'cgst' : 'sgst'] === 18}
           onChange={e => changePricing(selectTax(item, key, Number(e.target.value)))}>
           <option value="0">None</option>
@@ -137,7 +138,7 @@ function Product({ item, index, products, update, remove }) {
         onChange={e => update({ price: e.target.value, inclusiveAmount: undefined })} /></label>
       {tax('sgst')}
       {tax('cgst')}
-      <label>IGST
+      <label>{taxRateLabel('igst', item.igst)}
         <select aria-label="IGST" value={item.igst || 0}
           onChange={e => changePricing(e.target.value === '18'
             ? { igst: 18, sgst: 0, cgst: 0 }

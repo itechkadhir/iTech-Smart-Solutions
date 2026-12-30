@@ -164,10 +164,10 @@ test('mixed products and service use their own rates, then subtract the advance 
   const pdf = reportDefinition({}, { date: '2026-12-21', pricing }, amounts, '', [])
   const [, products, table] = pdf.content.filter(item => item.table).map(item => item.table)
   assert.deepEqual(productCells(products), [
-    ['Product Name', 'Quantity', 'Unit Price', 'SGST', 'CGST', 'Total Amount'],
-    ['Printer', '2', '₹100.00', '18%  ₹36.00', '—', '₹236.00'],
+    ['Product Name', 'Quantity', 'Unit Price', 'SGST (9%, 18%)', 'CGST (9%)', 'Total Amount'],
+    ['Printer', '2', '₹100.00', '18%\n₹36.00', '—', '₹236.00'],
     ['Router\nTax (1.18%)', '1', '₹100.00', '—', '—', '₹101.18'],
-    ['Service charge', '1', '₹500.00', '9%  ₹45.00', '9%  ₹45.00', '₹590.00'],
+    ['Service charge', '1', '₹500.00', '9%\n₹45.00', '₹45.00', '₹590.00'],
   ])
   const labels = table.body.map(row => row[0].text)
   assert.deepEqual(labels, [
@@ -196,8 +196,9 @@ test('report additions appear in the PDF and customer review without ticket prod
   assert.deepEqual(amounts.lines.map(line => line.name), ['Service charge', 'UPS', 'Custom cable'])
   const pdf = reportDefinition({}, report, amounts, '', [])
   const table = pdf.content.filter(item => item.table)[1].table
-  assert.deepEqual(productCells(table).slice(1), [
-    ['UPS', '2', '₹100.00', '9%  ₹18.00', '9%  ₹18.00', '₹236.00'],
+  assert.deepEqual(productCells(table), [
+    ['Product Name', 'Quantity', 'Unit Price', 'SGST (9%)', 'CGST (9%)', 'Total Amount'],
+    ['UPS', '2', '₹100.00', '₹18.00', '₹18.00', '₹236.00'],
     ['Custom cable', '1', '—', '—', '—', '—'],
     ['Service charge', '1', '₹100.00', '—', '—', '₹100.00'],
   ])
@@ -223,9 +224,10 @@ test('PDF shows each product once with quantity-adjusted taxes, even without a s
   const pdf = reportDefinition({}, report, pricedAmounts(report), '', [])
   const [, products, summary] = pdf.content.filter(item => item.table).map(item => item.table)
   assert.equal(products.headerRows, 1)
-  assert.deepEqual(productCells(products).slice(1), [
-    ['Adapter', '3', '₹0.25', '9%  ₹0.09', '9%  ₹0.06', '₹0.90'],
-    ['Cable', '2', '₹100.00', '—', '18%  ₹36.00', '₹236.00'],
+  assert.deepEqual(productCells(products), [
+    ['Product Name', 'Quantity', 'Unit Price', 'SGST (9%)', 'CGST (9%, 18%)', 'Total Amount'],
+    ['Adapter', '3', '₹0.25', '₹0.09', '9%\n₹0.06', '₹0.90'],
+    ['Cable', '2', '₹100.00', '—', '18%\n₹36.00', '₹236.00'],
     ['Switch', '1', '₹0.00', '—', '—', '₹0.00'],
     ['Case', '1', '—', '—', '—', '—'],
   ])

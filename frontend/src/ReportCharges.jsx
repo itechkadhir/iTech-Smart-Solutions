@@ -2,7 +2,7 @@ import { useRef } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import ProductSearch from './ProductSearch.jsx'
 import { useRead } from './useRecords.js'
-import { currency } from './reportAmounts.js'
+import { currency, taxRateLabel } from './reportAmounts.js'
 import {
   newReportProduct,
   priceValue,
@@ -36,8 +36,9 @@ function PriceLine({ line, onChange, options, onRemove }) {
   function taxSelect(key, otherRate) {
     return (
       <label>
-        {key.toUpperCase()}
+        {taxRateLabel(key, line.tax118 ? 0 : line[key])}
         <select
+          aria-label={key.toUpperCase()}
           value={line.tax118 ? '' : line[key]}
           disabled={otherRate === 18}
           onChange={event => onChange(selectTax(line, key, Number(event.target.value)))}

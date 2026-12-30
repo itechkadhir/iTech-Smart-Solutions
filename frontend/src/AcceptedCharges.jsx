@@ -3,6 +3,7 @@ import { Pencil, Plus } from 'lucide-react'
 import ProductSearch from './ProductSearch.jsx'
 import { request, useRead } from './useRecords.js'
 import { inr, productAmounts } from './quotation.js'
+import { taxRateLabel } from './reportAmounts.js'
 import { pricedAmounts } from './reportPricing.js'
 import './AcceptedCharges.css'
 
@@ -54,8 +55,8 @@ function ProductEditor({ editor, setEditor, preview, apply }) {
 
   function taxInput(key, other) {
     return (
-      <label>{key.toUpperCase()}
-        <select value={item[key]} onChange={event => {
+      <label>{taxRateLabel(key, item[key])}
+        <select aria-label={key.toUpperCase()} value={item[key]} onChange={event => {
           const rate = Number(event.target.value)
           change({ [key]: rate, [other]: rate === 18 || item[other] === 18 ? 0 : item[other] })
         }}>
@@ -80,8 +81,8 @@ function ProductEditor({ editor, setEditor, preview, apply }) {
         </label>
         {priceInput('Unit price (₹)', false)}
         {priceInput('Unit price incl. tax (₹)', true)}
-        {item.igst ? <label>IGST
-          <select value={item.igst} onChange={() => change({ igst: 0 })}>
+        {item.igst ? <label>{taxRateLabel('igst', item.igst)}
+          <select aria-label="IGST" value={item.igst} onChange={() => change({ igst: 0 })}>
             <option value="18">18%</option><option value="0">None</option>
           </select>
         </label> : <>{taxInput('sgst', 'cgst')}{taxInput('cgst', 'sgst')}</>}

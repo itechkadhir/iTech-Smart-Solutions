@@ -1,6 +1,6 @@
 import { usesServiceReportTerms } from './serviceReportTerms.js'
 import { serviceLabel } from '../../shared/recordOptions.mjs'
-import { currency } from './reportAmounts.js'
+import { currency, taxRateLabel } from './reportAmounts.js'
 import { reportProductName, productIdentity, reportPricing, unitAmounts } from './reportPricing.js'
 
 import { frame, mark } from './documentMarks.js'
@@ -45,7 +45,7 @@ export function money(amount) {
   return [sign, { text: '₹', font: 'Currency' }, digits]
 }
 
-function productRow(product, codePattern) {
+function productRow(product, codePattern, mixed) {
   const { name, quantity, sgst, cgst } = product
   const unit = unitAmounts(product)
   const missing = () => ({ text: '—', alignment: 'right' })
@@ -54,9 +54,8 @@ function productRow(product, codePattern) {
     const value = currency.format(paise / 100)
     const amount = { text: money(value), alignment: 'right', noWrap: true }
     if (!rate) return amount
-    // Large GST values keep the normal table type size and their full precision.
-    if (value.length > 13) return { stack: [{ text: rate + '%', alignment: 'right' }, amount] }
-    return { ...amount, text: [rate + '%  ', ...amount.text] }
+    // Only mixed-rate columns need a rate above each individual amount.
+    return { ...amount, text: [rate + '%\n', ...amount.text] }
   }
 
   const label = product.tax118 && unit ? name + '\nTax (1.18%)' : name
@@ -70,8 +69,8 @@ function productRow(product, codePattern) {
   return [
     ...row,
     price(unit.base),
-    sgst ? price(unit.taxes[0][1] * quantity, sgst) : missing(),
-    cgst ? price(unit.taxes.at(-1)[1] * quantity, cgst) : missing(),
+    sgst ? price(unit.taxes[0][1] * quantity, mixed.sgst && sgst) : missing(),
+    cgst ? price(unit.taxes.at(-1)[1] * quantity, mixed.cgst && cgst) : missing(),
     price(unit.total * quantity),
   ]
 }
@@ -81,7 +80,15 @@ function productTable(products) {
   // Seven-digit prices can widen the numeric columns for every row.
   const wide = products.some(item => Number(item.price) * item.quantity >= 1_000_000)
   const codePattern = wide ? /(\S{8,})/u : /(\S{16,})/u
-  const headers = ['Product Name', 'Quantity', 'Unit Price', 'SGST', 'CGST', 'Total Amount']
+  const priced = products.filter(item => !item.tax118 && item.price !== '')
+  const rates = key => [...new Set(priced.map(item => item[key]).filter(rate => rate > 0))].sort((a, b) => a - b)
+  const sgst = rates('sgst')
+  const cgst = rates('cgst')
+  const mixed = { sgst: sgst.length > 1, cgst: cgst.length > 1 }
+  const headers = [
+    'Product Name', 'Quantity', 'Unit Price',
+    taxRateLabel('sgst', ...sgst), taxRateLabel('cgst', ...cgst), 'Total Amount',
+  ]
   return {
     table: {
       widths: ['*', numeric(44), numeric(59), numeric(70), numeric(70), numeric(67)],
@@ -90,7 +97,7 @@ function productTable(products) {
       dontBreakRows: true,
       body: [
         headers.map(text => ({ text, alignment: 'center' })),
-        ...products.map(product => productRow(product, codePattern)),
+        ...products.map(product => productRow(product, codePattern, mixed)),
       ],
     },
     fontSize: 9,
