@@ -60,6 +60,11 @@ const routes = [
 ]
 
 export const routeCount = routes.length
+export function routeIndex(name) {
+  const index = routes.findIndex(route => route[0] === name)
+  assert.ok(index >= 0, 'Unknown load scenario')
+  return index
+}
 
 export async function session(origin) {
   assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/)
@@ -73,11 +78,11 @@ export async function session(origin) {
   return { Cookie: response.headers.get('set-cookie').split(';')[0], 'X-TC-Binding': access.binding }
 }
 
-export async function request(origin, user, index) {
+export async function request(origin, user, index, profile = false) {
   const [name, path, body, valid] = routes[index % routes.length]
   const start = performance.now()
   let status = 0
-  let error
+  let error, timing
   try {
     const result = await fetch(origin + '/api/' + path, {
       method: body ? 'POST' : 'GET',
@@ -85,19 +90,22 @@ export async function request(origin, user, index) {
       signal: AbortSignal.timeout(30000),
       headers: {
         Origin: origin,
+        ...(profile && { 'X-Fixture-Route': name }),
         ...(body && { 'Content-Type': 'application/json' }),
         ...(path.startsWith('tc/') && user),
       },
       body: body ? JSON.stringify(body) : undefined,
     })
     status = result.status
+    if (profile && result.headers.has('X-Fixture-Profile'))
+      timing = JSON.parse(result.headers.get('X-Fixture-Profile'))
     const payload = await result.json()
     if (!result.ok) error = 'HTTP ' + status
     else if (!valid(payload)) error = 'Unexpected response'
   } catch (err) {
     error = err.name
   }
-  return { name, status, error, ms: Math.round((performance.now() - start) * 10) / 10 }
+  return { name, status, error, ...(timing && { profile: timing }), ms: Math.round((performance.now() - start) * 10) / 10 }
 }
 
 // Recompute percentiles from the raw timings, never by averaging window percentiles.

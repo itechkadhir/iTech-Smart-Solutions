@@ -108,10 +108,15 @@ const mib = (bytes) => Math.round(bytes / 104857.6) / 10
 await stage(
   async ({ admin, serve, host, hostPool, featurePool }) => {
     await seed(admin)
+    const profile = process.argv.includes('--p5f')
+      ? (await import('./performanceProfile.mjs')).profileReads(hostPool)
+      : null
+    let plans
     const api = { started: 0, finished: 0, errors: 0, aborted: 0, inFlight: 0, peak: 0 }
     const { origin } = await serve(
       (url) => {
         const listener = express()
+        if (profile) listener.use('/api', profile.middleware)
         listener.use('/api', (req, res, next) => {
           api.started++
           api.peak = Math.max(api.peak, ++api.inFlight)
@@ -145,10 +150,12 @@ await stage(
         ('Threads_connected','Threads_running','Max_used_connections','Aborted_clients','Aborted_connects')`)
         const database = Object.fromEntries(status.map((x) => [x.Variable_name, Number(x.Value)]))
         const heap = process.memoryUsage().heapUsed
+        if (collect && profile && !plans) plans = await profile.plans(admin)
         if (collect) global.gc()
         const { rss, heapUsed, external } = process.memoryUsage()
         process.send?.({
           type: 'sample',
+          plans: collect && profile ? plans : undefined,
           time: Date.now(),
           api: { ...api },
           database,

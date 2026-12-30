@@ -7,10 +7,13 @@ import assert from 'node:assert/strict'
 import { historyProbe } from './performanceBrowser.mjs'
 import { request, routeCount, session, stats, sustainedStats } from './performanceRequests.mjs'
 
+const profile = process.argv.includes('--p5f')
+const review = profile ? await import('./performanceReview.mjs') : null
 const smoke = process.argv.includes('--smoke')
-const windows = smoke ? 1 : process.argv.includes('--four-hours') ? 48 : 24
+if (profile) assert.ok(!smoke && !process.argv.includes('--four-hours'))
+const windows = profile ? 2 : smoke ? 1 : process.argv.includes('--four-hours') ? 48 : 24
 const windowMs = smoke ? 15000 : 300000
-const run = join('.stage', 'p4e-' + Date.now())
+const run = join('.stage', (profile ? 'p5f-' : 'p4e-') + Date.now())
 mkdirSync(run, { recursive: true })
 console.log('Performance evidence:', run)
 const report = { smoke, started: new Date(), phases: [], browser: [] }
@@ -19,7 +22,7 @@ const log = (name, data) => appendFileSync(join(run, name + '.jsonl'), JSON.stri
 const samples = []
 let phase = 'setup'
 let failure
-const child = fork(new URL('./performanceServer.mjs', import.meta.url), [], {
+const child = fork(new URL('./performanceServer.mjs', import.meta.url), profile ? ['--p5f'] : [], {
   execArgv: ['--expose-gc'],
   windowsHide: true,
   env: Object.fromEntries(
@@ -46,6 +49,8 @@ function addPhase(name, rows, elapsed) {
     name,
     seconds: Math.round(elapsed / 100) / 10,
     ...stats(rows),
+    ...(review && { profile: review.breakdown(rows) }),
+    ...(rows[0]?.lag !== undefined && { maxStartLagMs: Math.max(...rows.map(row => row.lag)) }),
     routes: Object.fromEntries(
       Object.entries(Object.groupBy(rows, (x) => x.name)).map(([key, group]) => [key, stats(group)]),
     ),
@@ -90,7 +95,7 @@ try {
   assert.equal(new Set(users.map((u) => u.Cookie)).size, users.length)
   phase = 'warmup'
   const initial = []
-  for (let i = 0; i < routeCount; i++) initial.push(await request(origin, users[0], i))
+  for (let i = 0; i < routeCount; i++) initial.push(await request(origin, users[0], i, profile))
   addPhase(
     phase,
     initial,
@@ -107,7 +112,7 @@ try {
     for (let wave = 0; wave < (smoke ? 1 : 6); wave++) {
       rows.push(
         ...(await Promise.all(
-          users.slice(0, level).map((user, index) => request(origin, user, wave * level + index)),
+          users.slice(0, level).map((user, index) => request(origin, user, wave * level + index, profile)),
         )),
       )
     }
@@ -115,12 +120,28 @@ try {
     await collect()
   }
 
+  if (review) {
+    report.plans = samples.find(s => s.plans)?.plans
+    assert.equal(Object.keys(report.plans ?? {}).length, 5)
+    phase = 'focused-burst-100'
+    const start = performance.now()
+    const rows = await review.focusedBurst(origin, users)
+    addPhase(phase, rows, performance.now() - start)
+    await collect()
+  }
   const steady = performance.now()
   report.sustainedStart = new Date()
   for (let i = 0; i < windows; i++) {
     phase = 'steady-' + (i + 1)
     const start = performance.now()
     const rows = []
+    if (review) {
+      phase = i === 0 ? 'steady-mixed-100' : 'steady-focused-100'
+      const measured = await review.staggered(origin, users, i === 1)
+      addPhase(phase, measured, performance.now() - start)
+      await inspect(5)
+      continue
+    }
     const interval = smoke ? 1000 : 10000
     const until = start + windowMs
     // Ten independent sessions, staggered so one request starts per second.
@@ -163,7 +184,7 @@ try {
   }
   console.log('Summary', report.metrics)
   assert.ok(
-    periods.every((x) => x.requests === (smoke ? 150 : 300)),
+    periods.every((x) => x.requests === (profile ? 600 : smoke ? 150 : 300)),
     'Missed scheduled API calls',
   )
   assert.equal(report.metrics.failed + report.metrics.duplicates + report.metrics.browserErrors, 0)

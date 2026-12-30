@@ -33,6 +33,7 @@
     "test:p5a:linked": "node test/developmentBuilds.mjs && node test/businessWorkflows.mjs",
     "test:p4f": "npm run test:p4a && npm run test:p4f:extended",
     "test:p4f:extended": "node test/developmentBuilds.mjs && node test/network.mjs && node test/catalogWorkbooks.mjs && npm run test:p4c && npm run test:p4d && npm run test:p4e -- --smoke",
+    "test:p5f": "node test/performance.mjs --p5f",
     "test:p4e": "node test/performance.mjs",
     "test:p4d": "node test/ticketSearch.mjs",
     "test:p4c": "node test/catalogSearch.mjs --large",
