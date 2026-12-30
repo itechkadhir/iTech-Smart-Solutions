@@ -22,7 +22,9 @@ export default function Sidebar({ navigation, page, onNavigate, showTasks = fals
   return (
     <div className="sidebar">
       <div className="brand">
-        <img src={logo} alt="iTech SMART" width="145" height="55" />
+        <span className="brand-logo">
+          <img src={logo} alt="iTech SMART" width="127" height="48" />
+        </span>
         {children}
       </div>
 
