@@ -32,7 +32,9 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     assert.equal(await editor.locator('section.quote-terms, .quote-brand').count(), 0)
     await fill('signer', 'Sample Signatory')
     await fill('number', 'Demo-Quote-001')
-    await editor.locator('.quote-description input').first().fill('Demo Printer')
+    const brand = editor.getByLabel('Brand Name', { exact: true })
+    await brand.fill('HP')
+    await editor.getByLabel('Product name', { exact: true }).fill('Demo Printer')
     await editor.getByLabel(/Unit price/).fill('100')
     await editor.getByLabel('IGST', { exact: true }).selectOption('18')
     for (const key of ['SGST', 'CGST'])
@@ -68,6 +70,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     capturePdf('quotation', buffer)
     const exported = await getDocument({ data: new Uint8Array(buffer), verbosity: 0 }).promise
     assert.equal(exported.numPages, 2)
+    assert.match(await pageText(exported, 1), /HP Demo Printer/)
     const original = await getDocument({
       data: new Uint8Array(readFileSync('../backend/quotationTerms.pdf')), verbosity: 0,
     }).promise
@@ -89,6 +92,9 @@ await stage(async ({ admin, host, serve, hostPool }) => {
       "SELECT details FROM quotation_records WHERE quoteNumber='Demo-Quote-001'",
     )
     const q = typeof row.details === 'string' ? JSON.parse(row.details) : row.details
+    assert.equal(q.items[0].brand, 'HP')
+    const [catalog] = await admin.query("SELECT id FROM products WHERE name = 'Demo Printer'")
+    assert.equal(catalog.length, 0, 'Manual quotation products must stay out of Master Data')
     assert.ok(q.signature.sealed && q.items[0].igst === 18)
     const pdf = async (quote, print = false) =>
       fetch(origin + '/api/quotations/pdf', {
@@ -121,13 +127,15 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     await page.getByText('Edit', { exact: true }).filter({ visible: true }).first().click()
     await editor.getByAltText('Authorized signature').waitFor()
     assert.equal(await editor.locator('.quote-terms, .quote-payment, .quote-notes, .quote-brand').count(), 0)
-    await fill('subject', 'Changed subject')
+    assert.equal(await brand.inputValue(), 'HP')
+    await brand.fill('Canon')
     assert.equal(await editor.getByAltText('Authorized signature').count(), 0)
     const preview = page.waitForResponse((r) => r.url().endsWith('/api/quotations/pdf'))
     await editor.getByText('Preview PDF', { exact: true }).click()
     const response = await preview
     assert.ok(response.ok())
     const previewQuote = response.request().postDataJSON().quote
+    assert.equal(previewQuote.items[0].brand, 'Canon')
     for (const key of ['terms', 'payment', 'notes']) assert.equal(previewQuote[key], q[key])
     console.log(
       'PASS quotation editor, IGST, device signing and seal, export, print action, validation, long/legacy quotes, reopen, signature reset and preview',

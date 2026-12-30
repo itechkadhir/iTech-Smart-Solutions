@@ -122,9 +122,12 @@ function Product({ item, index, products, update, remove }) {
         </button>
       </div>}
       <div className="quote-description full">
+        <label>Brand Name
+          <input maxLength={255} value={item.brand ?? ''} onChange={e => update({ brand: e.target.value })} />
+        </label>
         <ProductSearch label="Product name" allowCustom required options={products} value={item.name}
           onChange={name => update({ name })} />
-        <label>Description<input aria-label="Description" placeholder="Description or specification" maxLength={1000}
+        <label className="full">Description<input aria-label="Description" placeholder="Description or specification" maxLength={1000}
           value={item.description} onChange={e => update({ description: e.target.value })} /></label>
       </div>
       <label>Qty<input type="number" required min="1" step="1" value={item.quantity}

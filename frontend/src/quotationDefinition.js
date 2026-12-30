@@ -112,7 +112,7 @@ function products(rows) {
         labels.map((text) => ({ text, alignment: 'center', bold: true, fillColor: bandFill })),
         ...rows.map((row, i) => [
           { text: String(i + 1), alignment: 'center' },
-          { stack: [line(row.name, true), ...(row.description ? [line(row.description, true)] : [])] },
+          { stack: [line(row.brand ? row.brand + ' ' + row.name : row.name, true), ...(row.description ? [line(row.description, true)] : [])] },
           { text: row.quantity, alignment: 'center', wordBreak: 'break-all' },
           number(row.unit),
           { text: (row.igst || row.sgst + row.cgst) + '%', alignment: 'center' },

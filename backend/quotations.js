@@ -47,8 +47,12 @@ function quotation(input, { check, read }, preview = false) {
     ids.add(item.id)
     const { id, quantity, sgst, cgst, igst = 0 } = item
     check(igst === 0 || (igst === 18 && sgst === 0 && cgst === 0), 'IGST cannot be combined with SGST or CGST.')
-    const integrated = igst ? { igst } : {}
     const name = read(item, 'name')
+    const brand = read(item, 'brand')
+    const product = {
+      id, name, ...(brand && { brand }), description: read(item, 'description', 1000),
+      quantity, sgst, cgst, ...(igst && { igst }),
+    }
     check(name && typeof quantity === 'string' && Number.isSafeInteger(Number(quantity)) && Number(quantity) > 0,
       'Check the product name and quantity.')
     check([sgst, cgst].every(rate => [0, 9, 18].includes(rate)) && sgst + cgst <= 18, 'Check the tax rates.')
@@ -56,11 +60,10 @@ function quotation(input, { check, read }, preview = false) {
       const gross = price(item.inclusiveAmount)
       check(!item.inclusive, 'Check the tax-inclusive amount.')
       const line = reverseAmounts(gross, Number(quantity), igst || sgst, cgst)
-      return { id, name, quantity, price: line.price, sgst, cgst, ...integrated, inclusiveAmount: item.inclusiveAmount,
-        description: read(item, 'description', 1000) }
+      return { ...product, price: line.price, inclusiveAmount: item.inclusiveAmount }
     }
     price(item.price)
-    return { ...(item.inclusive === true && { inclusive: true }), ...integrated, id, name, quantity, price: item.price, sgst, cgst, description: read(item, 'description', 1000) }
+    return { ...product, price: item.price, ...(item.inclusive === true && { inclusive: true }) }
   })
   q.discount = input.discount ?? ''
   if (q.discount !== '') price(q.discount)
@@ -181,7 +184,7 @@ export function registerQuotations(app, db, validation) {
       const link = await resolveQuotationLink(connection, q, req.body.quote,
         revision > 0 || earlierId.test(q.id), validation)
       const search = [q.number, q.name, q.contact, q.email, q.mobile, q.subject, q.reference, q.ticketId,
-        ...q.items.map(item => item.name)].join(' ')
+        ...q.items.flatMap(item => item.brand ? [item.brand, item.name] : [item.name])].join(' ')
       const values = [q.number, JSON.stringify(q), search, q.id]
       if (revision === 0) {
         await connection.execute('INSERT INTO quotation_records (quoteNumber, details, searchText, id) VALUES (?, ?, ?, ?)', values)

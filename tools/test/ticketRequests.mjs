@@ -531,7 +531,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     await quote.waitFor()
     assert.equal(await quote.locator('.quote-reference input').inputValue(),id)
     assert.equal(await quote.locator('.quote-name input').inputValue(),updated.name)
-    await quote.locator('.quote-description input').first().fill('Service')
+    await quote.getByLabel('Product name', { exact: true }).fill('Service')
     await quote.getByLabel(/Unit price/).fill('500')
     const quoteSave = page.waitForResponse(r => r.url().endsWith('/api/quotations') && r.request().method() === 'POST')
     await quote.getByText('Save Quotation',{exact:true}).click()

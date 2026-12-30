@@ -90,7 +90,11 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
           el.getBoundingClientRect().top === el.nextElementSibling.getBoundingClientRect().top), width >= 1080)
       }
       await checkEditor('New Quotation')
+      await field('Brand Name').fill('Sample Brand')
       await button('Add Product').click()
+      assert.equal(await field('Brand Name').last().inputValue(), '')
+      await field('Brand Name').last().fill('Second Brand')
+      assert.equal(await field('Brand Name').first().inputValue(), 'Sample Brand')
       assert.equal(await field('Product name').count(), 2)
       await button('Remove product 2').click()
       const customer = 'Fixture ' + width
@@ -133,6 +137,7 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
         assert.ok(await historyPage.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
         await action('View Quotation')
         const detail = page.locator('.quotation-view')
+        await detail.getByText('Sample Brand', { exact: true }).waitFor()
         await detail.getByText('Custom unit').waitFor()
         await detail.getByText('Amount incl. tax', { exact: true }).waitFor()
         await detail.getByText('₹2,360.00', { exact: true }).waitFor()
@@ -154,6 +159,7 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
       await button('List view').click()
       await action('Edit')
       await checkEditor('Edit Quotation')
+      assert.equal(await field('Brand Name').inputValue(), 'Sample Brand')
       assert.equal(await field('Reference').inputValue(), 'Reference ' + width)
       assert.equal(await field('Discount (₹)').inputValue(), '100')
       assert.equal(await amount.inputValue(), '2360')

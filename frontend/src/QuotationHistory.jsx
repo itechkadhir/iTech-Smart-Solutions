@@ -94,6 +94,7 @@ export function QuotationView({ selection, busy, error, onOutput, onClose }) {
                 ticket={{ ...item, price: '₹' + item.price, tax: item.igst ? 'IGST 18%' : 'SGST ' + item.sgst + '% · CGST ' + item.cgst + '%',
                   amount: inr(item.gross) }}
                 fields={[
+                  ...(item.brand ? [['brand', 'Brand Name']] : []),
                   ['name', 'Product name'], ['quantity', 'Quantity'], ['price', item.inclusive ? 'Unit price incl. tax' : 'Unit price'],
                   ['tax', 'Tax'], ['amount', 'Amount incl. tax'], ['description', 'Description'],
                 ]} />
