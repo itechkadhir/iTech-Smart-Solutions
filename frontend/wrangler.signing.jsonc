@@ -1,0 +1,16 @@
+{
+  "name": "itech-sign-dev",
+  "account_id": "8bd72aca6fa19e1d1975f41ddf60feb4",
+  "main": "./worker.signing.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "vpc_services": [
+    {
+      "binding": "SIGNING",
+      "service_id": "01a2c02d-cf96-7df1-86f2-c93c278e7175",
+      "remote": true
+    }
+  ]
+}

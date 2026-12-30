@@ -1,5 +1,5 @@
 import express from 'express'
-import { isIPv4 } from 'node:net'
+import { isIP } from 'node:net'
 import { readFileSync } from 'node:fs'
 
 const host = 'staff.itech.invalid'
@@ -30,7 +30,11 @@ export function withNetwork(localApp, signingSite, address = configuredAddress) 
     }
     const allowed = address()
     const source = req.get('X-iTech-Edge-Address')
-    if (!isIPv4(allowed) || source !== allowed) return res.sendStatus(403)
+    // Only an explicit local setting opens the development portal to all networks.
+    // A missing or invalid setting must still disable hosted access.
+    if (!isIP(source ?? '') || (allowed !== 'all-networks' && source !== allowed)) {
+      return res.sendStatus(403)
+    }
     const from = req.get('Origin')
     if ((from !== undefined && from !== origin) ||
         (req.method !== 'GET' && (from !== origin || req.get('Sec-Fetch-Site') !== 'same-origin'))) {

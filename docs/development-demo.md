@@ -1,7 +1,7 @@
 # iTech public demo
 
 This is the archived demo setup. The active development Worker uses the
-[network-restricted local app](development-network.md). Starting the sample
+[local app and its current network policy](development-network.md). Starting the sample
 database alone does not switch the hosted app back to the demo.
 
 Only the development Worker uses this configuration. The demo has no login.
@@ -47,6 +47,5 @@ The installed tunnel service and the other hosted application are independent.
 - `npm.cmd --prefix tools run preview:worker -- --check` checks a separate local preview.
 - The public demo serves `/api/health` with `X-iTech-Mode: public-demo`.
   Verify the sample customer Demo Orchard Systems before testing edits.
-- Keep the target set to `itech-smart-solutions-dev` in `frontend/wrangler.dev.jsonc`.
-  The GitHub integration deploys from `develop`. The limited entry point
-  `worker.dev.js` remains available for the earlier health and terms-only configuration.
+- Use the isolated local preview for demo tests. The active `wrangler.dev.jsonc`
+  serves real local records. Never use that deployment for demo edits.

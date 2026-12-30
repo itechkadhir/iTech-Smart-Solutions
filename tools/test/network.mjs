@@ -74,11 +74,28 @@ await stage(async ({ admin, host, hostPool, featurePool, serve }) => {
   assert.equal((await remote('/api/products', write('POST', {}), other)).status, 403)
   console.log('PASS disallowed IP, spoofed forwarding headers, origin and method protections')
 
+  allowed = '2001:db8::42'
+  assert.equal((await remote('/api/health', {}, allowed)).status, 200)
+  assert.equal((await remote('/api/health', {}, '2001:db8::43')).status, 403)
+  assert.equal((await remote('/api/health', {}, client)).status, 403)
+
+  allowed = 'all-networks'
+  for (const address of [other, '2001:db8::42']) {
+    for (const path of ['/', '/api/health', '/api/customers', '/api/tickets']) {
+      assert.equal((await remote(path, {}, address)).status, 200, path)
+    }
+  }
+  assert.equal((await remote('/', {}, 'invalid')).status, 403)
+  assert.equal((await remote('/api/products', write('POST', {}, { Origin: 'https://example.invalid' }), other)).status, 403)
+  console.log('PASS all-network IPv4 and IPv6 access, origin checks retained')
+
   const name = 'Network test product'
   const item = { name, description: '', displayOrder: 0, active: true, hsnCode: '1234' }
-  const create = await remote('/api/products', write('POST', item))
+  const create = await remote('/api/products', write('POST', item), other)
   assert.equal(create.status, 201)
   const { id } = await create.json()
+  allowed = client
+  assert.equal((await remote('/api/products', write('POST', item), other)).status, 403)
   const query = { term: name.toLowerCase(), descending: false, batch: 1 }
   const search = write('POST', query, { Origin: 'http://127.0.0.1:5173' })
   const localItem = async () => (await (await fetch(local.origin + '/api/products/search', search)).json()).rows[0]
@@ -106,6 +123,12 @@ await stage(async ({ admin, host, hostPool, featurePool, serve }) => {
   assert.equal((await remote('/api/tc/state', write('POST', body, headers))).status, 403)
   headers['X-CSRF-Token'] = policy.csrf
   assert.equal((await remote('/api/tc/state', write('POST', body, headers))).status, 200)
+  allowed = client
+  assert.equal((await remote('/api/health', {}, other)).status, 403)
+  for (const setting of ['', 'invalid', 'all-network', 'ALL-NETWORKS', '192.0.2.0/24']) {
+    allowed = setting
+    assert.equal((await remote('/api/health')).status, 403)
+  }
   allowed = ''
   assert.equal((await remote('/api/tc/state', { headers })).status, 403)
   assert.equal((await fetch(local.origin + '/api/health')).status, 200)
