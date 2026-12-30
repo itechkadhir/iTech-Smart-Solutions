@@ -40,8 +40,8 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     items: [{ ...newItem(), name: 'Display', brand: 'HP', price: '4500' },
       { ...newItem(), name: 'Cable', quantity: '3', price: '100.01', sgst: 0, cgst: 0, igst: 18 }] }
   const id = quote.id
-  const email = async revision => {
-    const path = 'quotations/' + id + '/email'
+  const email = async (revision, quoteId = id) => {
+    const path = 'quotations/' + quoteId + '/email'
     const preview = await post(path + '/preview', { revision })
     assert.ok(preview.ok, preview.ok ? '' : await preview.text())
     await preview.arrayBuffer()
@@ -56,8 +56,13 @@ await stage(async ({ admin, host, serve, hostPool }) => {
   await ok(await respond(1, 'Not Accepted'))
   assert.equal((await state()).report, null)
   assert.equal((await respond(1, 'Accepted')).status, 409)
+  const original = structuredClone(quote)
+  quote.items[0].price = '4200'
   quote.number = 'QT-001-R1'
   await ok(await post('quotations', { quote, revision: 2, revise: true }))
+  const acceptVersion = (revision, number) => post('quotations/response', { id, revision, response: 'Accepted', number })
+  assert.equal((await acceptVersion(3, 'QT-001-R1')).status, 409)
+  assert.equal((await acceptVersion(3, 'unrelated')).status, 409)
   await email(3)
   assert.equal((await history()).total, 1)
   const browser = await chromium.launch({ channel: 'chrome' })
@@ -67,12 +72,33 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     page.on('pageerror', e => console.error(e.message))
     page.on('dialog', d => d.accept())
     await page.goto(origin + '/#quotation')
-    await page.getByText('Earlier revisions (1)').click()
-    await page.getByRole('button', { name: /QT-001 .*Not Accepted/ }).click()
+    const openVersions = page.getByRole('button', { name: 'Version history (2)' })
+    await openVersions.click()
+    const drawer = page.locator('.quote-versions')
+    const originalButton = drawer.getByRole('button', { name: 'Accept QT-001', exact: true })
+    await drawer.locator('input[value="QT-001"]').check()
+    for (const width of [360, 1440]) {
+      await page.setViewportSize({ width, height: 900 })
+      assert.ok(await drawer.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+      if (process.env.ITECH_VERSION_PREVIEW) await page.screenshot({ path: process.env.ITECH_VERSION_PREVIEW + width + '.png' })
+    }
+    await drawer.getByText('View quotation').click()
     await page.getByRole('heading', { name: 'View Quotation' }).waitFor()
     await page.keyboard.press('Escape')
-    await page.getByLabel('Customer response for QT-001-R1').selectOption('Accepted')
-    await page.getByText(/Service Report updated/).waitFor()
+    await originalButton.click()
+    await page.getByText(/QT-001 · Accepted · Service Report updated/).waitFor()
+    await page.getByText('QT-001 · Accepted', { exact: true }).waitFor()
+    const old = (await state()).report
+    assert.equal(old.acceptedQuote.number, 'QT-001')
+    assert.equal(pricedAmounts(old, '1000').total, quoteTotals(original).total)
+    assert.equal((await acceptVersion(3, 'QT-001-R1')).status, 409)
+    await openVersions.click()
+    assert.ok(await drawer.locator('input[value="QT-001"]').isChecked())
+    assert.equal(await drawer.locator('.version-balance strong').innerText(), pricedAmounts(old, '1000').balance)
+    await drawer.locator('input[value="QT-001-R1"]').check()
+    await drawer.getByRole('button', { name: 'Accept QT-001-R1' }).click()
+    await page.getByText(/QT-001-R1 · Accepted · Service Report updated/).waitFor()
+    console.log('PASS earlier declined issue, exact amount, drawer selection, stale rejection and switching')
     const saved = await state()
     const amounts = pricedAmounts(saved.report, '1000')
     assert.equal(amounts.total, quoteTotals(quote).total)
@@ -105,10 +131,24 @@ await stage(async ({ admin, host, serve, hostPool }) => {
   const first = await state()
   quote.number = 'QT-001-R2'
   quote.items[0].price = '4000'
-  await ok(await post('quotations', { quote, revision: 4, revise: true }))
-  await email(5)
+  await ok(await post('quotations', { quote, revision: 5, revise: true }))
+  await email(6)
   assert.deepEqual(await state(), first)
-  await ok(await respond(5, 'Accepted'))
+  await ok(await respond(6, 'Accepted'))
+  await ok(await acceptVersion(7, 'QT-001-R1'))
+  const second = { ...quote, id: crypto.randomUUID(), number: 'SECOND' }
+  await ok(await post('quotations', { quote: second, revision: 0 }))
+  await email(1, second.id)
+  await ok(await post('quotations/response', { id: second.id, revision: 1, response: 'Accepted' }))
+  assert.equal((await state()).report.acceptedQuote.number, second.number)
+  const prior = await ok(await post('quotations/revisions', { id }))
+  assert.equal(prior.accepted, null)
+  assert.equal(prior.quote.acceptedEarlier, undefined)
+  assert.ok(prior.earlier.every(item => item.response !== 'Accepted'))
+  await ok(await acceptVersion(9, 'QT-001-R2'))
+  const other = await ok(await post('quotations/revisions', { id: second.id }))
+  assert.equal(other.quote.response, 'Superseded')
+  console.log('PASS intermediate revision and one active acceptance across separate quotations')
   const latest = await state()
   assert.equal(latest.report.acceptedQuote.number, 'QT-001-R2')
   assert.equal((await history()).total, 1)
@@ -125,9 +165,13 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     role: 'engineer', input: signature }, 'PUT'))
   assert.ok(signed.signatures.engineer)
   quote.number = 'QT-001-R3'
-  await ok(await post('quotations', { quote, revision: 6, revise: true }))
-  await email(7)
-  assert.equal((await respond(7, 'Accepted')).status, 409)
+  await ok(await post('quotations', { quote, revision: 10, revise: true }))
+  await email(11)
+  assert.equal((await respond(11, 'Accepted')).status, 409)
+  assert.equal((await acceptVersion(11, 'QT-001')).status, 409)
+  const versions = await ok(await post('quotations/revisions', { id }))
+  assert.equal(versions.signed, true)
+  assert.deepEqual(versions.earlier.filter(item => item.response === 'Accepted').map(item => item.number), ['QT-001-R2'])
   assert.deepEqual(await state(), signed)
   console.log('PASS revised pricing, GST, advance, PDF and signed report protection')
 })

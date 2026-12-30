@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Download, Eye, FileText, Mail, Pencil, Plus, Printer, Trash2 } from 'lucide-react'
+import QuotationVersions from './QuotationVersions.jsx'
 import QuotationEmail from './QuotationEmail.jsx'
 import { Box, CalendarDays, ChevronDown, History, IndianRupee, MapPin, X } from 'lucide-react'
 import { contactFields, TicketFields } from './TicketFields.jsx'
@@ -113,24 +114,7 @@ export function QuotationView({ selection, busy, error, onOutput, onClose }) {
   )
 }
 
-function EarlierVersions({ quote, onAction }) {
-  const { data, error, retry } = useRead('/quotations/revisions', { params: { id: quote.id } })
-  if (error) return <button onClick={retry}>Retry loading revisions</button>
-  if (!data) return <span>Loading…</span>
-  return data.earlier.slice().reverse().map(previous => {
-    const totals = quoteTotals(previous)
-    return (
-      <button type="button" key={previous.number} onClick={() => onAction({
-        mode: 'view', archived: true, quote: previous, totals,
-      })}>
-        {previous.number} · {totals.total} · {previous.response || 'Superseded'}
-      </button>
-    )
-  })
-}
-
 function Entry({ record, onAction, busy }) {
-  const [expanded, setExpanded] = useState(false)
   const quote = record.legacy ? earlierDraft(record.quote) : record.quote
   const totals = quoteTotals(quote)
   const issued = record.onCall && quote.emailedAt
@@ -153,12 +137,13 @@ function Entry({ record, onAction, busy }) {
               {quote.response === 'Superseded' && <option>Superseded</option>}
             </select>
           ) : <span>Draft</span>}
-          {quote.issue > 0 && <>
-            <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-              Earlier revisions ({quote.issue})
+          {quote.acceptedEarlier && <strong>{quote.acceptedEarlier} · Accepted</strong>}
+          {quote.issue > 0 && (
+            <button type="button" aria-haspopup="dialog" disabled={busy}
+              onClick={() => onAction({ mode: 'versions', quote })}>
+              Version history ({quote.issue + 1})
             </button>
-            {expanded && <EarlierVersions quote={quote} onAction={onAction} />}
-          </>}
+          )}
         </div>}
       </div>
       <div className="ticket-person">
@@ -183,6 +168,7 @@ export default function QuotationHistory({ onNew, onOpen, notice, onNotice }) {
   const [term, setTerm] = useState('')
   const [page, setPage] = useState(1)
   const [oldest, setOldest] = useState(false)
+  const [versions, setVersions] = useState(null)
   const [dialog, setDialog] = useState(null)
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
@@ -192,7 +178,7 @@ export default function QuotationHistory({ onNew, onOpen, notice, onNotice }) {
   })
 
   function close() {
-    if (dialog?.mode === 'email' || dialog?.mode === 'view') retry()
+    if (!versions && (dialog?.mode === 'email' || dialog?.mode === 'view')) retry()
     setDialog(null)
     setActionError('')
   }
@@ -201,6 +187,7 @@ export default function QuotationHistory({ onNew, onOpen, notice, onNotice }) {
     const { mode, quote, revision, totals } = selection
     setActionError('')
     onNotice('')
+    if (mode === 'versions') return setVersions(quote)
     if (mode === 'edit' || mode === 'revise') return onOpen(quote, revision, selection.link, mode === 'revise')
     if (mode === 'response') {
       const { response } = selection
@@ -210,8 +197,9 @@ export default function QuotationHistory({ onNew, onOpen, notice, onNotice }) {
       try {
         await request('/quotations/response', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: quote.id, revision, response }),
+          body: JSON.stringify({ id: quote.id, revision, response, number: quote.number }),
         })
+        setVersions(null)
         onNotice(quote.number + ' · ' + response + (response === 'Accepted' ? ' · Service Report updated.' : ''))
         retry()
       } catch (reason) {
@@ -264,7 +252,7 @@ export default function QuotationHistory({ onNew, onOpen, notice, onNotice }) {
           </button>
         </div>
       </section>
-      {!dialog && actionError && <p role="alert">{actionError}</p>}
+      {!versions && !dialog && actionError && <p role="alert">{actionError}</p>}
       {notice && <p role="status">{notice}</p>}
       <section className="panel results" aria-label="Quotation history" data-view={layout.view}>
         <div className="history-title">
@@ -295,6 +283,8 @@ export default function QuotationHistory({ onNew, onOpen, notice, onNotice }) {
         {data && <CustomerPages directory={{ page, total: data.total, goTo: setPage }}
           size={data.pageSize} label="Quotation history pages" item="quotation" />}
       </section>
+      {versions && <QuotationVersions quote={versions} busy={busy} error={dialog ? '' : actionError}
+        onAction={choose} onClose={() => { setVersions(null); setActionError('') }} />}
       {dialog?.mode === 'email' && <QuotationEmail selection={dialog} onClose={close} />}
       {dialog?.mode === 'view' && (
         <QuotationView selection={dialog} busy={busy} error={actionError} onOutput={choose} onClose={close} />

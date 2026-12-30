@@ -32,7 +32,13 @@ export async function retainVersions(db, quote, revision, link, revise, check) {
     'Keep the original ticket and customer when revising a quotation.', 409)
   check(Boolean(issued) === revise, 'Use Revise Quotation to change a sent quotation.', 409)
   const earlier = prior.earlierVersions ?? []
-  if (issued) earlier.push(publicQuote(prior))
+  if (issued) {
+    const snapshot = publicQuote(prior)
+    delete snapshot.acceptedEarlier
+    earlier.push(snapshot)
+  }
+  if (prior.response === 'Accepted') quote.acceptedEarlier = prior.number
+  else if (prior.acceptedEarlier) quote.acceptedEarlier = prior.acceptedEarlier
   const series = prior.series || prior.number
   check(quote.number === series + '-R' + earlier.length, 'Check the revision number.', 409)
   Object.assign(quote, { series, issue: earlier.length, earlierVersions: earlier })
@@ -41,17 +47,27 @@ export async function retainVersions(db, quote, revision, link, revise, check) {
 async function linked(db, id, check, lock = false) {
   const [[row]] = await db.execute(
     `SELECT t.id, DATE_FORMAT(t.date + INTERVAL 330 MINUTE, '%Y-%m-%d') AS day, t.product, t.brand, t.model, t.requestType, i.ticketKey,
-            q.revision, q.details, l.ticketDate
+            q.revision, q.details, l.ticketDate, t.advanceAmount,
+            JSON_VALUE(s.details,'$.acceptedQuote.number') AS acceptedNumber,
+            JSON_VALUE(s.details,'$.acceptedQuote.id') AS acceptedId,
+            JSON_EXTRACT(s.details,'$.signatures') IS NOT NULL AS signed
      FROM quotation_records q JOIN quotation_ticket_links l ON l.quoteId=q.id
      JOIN ticket_identities i ON i.ticketKey=l.ticketKey
      JOIN tickets t ON t.id=i.ticketId AND ${sameCustomer}
+     LEFT JOIN service_reports s ON s.ticketId=t.id
      WHERE q.id=? AND q.revision>0 AND t.archivedAt IS NULL${lock ? ' FOR UPDATE' : ''}`, [id])
   check(row?.requestType === onCallRequest, 'Reopen the linked On-Call ticket.', 409)
   return { ...row, quote: decode(row.details) }
 }
 
-async function applyToReport(db, ticket, check) {
-  const { quote } = ticket
+function supersede(quote) {
+  delete quote.acceptedEarlier
+  for (const version of [quote, ...(quote.earlierVersions ?? [])]) {
+    if (version.response === 'Accepted') version.response = 'Superseded'
+  }
+}
+
+async function applyToReport(db, ticket, quote, check) {
   const [[saved]] = await db.execute('SELECT details FROM service_reports WHERE ticketId=? FOR UPDATE', [ticket.id])
   const report = saved ? decode(saved.details) : {
     date: ticket.day, serial: ticket.id, serviceType: 'On-Call Service',
@@ -81,29 +97,47 @@ export function registerResponses(app, db, { check, read }) {
   app.post('/api/quotations/revisions', async (req, res) => {
     const ticket = await linked(db, read(req.body, 'id', 36), check)
     const { quote, revision, id, ticketKey, ticketDate } = ticket
-    res.json({ quote: publicQuote(quote), revision, link: { id, ticketKey, ticketDate },
+    // Earlier records may still carry an old acceptance. The report is authoritative.
+    const accepted = ticket.acceptedId === quote.id ? ticket.acceptedNumber : null
+    for (const version of [quote, ...(quote.earlierVersions ?? [])]) {
+      if (version.response === 'Accepted' && version.number !== accepted) version.response = 'Superseded'
+    }
+    res.json({ quote: publicQuote(quote), revision, advance: ticket.advanceAmount, signed: Boolean(ticket.signed),
+      accepted, link: { id, ticketKey, ticketDate },
       earlier: quote.earlierVersions ?? [] })
   })
 
   app.post('/api/quotations/response', async (req, res) => {
     const id = read(req.body, 'id', 36)
-    const { response, revision } = req.body
+    const { response, revision, number } = req.body
     check(['Accepted', 'Not Accepted', 'Pending'].includes(response), 'Choose a customer response.')
     await transaction(db, async connection => {
       const ticket = await linked(connection, id, check, true)
       const { quote } = ticket
-      check(ticket.revision === revision && quote.emailedAt && quote.signature, changed, 409)
-      check(!['Accepted', 'Superseded'].includes(quote.response), 'Create a revision to change an accepted quotation.', 409)
-      quote.response = response
-      quote.respondedAt = new Date().toISOString()
+      const version = number === undefined || number === quote.number ? quote :
+        quote.earlierVersions?.find(item => item.number === number)
+      check(ticket.revision === revision && version?.emailedAt && version.signature && version.id === id, changed, 409)
+      check(response === 'Accepted' || version === quote, changed, 409)
+      check(ticket.acceptedId !== id || ticket.acceptedNumber !== version.number, changed, 409)
       if (response === 'Accepted') {
-        await applyToReport(connection, ticket, check)
-        await connection.execute(
-          `UPDATE quotation_records q JOIN quotation_ticket_links l ON l.quoteId=q.id
-           SET q.details=JSON_SET(q.details,'$.response','Superseded'), q.revision=q.revision+1
-           WHERE l.ticketKey=? AND q.id<>? AND q.revision>0
-             AND JSON_VALUE(q.details,'$.response')='Accepted'`, [ticket.ticketKey, id])
+        supersede(quote)
+        if (version !== quote) quote.acceptedEarlier = version.number
+        // A different quotation series on this ticket can also have an accepted older issue.
+        if (ticket.acceptedId && ticket.acceptedId !== id) {
+          const [[previous]] = await connection.execute(
+            `SELECT q.details FROM quotation_records q JOIN quotation_ticket_links l ON l.quoteId=q.id
+             WHERE q.id=? AND l.ticketKey=? AND q.revision>0 FOR UPDATE`, [ticket.acceptedId, ticket.ticketKey])
+          if (previous) {
+            const other = decode(previous.details)
+            supersede(other)
+            await connection.execute('UPDATE quotation_records SET details=?, revision=revision+1 WHERE id=?',
+              [JSON.stringify(other), ticket.acceptedId])
+          }
+        }
       }
+      version.response = response
+      version.respondedAt = new Date().toISOString()
+      if (response === 'Accepted') await applyToReport(connection, ticket, version, check)
       await connection.execute('UPDATE quotation_records SET details=?, revision=revision+1 WHERE id=?',
         [JSON.stringify(quote), id])
     })
