@@ -219,6 +219,12 @@ await stage(async ({ admin, host, serve, hostPool }) => {
       assert.equal(history.amc.expiry, renewal ? '2028-12-31' : '2027-12-31')
       if (!renewal) assert.equal(history.amc.number, row.amcNumber)
       const payload = saved.request().postDataJSON()
+      assert.ok(payload.submissionId)
+      const repeat = await post('amc-registrations', payload)
+      assert.equal(repeat.status, 200)
+      assert.deepEqual(await repeat.json(), { id: result.id })
+      // A new submission must still pass the original contract checks.
+      payload.submissionId = crypto.randomUUID()
       payload.registration.revision = 'stale'
       assert.equal((await post('amc-registrations', payload)).status, 409)
       if (renewal) {

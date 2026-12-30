@@ -2,7 +2,17 @@
 
 30 December 2026 · Development application revision `70ade8a` · Windows, MariaDB and Chrome
 
-## Result
+## P5-E.1 resolution
+
+The two duplicate-ticket failures below are resolved for new drafts in the updated client. New Ticket and AMC registration generate a submission ID per draft. The database reserves it in the same transaction as the ticket, number, customer, products and any associated signature or registration. A rollback releases the reservation. An identical retry returns HTTP 200 and the saved ticket ID. A changed request with the same ID returns 409. Archived or deleted tickets cannot be recreated by replaying their original request.
+
+The signing stream consumes the approval once. The server accepts a retry after the proof has cleared, but rejects a replacement proof. The submission table stores request and proof digests and a ticket link. It stores no raw signature or proof. Editing, signing and creating a separate identical draft keep their previous behavior.
+
+Verified both original failure cases, signed approval replay, new and existing AMC registration, renewal, eight concurrent submissions, changed content, renames, archive and deletion. All 16 original recovery suites, the added concurrency suite, AMC registration checks and 134 unit tests passed. The isolated outage and restart tests used temporary data. All 30 pre-existing local tables matched across verified backups before and after adding the empty submission table.
+
+The database installer runs after ticket identities are available. Deploy it before enabling the updated API and frontend. Older clients without a submission ID remain compatible but cannot identify a retry. Closing a draft and opening a new form starts a fresh submission.
+
+## Original result
 
 **One open defect.** Fourteen integration suites passed. Two tests reproduced the same duplicate-ticket defect at the API and browser levels. The initial group covered 15 suites. The browser confirmation was run separately and added to the P5-E command. The five local safety checks and all 134 unit tests passed. Both development builds matched the source (25 application files and 11 signing files).
 
@@ -38,6 +48,6 @@ Each local BackupNow file was verified against its manifest and restored into te
 
 ## Reproduce
 
-Run `npm.cmd --prefix tools run test:p5e` from the project root. This opt-in command uses disposable instances, local Worker simulation and synthetic records. It exits unsuccessfully while the two duplicate-ticket tests fail. Reproduce the cases individually from `tools` with `node test/recovery.mjs` and `node test/ticketRetry.mjs`. The outage test disconnects a private database link. It does not stop XAMPP or simulate physical disk failure.
+Run `npm.cmd --prefix tools run test:p5e` from the project root. This opt-in command uses disposable instances, local Worker simulation and synthetic records. It includes the two original duplicate-ticket cases and a concurrent submission test. Reproduce the cases individually from `tools` with `node test/recovery.mjs` and `node test/ticketRetry.mjs`. The outage test disconnects a private database link. It does not stop XAMPP or simulate physical disk failure.
 
 Keep business data checks separate. For trusted local BackupNow files with adjacent verification manifests, run `node tools/test/restoreIntegrity.mjs "<before.sql>" "<after.sql>"` from the root. Only the local safety folder is accepted. A difference fails the comparison, including legitimate concurrent activity. Investigate changes without restoring over the live database. Never commit snapshots or customer records.

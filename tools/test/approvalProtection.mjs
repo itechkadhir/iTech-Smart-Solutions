@@ -112,7 +112,17 @@ await stage(async ({ admin, host, serve, hostPool }) => {
   }
 
   const agreement = await approve(app.origin, draft, site.origin)
-  const { id, customer } = await request('/api/tickets', { ...draft, agreement }, 'POST', null, 201)
+  const submissionId = crypto.randomUUID()
+  const signed = { ...draft, agreement, submissionId }
+  const { id, customer } = await request('/api/tickets', signed, 'POST', null, 201)
+  assert.deepEqual(await request('/api/tickets', signed), { id })
+  // The original proof disappears from the dialog once the stream reports it used.
+  assert.deepEqual(await request('/api/tickets', { ...draft, submissionId }), { id })
+  await request('/api/tickets', { ...signed, agreement: 'different' }, 'POST', null, 409)
+  await request('/api/tickets', { ...signed, issue: 'Changed' }, 'POST', null, 409)
+  await request('/api/tickets', { ...signed, submissionId: crypto.randomUUID() }, 'POST', null, 403)
+  assert.equal((await admin.query('SELECT COUNT(*) n FROM ticket_signatures'))[0][0].n, 1)
+  console.log('PASS signed retry returns original number without consuming another approval')
   const path = '/api/tickets/' + encodeURIComponent(id)
   const history = () => request(path + '?view=history', undefined, 'GET')
   const initial = await history()

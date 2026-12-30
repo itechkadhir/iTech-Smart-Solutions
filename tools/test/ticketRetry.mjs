@@ -12,10 +12,12 @@ await stage(async ({ admin, host, hostPool, serve }) => {
     const page = await browser.newPage({ serviceWorkers: 'block' })
     page.setDefaultTimeout(10000)
     const statuses = []
+    const keys = []
     await page.route('**/*', async route => {
       const url = new URL(route.request().url())
       if (url.origin !== origin) return route.abort()
       if (url.pathname !== '/api/tickets' || route.request().method() !== 'POST') return route.continue()
+      keys.push(route.request().postDataJSON().submissionId)
       const response = await route.fetch({ maxRedirects: 0, maxRetries: 0 })
       statuses.push(response.status())
       if (statuses.length === 1) await route.abort('connectionreset')
@@ -44,6 +46,18 @@ await stage(async ({ admin, host, hostPool, serve }) => {
     const result = await tickets()
     console.log('New Ticket rows before and after retry:', original.length, result.length)
     assert.deepEqual(result, original, 'Retrying the same New Ticket draft created another record')
+    assert.deepEqual(statuses, [201, 200])
+    assert.ok(keys[0] && keys[0] === keys[1])
+    await page.getByRole('button', { name: 'New Ticket', exact: true }).first().click()
+    await form.locator('[name=requestType]').selectOption('Project')
+    await form.locator('[name=name]').fill('Demo workshop')
+    await issue.fill('Recovery project')
+    await create.click()
+    await form.waitFor({ state: 'hidden' })
+    assert.notEqual(keys[2], keys[0])
+    assert.deepEqual(statuses, [201, 200, 201])
+    assert.equal((await tickets()).length, 2)
+    console.log('PASS retry reuses the draft ID, intentional new draft gets a new number')
   } finally {
     await browser.close()
   }

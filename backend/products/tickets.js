@@ -1,3 +1,4 @@
+import { linkSubmission, reserveSubmission } from './submissions.js'
 import { catalogDepartment } from './ticketDepartment.js'
 import { isDeepStrictEqual } from 'node:util'
 import { onCallRequest, ticketSuffix } from '../../shared/recordOptions.mjs'
@@ -309,6 +310,13 @@ export async function saveTicket(db, values, data, previousId, validation) {
   try {
     if (profile) await lockCustomers(connection)
     await connection.beginTransaction()
+    if (validation.submission) {
+      const replay = await reserveSubmission(connection, validation.submission, data, check)
+      if (replay) {
+        await connection.commit()
+        return replay
+      }
+    }
     if (!previousId && values.customer) {
       const [[selected]] = await connection.execute(
         'SELECT customer FROM customers WHERE customer = ? AND archivedAt IS NULL FOR UPDATE', [values.customer],
@@ -374,6 +382,7 @@ export async function saveTicket(db, values, data, previousId, validation) {
       if (!values.id) values.id = await nextTicketPrefix(connection, true) + ticketSuffix(values.requestType)
       await connection.query('INSERT INTO tickets SET ?', [values])
       await connection.execute('INSERT INTO ticket_identities (ticketId) VALUES (?)', [values.id])
+      if (validation.submission) await linkSubmission(connection, validation.submission, values.id)
       const [[created]] = await connection.execute(
         'SELECT createdAt FROM tickets WHERE id = ?', [values.id],
       )

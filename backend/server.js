@@ -453,7 +453,7 @@ app.get('/api/tickets/:id', async (req, res) => {
 })
 
 app.post(['/api/tickets', '/api/amc-registrations'], async (req, res) => {
-  const { agreement, registration, ...draft } = req.body ?? {}
+  const { agreement, registration, submissionId, ...draft } = req.body ?? {}
   const values = ticket(draft)
   // Explicit on insert because earlier databases have a different column default.
   values.status = 'Pending'
@@ -466,7 +466,8 @@ app.post(['/api/tickets', '/api/amc-registrations'], async (req, res) => {
     check(signatures, 'Customer signing is unavailable. Contact the administrator.', 503)
     check(typeof agreement === 'string', invalidSignature, 403)
   }
-  await saveTicket(db, values, draft, null, {
+  const replay = await saveTicket(db, values, draft, null, {
+    submission: submissionId === undefined ? null : { id: submissionId, path: req.path, registration, agreement },
     beforeCreate: registering && values.amcType !== 'New AMC' ?
       (connection, ticket, data) => prepareLinkedAmc(connection, ticket, data, registration, check) : undefined,
     afterCreate: !registering || values.amcType === 'Existing AMC' ? undefined :
@@ -481,6 +482,7 @@ app.post(['/api/tickets', '/api/amc-registrations'], async (req, res) => {
       return signature
     },
   })
+  if (replay) return res.status(200).json(replay)
   res.status(201).json(formatTicket(values))
 })
 

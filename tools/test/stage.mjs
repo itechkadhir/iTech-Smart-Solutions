@@ -19,6 +19,7 @@ import assert from 'node:assert/strict'
 import { build } from '../../frontend/node_modules/vite/dist/node/index.js'
 import react from '../../frontend/node_modules/@vitejs/plugin-react/dist/index.js'
 import mysql from '../../backend/node_modules/mysql2/promise.js'
+import { installTicketSubmissions } from '../../backend/ticketSubmissionMigration.js'
 import { grantQuotationLinks, migrateQuotationLinks } from '../../backend/quotationLinkMigration.js'
 import { grantProducts, migrateProducts } from '../../backend/products/migration.js'
 import { createRequire } from 'node:module'
@@ -114,6 +115,7 @@ export async function database(dir) {
     }
     await grantProducts(admin, 'synthetic', 'test_host')
     await grantQuotationLinks(admin, 'synthetic', 'test_host')
+    await installTicketSubmissions(admin, 'synthetic', 'test_host')
     await admin.query("GRANT SELECT, INSERT, UPDATE ON synthetic.quotation_records TO 'test_host'@'127.0.0.1'")
     await admin.query("GRANT SELECT, INSERT, UPDATE ON synthetic.ticket_sequences TO 'test_host'@'127.0.0.1'")
     await admin.query("GRANT SELECT, INSERT, UPDATE ON synthetic.amc_sequences TO 'test_host'@'127.0.0.1'")

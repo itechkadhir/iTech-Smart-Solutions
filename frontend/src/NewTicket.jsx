@@ -278,6 +278,7 @@ export default function NewTicket({
   onClose,
 }) {
   const dialog = useRef(null)
+  const [submissionId] = useState(() => editing ? undefined : crypto.randomUUID())
   const [registration, setRegistration] = useState(null)
   const [registered, setRegistered] = useState(null)
   const { close, finish, markChanged } = useDiscardGuard(onClose, registered ? false : undefined)
@@ -353,6 +354,8 @@ export default function NewTicket({
       form.reportValidity()
     }
 
+    // Keep submission metadata out of the draft reviewed for signing.
+    if (!editing) data.submissionId = submissionId
     if (await onSave(proof ? { ...data, agreement: proof } : data, duplicate)) finish()
   }
 
@@ -433,7 +436,7 @@ export default function NewTicket({
       onRegister={form => {
         const data = ticketData(form)
         setRegistration({
-          ...data, day: form.elements.day.value || initialDay, time: form.elements.time.value || initialTime,
+          ...data, submissionId, day: form.elements.day.value || initialDay, time: form.elements.time.value || initialTime,
           promisedDay: form.elements.promisedDay.value, promisedTime: form.elements.promisedTime.value,
         })
       }}

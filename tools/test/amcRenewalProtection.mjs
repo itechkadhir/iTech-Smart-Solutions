@@ -91,7 +91,11 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     amcType: 'AMC Renewal', amcNumber: source.contract.number,
     registration: { ...terms, revision: source.revision, start, expiry, confirmed },
   })
-  const root = await expect(register({ amcType: 'New AMC', registration: terms }), 201)
+  const registration = { submissionId: crypto.randomUUID(), amcType: 'New AMC', registration: terms }
+  const root = await expect(register(registration), 201)
+  assert.deepEqual(await expect(register(registration)), { id: root.id })
+  await expect(register({ ...registration, registration: { ...terms, visits: '5' } }), 409)
+  console.log('PASS new AMC retry preserves the original ticket and rejects changed terms')
   const parent = await read(root.id)
   for (const start of ['2027-12-15', '2027-12-31', '2027-12-31 ']) await expect(renew(parent, start), 400)
   await expect(renew(parent, '2028-01-01', '2028-12-31', false), 400)

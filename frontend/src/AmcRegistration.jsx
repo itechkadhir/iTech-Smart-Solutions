@@ -148,6 +148,7 @@ export function ProductFields({ items, setItems, totals, renewal, editing = fals
 }
 
 export default function AmcRegistration({ ticket, preview, onSave, onSaved, onClose, original = null }) {
+  const [submissionId] = useState(() => ticket.submissionId ?? crypto.randomUUID())
   const renewal = ticket.amcType === 'AMC Renewal'
   const existing = ticket.amcType === 'Existing AMC'
   const linked = existing || renewal
@@ -233,6 +234,7 @@ export default function AmcRegistration({ ticket, preview, onSave, onSaved, onCl
     const payload = {
       ...ticket,
       ...customer,
+      submissionId,
       gst: profile.type === 'Company' ? profile.gst || '' : '',
       id: fields.id.trim(),
       date: renewal ? ticket.date : new Date(fields.day + 'T' + fields.time),

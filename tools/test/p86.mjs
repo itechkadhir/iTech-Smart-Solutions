@@ -40,7 +40,7 @@ const taskChecks = [
 ]
 const p5e = process.argv.includes('--p5e')
 const recovery = [
-  ['recovery'], ['ticketRetry'], ['recordProtection'], ['quotationIdentity'], ['approvalProtection'], ['ticketApproval'],
+  ['recovery'], ['ticketRetry'], ['ticketSubmissions'], ['recordProtection'], ['quotationIdentity'], ['approvalProtection'], ['ticketApproval'],
   ['taskReliability'], ['taskStorage'], ['customerImportRollback'], ['customerDeletion'], ['products'],
   ['amcRenewalProtection'], ['productReceipt'], ['deliveryChallan'], ['projectChallans'], ['serviceReportPdf'],
 ]

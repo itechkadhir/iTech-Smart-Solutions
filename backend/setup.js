@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import mysql from 'mysql2/promise'
+import { installTicketSubmissions } from './ticketSubmissionMigration.js'
 import { grantQuotationLinks, migrateQuotationLinks } from './quotationLinkMigration.js'
 import { grantProducts, migrateProducts } from './products/migration.js'
 
@@ -64,6 +65,7 @@ try {
   `)
   await grantProducts(db, DB_NAME, DB_USER)
   await grantQuotationLinks(db, DB_NAME, DB_USER)
+  await installTicketSubmissions(db, DB_NAME, DB_USER)
   console.log('Local database and tables ready.')
 } catch (error) {
   console.error('Database setup failed:', error.code)

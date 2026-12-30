@@ -13,6 +13,7 @@ import { newQuotation } from '../../frontend/src/quotation.js'
 import { database, prepare } from './stage.mjs'
 
 const loopback = '127.0.0.1'
+const submissionId = crypto.randomUUID()
 const draft = {
   id: '', name: 'Recovery workshop', mobile: '9000000001', email: 'test@example.invalid',
   requestType: 'Product sales', issue: 'Printer', date: '2026-05-10T05:00:00.000Z',
@@ -115,7 +116,7 @@ async function launch(dir, config, stopAt) {
 
 async function exercise(dir, db, link) {
   const config = { ...db.users.test_host, port: link.port }
-  const tables = ['tickets', 'customers', 'ticket_identities', 'ticket_sequences', 'ticket_products']
+  const tables = ['tickets', 'customers', 'ticket_identities', 'ticket_sequences', 'ticket_products', 'ticket_submissions']
   const records = async () => {
     const rows = {}
     for (const table of tables) rows[table] = (await db.admin.query('SELECT * FROM ??', [table]))[0]
@@ -126,7 +127,7 @@ async function exercise(dir, db, link) {
   async function interrupt(stopAt) {
     app = await launch(dir, config, stopAt)
     const marker = app.next()
-    const lost = app.request('tickets', draft).catch(error => error)
+    const lost = app.request('tickets', { ...draft, submissionId }).catch(error => error)
     assert.deepEqual(await marker, { stopAt, tickets: stopAt === 'before' ? 1 : 2 })
     await app.close()
     assert.ok((await lost) instanceof TypeError, 'The interrupted request must lose its response')
@@ -145,7 +146,7 @@ async function exercise(dir, db, link) {
 
     app = await launch(dir, config)
     link.setOnline(false)
-    assert.equal((await app.request('tickets', draft)).status, 503)
+    assert.equal((await app.request('tickets', { ...draft, submissionId })).status, 503)
     assert.deepEqual(await records(), empty)
     link.setOnline(true)
     const ticket = { ...draft, id: 'RECOVERY-ONE' }
@@ -190,7 +191,7 @@ async function exercise(dir, db, link) {
     assert.equal(committed.ticket_sequences[0].lastNumber, 1)
     assert.deepEqual(await history(), original)
     console.log('PASS post-commit termination preserved the complete auto-numbered ticket')
-    const retry = await app.request('tickets', draft)
+    const retry = await app.request('tickets', { ...draft, submissionId })
     const after = await records()
     assert.equal(after.customers.length, 1)
     assert.equal(after.ticket_identities.length, after.tickets.length)
@@ -198,7 +199,10 @@ async function exercise(dir, db, link) {
       'additional tickets:', after.tickets.length - committed.tickets.length)
     assert.equal(after.tickets.length, committed.tickets.length, 'Replay created a duplicate auto-numbered ticket')
     assert.deepEqual(after, committed)
-    assert.ok([200, 201, 409].includes(retry.status))
+    assert.equal(retry.status, 200)
+    assert.equal(retry.data.id, committed.tickets.find(row => row.id !== ticket.id).id)
+    assert.equal(committed.ticket_submissions.length, 1)
+    console.log('PASS restart returned the saved number and consumed no additional sequence or submission')
   } finally {
     await app?.close()
   }
