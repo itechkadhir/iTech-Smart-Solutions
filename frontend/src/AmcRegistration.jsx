@@ -19,7 +19,7 @@ import CustomerLookup from './CustomerMatches.jsx'
 import TicketDateTime from './TicketDateTime.jsx'
 import './AmcRegistration.css'
 
-const blank = { description: '', model: '', serial: '', hsn: '', rate: '', quantity: '1' }
+const blank = { brand: '', description: '', model: '', serial: '', hsn: '', rate: '', quantity: '1' }
 const emptyCustomer = {
   type: 'Company',
   customer: '',
@@ -62,7 +62,7 @@ export function ProductFields({ items, setItems, totals, renewal, editing = fals
         <Control
           aria-label={Control === 'textarea' ? label : undefined}
           rows={Control === 'textarea' ? 1 : undefined}
-          value={items[i][key]}
+          value={items[i][key] ?? ''}
           maxLength={maxLength}
           {...props}
           onChange={(e) =>
@@ -89,7 +89,8 @@ export function ProductFields({ items, setItems, totals, renewal, editing = fals
       </h3>
       {items.map((item, i) => (
         <div className="full amc-product" key={i}>
-          <div className="amc-three">
+          <div className="amc-four">
+            {input(i, 'brand', 'Brand Name', 255)}
             {input(i, 'description', 'Description', 2000, { required: true })}
             {input(i, 'model', 'Model number', 255)}
             {input(i, 'serial', 'Serial number', 1000)}

@@ -253,7 +253,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
   const state = await read()
   const manual = { ...state.challan, date: '2026-12-28', time: '10:30', transport: 'Courier',
     person: 'Ravi', condition: 'Good', items: [
-      { description: 'Cat6 box', ordered: '2', quantity: '1', rate: '123.50', hsn: '', serial: '' },
+      { brand: 'D-Link', description: 'Cat6 box', ordered: '2', quantity: '1', rate: '123.50', hsn: '', serial: '' },
     ] }
   await write(state, { action: 'save', details: { ...manual,
     items: [{ ...manual.items[0], description: '4 MP Dome Camera' }] } }, 400)
@@ -266,6 +266,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
   const completed = await write(await write(cleared, signature('delivery')), signature('receiver'))
   assert.equal(completed.challan.total, 12350)
   const cable = (await read()).progress.find(p => p.description === 'Cat6 box')
+  assert.equal(cable.brand, 'D-Link')
   assert.equal(cable.delivered, 1)
   assert.equal(cable.ordered, 3)
   await write(completed, { action: 'save', details: manual }, 409)

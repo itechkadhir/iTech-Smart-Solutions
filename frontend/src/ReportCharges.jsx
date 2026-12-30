@@ -59,11 +59,15 @@ function PriceLine({ line, onChange, options, onRemove }) {
       <div className="report-grid">
         {onRemove && (
           <>
+            <label className="report-wide">Brand Name
+              <input maxLength={255} value={line.brand ?? ''}
+                onChange={event => onChange({ ...line, brand: event.target.value })} />
+            </label>
             <ProductSearch
               label="Product Name"
               options={options}
               value={line.name}
-              onChange={name => onChange({ ...line, name })}
+              onChange={(name, product) => onChange({ ...line, name, brand: line.brand || product?.brand || '' })}
               allowCustom
               required
             />

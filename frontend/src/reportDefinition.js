@@ -1,7 +1,7 @@
 import { usesServiceReportTerms } from './serviceReportTerms.js'
 import { serviceLabel } from '../../shared/recordOptions.mjs'
 import { currency } from './reportAmounts.js'
-import { productIdentity, reportPricing, unitAmounts } from './reportPricing.js'
+import { reportProductName, productIdentity, reportPricing, unitAmounts } from './reportPricing.js'
 
 import { frame, mark } from './documentMarks.js'
 import { coverageNote } from './amcCoverage.js'
@@ -129,7 +129,7 @@ function serviceDetails(ticket, report, amounts, signature) {
     ...item,
     name: withoutCategorySubtitle(item.name, ticketLines.get(item.id)),
   }))
-  items.push(...extraProducts)
+  items.push(...extraProducts.map(item => ({ ...item, name: reportProductName(item) })))
   // Keep separately billed items and additional products itemized.
   const inline = !extraProducts.length && !products.some(p => p.price !== '') &&
     products.length <= 1 && (!products.length || (products[0].quantity === 1 && description?.includes(items[0].name)))

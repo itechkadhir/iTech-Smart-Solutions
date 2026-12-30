@@ -45,7 +45,8 @@ function draft(ticket, products, prior) {
     items:
       prior?.items ||
       products.map((p) => ({
-        description: [p.brand, p.product].filter(Boolean).join(' '),
+        brand: p.brand || '',
+        description: p.product,
         model: p.model || '',
         serial: p.serials.join(', '),
         quantity: String(p.quantity),
@@ -86,6 +87,7 @@ function edit(d, input) {
     'Enter 1 to 50 products.',
   )
   d.items = input.items.map((p) => ({
+    ...(p?.brand && { brand: text(p.brand, 255, 'the brand name', false) }),
     description: text(p?.description, 2000, 'the product description'),
     model: text(p.model, 255, 'model number', false),
     serial: text(p.serial, 1000, 'serial number', false),
@@ -189,6 +191,7 @@ export async function prepareLinkedAmc(connection, ticket, data, input, validate
   const extra = [longName && item.description, longSerial && 'Serial: ' + item.serial]
   data.products = [
     {
+      brand: item.brand || '',
       product: longName
         ? item.description.slice(0, 252).replace(/[\uD800-\uDBFF]$/, '') + '…'
         : item.description,

@@ -23,3 +23,10 @@
 .accepted-charges > button { justify-self: start; }
 .accepted-charges .line { flex-wrap: wrap; color: var(--accent); }
 .accepted-charges .line span { display: inline-flex; gap: 4px; align-items: center; }
+
+.accepted-charges tr[data-editing=true] { background: var(--selected); }
+.accepted-charges .report-product-editor { min-width: 0; margin: 0; padding: 14px 16px; }
+.report-product-editor legend { color: var(--accent); font-weight: 700; }
+.report-product-editor .line { margin-top: 14px; gap: 8px; justify-content: flex-end; }
+.report-product-editor .line strong { margin-right: auto; }
+.accepted-charges .report-total .line { color: inherit; gap: 6px; }

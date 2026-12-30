@@ -283,9 +283,12 @@ async function linkManualProducts(connection, department, lines, check) {
   if (!manual.length) return
   const byName = Map.groupBy(manual, line => line.product)
   const names = [...byName.keys()].sort()
-  const rows = names.map(name => [name, department, '', 0])
+  const rows = names.map(name => {
+    const brands = new Set(byName.get(name).map(line => line.brand).filter(Boolean))
+    return [name, department, '', 0, brands.size === 1 ? [...brands][0] : '']
+  })
   await connection.query(
-    `INSERT INTO products (name, department, description, displayOrder) VALUES ?
+    `INSERT INTO products (name, department, description, displayOrder, brand) VALUES ?
      ON DUPLICATE KEY UPDATE id = id`, [rows],
   )
   // Match using the catalog's collation, including case variants in the same ticket.

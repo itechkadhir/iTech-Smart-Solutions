@@ -45,6 +45,8 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     await open()
     const editor = page.locator('.product-receipt')
     await editor.getByLabel('Service engineer name').fill('Demo Engineer')
+    assert.equal(await editor.getByLabel('Brand Name').inputValue(), 'HP')
+    await editor.getByLabel('Brand Name').fill('Sample HP')
     await editor.getByLabel('Serial number').fill('852963741')
     await editor.getByLabel('Accessories received').fill('Power cable')
     await editor.getByLabel('Physical condition').fill('Top scanner cover latch is damaged.')
@@ -58,6 +60,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     await card.getByText('Pending', { exact: true }).waitFor()
     await open()
     await editor.getByLabel('Serial number').waitFor()
+    assert.equal(await editor.getByLabel('Brand Name').inputValue(), 'Sample HP')
     assert.equal(await editor.getByLabel('Serial number').inputValue(), '852963741')
     for (const width of [360, 1280]) {
       await page.setViewportSize({ width, height: 750 })

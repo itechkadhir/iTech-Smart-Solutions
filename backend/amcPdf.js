@@ -1,3 +1,4 @@
+import { productDescription } from '../shared/recordOptions.mjs'
 import { amountInWords } from '../frontend/src/reportAmounts.js'
 import { amcTotals, period } from '../shared/amc.mjs'
 import { renderReceipt } from './signing/pdf.js'
@@ -66,7 +67,7 @@ function products(items, amounts) {
           {
             text: wrapIdentifiers(
               [
-                p.description,
+                productDescription(p),
                 p.model && 'Model No.: ' + p.model,
                 p.serial && 'Serial No.: ' + p.serial,
               ].filter(Boolean).join('\n') || '—',

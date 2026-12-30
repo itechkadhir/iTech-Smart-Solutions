@@ -43,6 +43,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     await products.nth(1).click()
     assert.deepEqual(await form.locator('.product-search [role=option]').allTextContents(), ['Sample Laptop'])
     await products.nth(1).fill('New Device')
+    await form.getByLabel('Brand Name').nth(1).fill('Demo brand')
     await form.getByLabel('Problem Reported By Customer').fill('Test issue')
     assert.equal((await catalog('IT')).length, 1)
     for (const width of [360, 1280]) {
@@ -56,6 +57,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     const ticket = await response.json()
     const stored = await catalog('IT')
     assert.equal(stored.length, 2)
+    assert.equal(stored.find(p => p.name === 'New Device').brand, 'Demo brand')
     const [lines] = await admin.execute('SELECT productId, product FROM ticket_products WHERE ticketId = ?', [ticket.id])
     assert.equal(lines.length, 2)
     for (const line of lines) assert.equal(line.productId, stored.find(item => item.name === line.product).id)

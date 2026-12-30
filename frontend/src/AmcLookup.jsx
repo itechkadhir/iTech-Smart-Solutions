@@ -1,3 +1,4 @@
+import { productDescription } from '../../shared/recordOptions.mjs'
 import { useState } from 'react'
 import {
   CalendarDays,
@@ -195,7 +196,7 @@ export function ExistingFields({ source, ticket }) {
           >
             {source?.items.map((p, i) => (
               <option key={i} value={i}>
-                {p.description}
+                {productDescription(p)}
                 {source.items.length > 1 ? ' · ' + (p.serial || p.model || i + 1) : ''}
               </option>
             ))}

@@ -1,4 +1,7 @@
-import { currency, formatTotals, parsePrice, reportAmounts } from './reportAmounts.js'
+import { currency, formatTotals, parsePrice, reportAmounts, unitAmounts } from './reportAmounts.js'
+import { quoteTotals } from './quotation.js'
+
+export { unitAmounts }
 
 function priceFields(price = '', split = false) {
   return { price, inclusive: false, sgst: split ? 9 : 0, cgst: split ? 9 : 0, tax118: false }
@@ -6,12 +9,20 @@ function priceFields(price = '', split = false) {
 
 // Extra lines are snapshots owned by the report, independent of ticket product IDs.
 export function newReportProduct(id) {
-  return { id, name: '', quantity: 1, ...priceFields() }
+  return { id, brand: '', name: '', quantity: 1, ...priceFields() }
 }
 
-export function validReportProduct({ name, quantity }) {
-  return typeof name === 'string' && name.isWellFormed() && name.trim().length > 0 &&
+function validBrand(brand) {
+  return brand === undefined || (typeof brand === 'string' && brand.isWellFormed() && brand.length <= 255)
+}
+
+export function validReportProduct({ name, quantity, brand }) {
+  return validBrand(brand) && typeof name === 'string' && name.isWellFormed() && name.trim().length > 0 &&
     name.length <= 255 && Number.isSafeInteger(quantity) && quantity > 0 && quantity <= 4294967295
+}
+
+export function reportProductName(line) {
+  return [line.brand?.trim(), line.name].filter(Boolean).join(' ')
 }
 
 export function productIdentity(line) {
@@ -36,24 +47,6 @@ export function selectTax(line, key, value) {
   return { ...line, [key]: value, [other]: value === 18 ? 0 : line[other], tax118: false }
 }
 
-export function unitAmounts(line) {
-  const { price, inclusive, sgst, cgst, tax118 } = line
-  const entered = parsePrice(price)
-  if (entered === null) return null
-  const rate = tax118 ? 118 : sgst + cgst
-  const scale = tax118 ? 10000 : 100
-  // Preserve the entered side exactly, including inclusive prices that round by a paisa.
-  const tax = Math.round(entered * rate / (inclusive ? scale + rate : scale))
-  const base = inclusive ? entered - tax : entered
-  const taxes = []
-  if (tax118) taxes.push(['Tax (1.18%)', tax])
-  // Round the combined rate once. Assign any odd paisa to SGST.
-  const state = cgst && sgst ? Math.ceil(tax / 2) : sgst ? tax : 0
-  if (sgst) taxes.push(['SGST (' + sgst + '%)', state])
-  if (cgst) taxes.push(['CGST (' + cgst + '%)', tax - state])
-  return { base, total: base + tax, taxes }
-}
-
 export function priceValue(line, inclusive) {
   if (line.inclusive === inclusive) return line.price
   const amounts = unitAmounts(line)
@@ -63,9 +56,38 @@ export function priceValue(line, inclusive) {
 
 const money = paise => currency.format(paise / 100)
 
+// Preserve the accepted snapshot. Only the report's editable rows are recalculated.
+function validChargeItem(item) {
+  if (!item || typeof item !== 'object' || Array.isArray(item)) return false
+  const { id, name, quantity, price, inclusive, inclusiveAmount } = item
+  return Object.keys(item).every(key =>
+    ['id', 'name', 'brand', 'description', 'quantity', 'price', 'inclusive', 'inclusiveAmount', 'sgst', 'cgst', 'igst'].includes(key)) &&
+    validBrand(item.brand) &&
+    (item.description === undefined || (typeof item.description === 'string' && item.description.isWellFormed() && item.description.length <= 1000)) &&
+    typeof id === 'string' && id.length > 0 && id.length <= 64 &&
+    typeof name === 'string' && name.isWellFormed() && name.trim() && name.length <= 1512 &&
+    Number.isSafeInteger(quantity) && quantity > 0 &&
+    typeof inclusive === 'boolean' && parsePrice(price) !== null &&
+    (inclusiveAmount === undefined || (!inclusive && parsePrice(inclusiveAmount) !== null))
+}
+
+function productCharges(accepted, items) {
+  if (!accepted || !Array.isArray(items) || !items.length || !items.every(validChargeItem) ||
+      new Set(items.map(item => item.id)).size !== items.length) return null
+  // Older snapshots store the discount as an INR display string.
+  if (typeof accepted.discount !== 'string') return null
+  const discount = accepted.discount.replace(/[₹,\s]/g, '') || ''
+  const result = quoteTotals({ items, discount }, true)
+  return result.error ? null : result
+}
+
 export function pricedAmounts(report, advanceAmount) {
   if (report.acceptedQuote) {
-    const { number, lines, taxes, basePaise, taxPaise, subtotal, discount } = report.acceptedQuote
+    const { number } = report.acceptedQuote
+    const charges = report.reportProducts === undefined ? report.acceptedQuote :
+      productCharges(report.acceptedQuote, report.reportProducts)
+    if (!charges) return null
+    const { lines, taxes, basePaise, taxPaise, subtotal, discount } = charges
     const totals = formatTotals(basePaise, taxPaise, advanceAmount)
     return totals && { ...totals, quotation: number, lines, taxes, subtotal, discount }
   }
@@ -91,7 +113,7 @@ export function pricedAmounts(report, advanceAmount) {
       taxes.set(label, (taxes.get(label) ?? 0) + amount * quantity)
     }
     lines.push({
-      name: line.name ?? 'Service charge',
+      name: line.name ? reportProductName(line) : 'Service charge',
       quantity,
       unit: money(unit.base),
       rates: unit.taxes.map(([label]) => label).join(' + '),
@@ -102,8 +124,9 @@ export function pricedAmounts(report, advanceAmount) {
   if (!amounts) return null
   amounts.taxes = Array.from(taxes, ([label, amount]) => [label, money(amount)])
   // Unpriced additions still need to be visible during customer review.
-  for (const { name, quantity, price } of extraProducts) {
-    if (price === '') lines.push({ name, quantity, unit: '—', total: '—' })
+  for (const line of extraProducts) {
+    const { quantity, price } = line
+    if (price === '') lines.push({ name: reportProductName(line), quantity, unit: '—', total: '—' })
   }
   if (extraProducts.length || products.some(line => line.price !== '')) amounts.lines = lines
   return amounts

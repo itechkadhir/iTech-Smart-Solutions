@@ -1,3 +1,4 @@
+import { productDescription } from '../shared/recordOptions.mjs'
 import { readFileSync } from 'node:fs'
 import { PDFDocument } from 'pdf-lib'
 import { borderedTerms } from './termsPdf.js'
@@ -24,7 +25,7 @@ function rows(receipt) {
     ['WhatsApp Number', phone(receipt.whatsapp)],
     ['Email ID', customer.email],
     ...items.flatMap((item, i) => [
-      ['Service Product Description' + (items.length > 1 ? ' ' + (i + 1) : ''), item.description],
+      ['Service Product Description' + (items.length > 1 ? ' ' + (i + 1) : ''), productDescription(item)],
       ['Problem Reported By Customer', item.problem],
       ['Service Type', service],
       ['Serial Number', item.serial, true],

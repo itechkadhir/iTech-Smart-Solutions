@@ -82,6 +82,7 @@ async function applyToReport(db, ticket, quote, check) {
   check(!totals.error, totals.error)
   // Only the accepted snapshot can replace pricing. Keep notes, receipt status and work details.
   delete report.pricing
+  delete report.reportProducts
   Object.assign(report, {
     charges: '', includeGST: false, serviceReportVersion,
     acceptedQuote: { id: quote.id, number: quote.number, acceptedAt: quote.respondedAt, ...totals },

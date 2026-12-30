@@ -41,7 +41,8 @@ function handover(ticket, sale, products) {
     condition: '',
     accessories: '',
     items: products.map((p) => ({
-      description: [p.brand, p.product, p.model].filter(Boolean).join(' '),
+      brand: p.brand || '',
+      description: [p.product, p.model].filter(Boolean).join(' '),
       serial: p.serials.join(', '),
       quantity: String(p.quantity),
       hsn: '',
@@ -61,6 +62,7 @@ async function defaults(db, ticket, sale, products) {
     d.order = ''
     if (quote?.items?.length)
       d.items = quote.items.map((p) => ({
+        brand: p.brand || '',
         description: [p.name, p.description].filter(Boolean).join(' · '),
         quantity: p.quantity,
         rate: p.price,
@@ -85,6 +87,7 @@ async function defaults(db, ticket, sale, products) {
         .join('; ')
       d.problem = [...new Set(receipt.items.map((i) => i.problem))].join('; ')
       d.items = receipt.items.map((i) => ({
+        brand: i.brand || '',
         description: i.description,
         serial: i.serial,
         quantity: i.description.match(/· Qty (\d+)/)?.[1] || '1',
@@ -137,12 +140,14 @@ function edit(d, input) {
   )
   let total = 0
   d.items = input.items.map((p) => {
+    const brand = text(p?.brand ?? '', 255, 'the brand name', false)
     const description = text(p?.description, 3000, 'the product description')
     const serial = text(p.serial, 1000, 'the serial number', false)
     const quantity = text(p.quantity, 6, 'the quantity')
     check(/^[1-9]\d{0,5}$/.test(quantity), 'Enter a positive whole quantity.')
     if (!d.sale)
       return {
+        brand,
         description,
         serial,
         quantity,
@@ -157,7 +162,7 @@ function edit(d, input) {
     const amount = Math.round(Number(rate) * 100) * Number(quantity)
     total += amount
     check(Number.isSafeInteger(total), 'Total is too large.')
-    return { description, serial, quantity, hsn, rate, amount }
+    return { brand, description, serial, quantity, hsn, rate, amount }
   })
   if (d.sale) d.total = total
 }

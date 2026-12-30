@@ -133,3 +133,9 @@ export function validOptions(module, { sort = '', statuses = [], priorities = []
     allowed(approvals, filters?.approvals) && new Set(approvals).size === approvals.length
   )
 }
+
+// Legacy receipts can already include the brand in their description.
+export function productDescription({ brand, description }) {
+  if (!brand || description === brand || description.startsWith(brand + ' ')) return description
+  return brand + ' ' + description
+}

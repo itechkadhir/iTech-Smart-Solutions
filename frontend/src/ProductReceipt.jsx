@@ -13,6 +13,7 @@ import './ServiceReport.css'
 
 const dialog = { className: 'service-report product-receipt', title: 'Product Receipt', icon: FileDown }
 const fields = [
+  ['brand', 'Brand Name', 255],
   ['description', 'Service product description', 3000],
   ['problem', 'Problem reported by customer', 5000],
   ['serial', 'Serial number', 1000],
@@ -178,9 +179,14 @@ function Editor({ initial, path, onClose }) {
             <h3>Product {i + 1}</h3>
             <div className="report-grid">
               {fields.map(([key, label, max]) => (
-                <label key={key} className={key === 'condition' ? 'report-wide' : ''}>{label}
-                  <textarea rows={2} maxLength={max} disabled={busy || locked} value={item[key]}
-                    onChange={event => changeItems(items.map((other, j) => j === i ? { ...item, [key]: event.target.value } : other))} />
+                <label key={key} className={key === 'condition' || key === 'brand' ? 'report-wide' : ''}>{label}
+                  {key === 'brand' ? (
+                    <input maxLength={max} disabled={busy || locked} value={item.brand ?? ''}
+                      onChange={event => changeItems(items.map((other, j) => j === i ? { ...item, brand: event.target.value } : other))} />
+                  ) : (
+                    <textarea rows={2} maxLength={max} disabled={busy || locked} value={item[key]}
+                      onChange={event => changeItems(items.map((other, j) => j === i ? { ...item, [key]: event.target.value } : other))} />
+                  )}
                 </label>
               ))}
               {!locked && items.length > 1 && <button disabled={busy} onClick={() => changeItems(items.filter((_, j) => j !== i))}>Remove product {i + 1}</button>}

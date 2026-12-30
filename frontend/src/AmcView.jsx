@@ -1,3 +1,4 @@
+import { productDescription } from '../../shared/recordOptions.mjs'
 import {
   CalendarDays,
   CheckCircle2,
@@ -69,7 +70,7 @@ function Products({ items, totals }) {
         {items.map((item, index) => (
           <tr key={index}>
             {[
-              item.description,
+              productDescription(item),
               item.model,
               item.serial,
               item.hsn,

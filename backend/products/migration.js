@@ -77,6 +77,7 @@ export async function migrateProducts(db) {
   await db.query(file('./hsn.sql'))
   await db.query(file('./departments.sql'))
   await createServiceCatalog(db)
+  await db.query(file('./brand.sql'))
   await ensureCatalogSearchIndexes(db)
   await db.beginTransaction()
   try {

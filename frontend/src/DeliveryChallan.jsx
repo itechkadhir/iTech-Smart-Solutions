@@ -12,7 +12,7 @@ import './ServiceReport.css'
 
 const roles = { receiver: 'Receiver', delivery: 'Delivery person' }
 const dialog = { icon: FileText, className: 'service-report delivery-challan' }
-const blank = { description: '', serial: '', quantity: '1', hsn: '', rate: '', accessories: '' }
+const blank = { brand: '', description: '', serial: '', quantity: '1', hsn: '', rate: '', accessories: '' }
 
 function initialDraft(d) {
   if (d.number) return d
@@ -149,7 +149,8 @@ function Editor({ initial, path, onClose }) {
   function field(key, label, type = 'text', index) {
     const item = index === undefined ? d : d.items[index]
     const props = {
-      value: item[key],
+      value: item[key] ?? '',
+        maxLength: key === 'brand' ? 255 : undefined,
       disabled: busy || locked,
       onChange: (event) => {
         const updated = { ...item, [key]: event.target.value }
@@ -231,6 +232,7 @@ function Editor({ initial, path, onClose }) {
           <section key={i}>
             <h3>Product {i + 1}</h3>
             <div className="report-grid">
+              {field('brand', 'Brand Name', 'text', i)}
               {field('description', 'Product description', 'area', i)}
               {field('serial', 'Serial number', 'text', i)}
               {field('quantity', 'Quantity', 'text', i)}

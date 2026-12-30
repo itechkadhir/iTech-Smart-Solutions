@@ -73,3 +73,21 @@ export function reportAmounts(charges, includeGST, advanceAmount) {
   if (base === null) return null
   return formatTotals(base, includeGST ? Math.round(base * 18 / 100) : null, advanceAmount)
 }
+
+export function unitAmounts(line) {
+  const { price, inclusive, sgst, cgst, tax118 } = line
+  const entered = parsePrice(price)
+  if (entered === null) return null
+  const rate = tax118 ? 118 : sgst + cgst
+  const scale = tax118 ? 10000 : 100
+  // Preserve the entered side exactly, including inclusive prices that round by a paisa.
+  const tax = Math.round(entered * rate / (inclusive ? scale + rate : scale))
+  const base = inclusive ? entered - tax : entered
+  const taxes = []
+  if (tax118) taxes.push(['Tax (1.18%)', tax])
+  // Round the combined rate once. Assign any odd paisa to SGST.
+  const state = cgst && sgst ? Math.ceil(tax / 2) : sgst ? tax : 0
+  if (sgst) taxes.push(['SGST (' + sgst + '%)', state])
+  if (cgst) taxes.push(['CGST (' + cgst + '%)', tax - state])
+  return { base, total: base + tax, taxes }
+}

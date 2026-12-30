@@ -6,31 +6,38 @@ import { catalogVersion, checkVersion, transaction } from '../recordVersions.js'
 const order = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
 const unsigned = value => Number.isInteger(value) && value >= 0 && value <= 4294967295
 
+function setCatalogVersion(row) {
+  if (!row.brand) delete row.brand
+  row.editVersion = catalogVersion(row)
+}
+
 export function registerCatalog(app, db, { check, read }) {
   app.get('/api/products', async (req, res) => {
     if (req.query.ticketDepartment !== undefined) {
       const department = catalogDepartment(req.query.ticketDepartment)
       check(department, 'Select a ticket department.')
       const [products] = await db.execute(
-        'SELECT id, name FROM products WHERE department = ? AND active = 1 AND deletedAt IS NULL ORDER BY displayOrder, name, id',
+        'SELECT id, name, brand FROM products WHERE department = ? AND active = 1 AND deletedAt IS NULL ORDER BY displayOrder, name, id',
         [department],
       )
+      for (const row of products) if (!row.brand) delete row.brand
       return res.json({ products })
     }
     const master = req.query.view === 'master'
     const [products] = await db.query(`
-      SELECT id, name
+      SELECT id, name, brand
         ${master ? ', description, displayOrder, active, createdAt, updatedAt, classificationCode, classificationType, department, productGroup' : ', department'}
       FROM products WHERE deletedAt IS NULL
         ${master ? '' : 'AND active = 1'}
       ORDER BY displayOrder, name, id
     `)
     if (master) {
-      for (const row of products) row.editVersion = catalogVersion(row)
+      products.forEach(setCatalogVersion)
     } else {
       const names = new Set()
       const repeated = new Set()
       for (const row of products) {
+        if (!row.brand) delete row.brand
         const name = row.name.toLowerCase()
         if (names.has(name)) repeated.add(name)
         names.add(name)
@@ -97,10 +104,10 @@ function registerMaster(app, db, { check, read }, service) {
       if (!ids.length) return page
       const keys = ids.map(row => row.id)
       const [rows] = await connection.query(`
-        SELECT id, name, description, displayOrder, active, createdAt, updatedAt, classificationCode, classificationType, department, productGroup
+        SELECT id, name, description, displayOrder, active, createdAt, updatedAt, classificationCode, classificationType, department, productGroup${service ? '' : ', brand'}
         FROM ?? WHERE deletedAt IS NULL AND id IN (?) ORDER BY FIELD(id, ?)
       `, [table, keys, keys])
-      for (const row of rows) row.editVersion = catalogVersion(row)
+      rows.forEach(setCatalogVersion)
       page.rows = rows
       return page
     })
@@ -137,6 +144,7 @@ function registerMaster(app, db, { check, read }, service) {
     check(name, 'Enter a name.')
     const editing = Boolean(req.params.id)
     const values = { name }
+    if (!service && data.brand !== undefined) values.brand = read(data, 'brand', 255)
     if (!editing || data.displayOrder !== undefined) {
       check(unsigned(data.displayOrder), 'Enter a whole display order of zero or more.')
       values.displayOrder = data.displayOrder

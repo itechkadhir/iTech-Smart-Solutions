@@ -133,7 +133,7 @@ function TicketQuotations({ selection, busy: working, error, onOutput, onClose, 
             <span>Current quotation</span><b>{accepted.number}</b><b>{quoteTotals(accepted).total}</b>
             <span>New quotation</span><b>{candidate.quote.number}</b><b>{quoteTotals(candidate.quote).total}</b>
           </div>
-          <p>The Service Report charges will be updated.</p>
+          <p>This replaces the Service Report charges, including any products added or edited in the report.</p>
           {failure && <p role="alert">{failure}</p>}
           <div className="actions">
             <button type="button" className="secondary" data-initial-focus disabled={busy}

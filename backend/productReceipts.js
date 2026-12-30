@@ -68,8 +68,9 @@ async function load(db, id, includePdf) {
   const [[profile]] = await db.execute('SELECT whatsapp FROM customers WHERE customer=? AND mobile=?', [key, mobile])
   const warranty = serviceLabel(ticket.requestType) === 'Warranty'
   const items = (products.length ? products : [{}]).map(p => ({
-    ...(warranty && { product: p.product, brand: p.brand, model: p.model }),
-    description: [p.brand, p.product, p.model, p.quantity > 1 && 'Qty ' + p.quantity,
+    ...(warranty && { product: p.product, model: p.model }),
+    brand: p.brand || '',
+    description: [p.product, p.model, p.quantity > 1 && 'Qty ' + p.quantity,
       serviceLabel(ticket.requestType) === 'On-Call Service' && p.problem].filter(Boolean).join(' · '),
     problem: (serviceLabel(ticket.requestType) !== 'On-Call Service' && p.problem) || ticket.issue,
     serial: p.serials?.join(', ') || '', accessories: '', condition: '',
@@ -97,6 +98,7 @@ function update(receipt, body) {
     }
     receipt.items = body.items.map(item => ({
       ...metadata(item?.description),
+      ...(item?.brand !== undefined && { brand: text(item.brand, 255, 'the brand name', false) }),
       description: text(item?.description, 3000, 'the product description'),
       problem: text(item?.problem, 5000, 'the reported problem'),
       serial: text(item?.serial, 1000, 'the serial number', false),

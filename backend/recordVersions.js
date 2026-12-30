@@ -16,6 +16,7 @@ export function catalogVersion(row) {
     row.classificationType,
     row.department,
     row.productGroup,
+    ...(row.brand ? [row.brand] : []),
     row.createdAt,
     row.updatedAt,
   ])

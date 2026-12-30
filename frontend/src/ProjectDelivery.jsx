@@ -1,3 +1,4 @@
+import { productDescription } from '../../shared/recordOptions.mjs'
 import { useState } from 'react'
 import { Box, CalendarDays, Check, ContactRound, Download, Eye, FileText, History, PenLine, Plus, Search, ShoppingCart, Truck, X } from 'lucide-react'
 import CustomerDialog from './CustomerDialog.jsx'
@@ -7,7 +8,7 @@ import { request } from './useRecords.js'
 import { useDiscardGuard } from './useDiscardGuard.js'
 import { currency } from './reportAmounts.js'
 
-const blank = () => ({ description: '', serial: '', hsn: '', ordered: '1', delivered: 0, quantity: '1', rate: '' })
+const blank = () => ({ brand: '', description: '', serial: '', hsn: '', ordered: '1', delivered: 0, quantity: '1', rate: '' })
 const amount = item => /^\d{1,10}(\.\d{1,2})?$/.test(item.rate) && /^[1-9]\d{0,5}$/.test(item.quantity)
   ? Math.round(Number(item.rate) * 100) * Number(item.quantity) : NaN
 const money = value => Number.isSafeInteger(value) ? currency.format(value / 100) : '—'
@@ -44,7 +45,7 @@ function currentDraft(d, progress) {
   return changed ? { ...d, items } : d
 }
 
-function ProductLines({ items, set, locked, available }) {
+function ProductLines({ items, set, locked, available, progress }) {
   const [pick, setPick] = useState(false)
   const total = items.reduce((n, p) => n + amount(p), 0)
   return <section className="dc-box dc-items">
@@ -60,7 +61,7 @@ function ProductLines({ items, set, locked, available }) {
       setPick(false)
     }}>
       <option value="" disabled>Choose product</option>
-      {available.map(p => <option key={p.line} value={p.line}>{p.description} · {left(p)} remaining</option>)}
+      {available.map(p => <option key={p.line} value={p.line}>{productDescription(p)} · {left(p)} remaining</option>)}
       <option value="manual">Enter manually</option>
     </select>}
     <div className="dc-item-head">{labels.map(label => <b key={label}>{label}</b>)}</div>
@@ -68,7 +69,7 @@ function ProductLines({ items, set, locked, available }) {
       const quoted = p.line && !p.line.startsWith('manual-')
       const input = (key, label, fixed = false) => fixed ? <span>{key === 'rate'
         ? Number(p.rate).toLocaleString('en-IN', { minimumFractionDigits: 2 }) : p[key]}</span> :
-        <input aria-label={label} disabled={locked} value={p[key]}
+        <input aria-label={label} disabled={locked} value={p[key] ?? ''} maxLength={key === 'brand' ? 255 : undefined}
           inputMode={key === 'rate' ? 'decimal' : ['ordered','quantity'].includes(key) ? 'numeric' : undefined}
           onChange={e => set(items.map((item, index) => i === index ? { ...item, [key]: e.target.value } : item))} />
       return <div key={i} className="dc-product" role="group" aria-label={'Product ' + (i + 1)}>
@@ -79,6 +80,7 @@ function ProductLines({ items, set, locked, available }) {
               <div key={labels[j]} data-label={labels[j]}>{element}</div>)}
         </div>
         <div className="dc-serial">
+          <label>Brand Name {input('brand', 'Brand Name', Boolean(p.line && progress.find(row => row.line === p.line)?.brand))}</label>
           <label>Serial numbers {input('serial', 'Serial numbers')}</label>
           {remaining(p) < 0 && <span role="alert">Exceeds remaining quantity</span>}
           {!locked && items.length > 1 && <button aria-label={'Remove product ' + (i + 1)}
@@ -204,7 +206,7 @@ export default function ProjectDelivery({ initial, path, history, onClose, readO
             {!locked && <button onClick={() => choose(quote?.id || '')}>Refresh products</button>}</p>}
         </section>
       </div>
-      <ProductLines items={d.items} locked={locked} available={available} set={items => patch({ items })} />
+      <ProductLines items={d.items} locked={locked} available={available} progress={initial.progress} set={items => patch({ items })} />
       <section className="dc-box">
         <h3><ShoppingCart />Handover details</h3>
         <div className="dc-fields dc-four">

@@ -15,6 +15,7 @@ async function quotations(db, ticket) {
     const q = decode(row.details)
     const items = q.items.map((item, index) => ({
       line: row.id + '/' + (item.id || index),
+      ...(item.brand && { brand: item.brand }),
       description: [item.name, item.description].filter(Boolean).join(' · '),
       ordered: Number(item.quantity), rate: Number(item.price).toFixed(2), hsn: '', serial: '',
     }))
@@ -30,7 +31,7 @@ function progress(rows, quotes) {
     for (const item of row.items) {
       if (!totals.has(item.line)) {
         totals.set(item.line, { line: item.line, quoteId: row.quoteId, quotation: row.quotation,
-          description: item.description, ordered: item.ordered, delivered: 0, rate: item.rate, hsn: item.hsn })
+          brand: item.brand, description: item.description, ordered: item.ordered, delivered: 0, rate: item.rate, hsn: item.hsn })
       }
       totals.get(item.line).delivered += Number(item.quantity)
     }
@@ -55,6 +56,7 @@ function quantities(d, input, totals, quote, signing) {
       ? source.line : manualKey(p.description, d.quoteId)
     const plan = totals.get(line)
     const quoted = !line.startsWith('manual-')
+    if (plan?.brand) check(plan.brand === p.brand, stale, 409)
     if (quoted) {
       check(quote?.items.some(item => item.line === line) && plan?.quoteId === quote.id && plan.description === p.description &&
         plan.rate === p.rate, stale, 409)

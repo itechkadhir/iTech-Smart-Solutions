@@ -108,6 +108,9 @@ function MasterForm({ catalog, choices, record, onClose, onSaved }) {
                 defaultValue={record.name}
               />
             </label>
+            {!service && <label className="full">Brand Name
+              <input name="brand" maxLength={255} defaultValue={record.brand ?? ''} />
+            </label>}
             <label className={service ? 'full' : undefined}>Department
               <span className="master-choice">
                 <input required name="department" list="product-departments" placeholder="Select department"
@@ -203,6 +206,7 @@ function ProductView({ catalog, item, onClose }) {
         <ProductSection icon={icon} title={title + ' details'}>
           <dl>
             <div><dt>Department</dt><dd>{item.department || '—'}</dd></div>
+            {!service && item.brand && <div><dt>Brand Name</dt><dd>{item.brand}</dd></div>}
             {!service && <div><dt>Group</dt><dd>{item.productGroup || '—'}</dd></div>}
           </dl>
           {item.description && <dl><div><dt>Description</dt><dd>{item.description}</dd></div></dl>}

@@ -1,3 +1,4 @@
+import { productDescription } from '../shared/recordOptions.mjs'
 import { letterhead, wrapIdentifiers } from '../frontend/src/reportDefinition.js'
 import { amountInWords } from '../frontend/src/reportAmounts.js'
 import { renderReceipt } from './signing/pdf.js'
@@ -49,7 +50,7 @@ function products(d) {
     : ['S.No.', 'Product Description', 'Serial Number', 'Qty', 'Accessories Returned']
   const body = [header.map((text) => ({ text, bold: true, alignment: 'center' }))]
   d.items.forEach((p, i) => {
-    const description = p.description + (d.sale && p.serial ? '\nS/N: ' + p.serial : '')
+    const description = productDescription(p) + (d.sale && p.serial ? '\nS/N: ' + p.serial : '')
     const values = d.sale
       ? [
           { ...centered(p.hsn), wordBreak: 'break-all' },

@@ -16,7 +16,7 @@ import './ServiceReport.css'
 import { amcTotals, period, categories, renewalKey } from '../../shared/amc.mjs'
 const roles = { customer: 'Customer', authorized: 'Authorized signatory' }
 const dialog = { icon: FileText, className: 'service-report amc-contract' }
-const blank = { description: '', serial: '', quantity: '1', hsn: '', rate: '', model: '' }
+const blank = { brand: '', description: '', serial: '', quantity: '1', hsn: '', rate: '', model: '' }
 
 function initialDraft({ contract: d, previousExpiry }) {
   if (d.number) return d
@@ -237,7 +237,8 @@ function Editor({ initial, path, onClose, initialRole, initialSeal, onChanged, e
   function field(key, label, type = 'text', index) {
     const item = index === undefined ? d : d.items[index]
     const props = {
-      value: item[key],
+      value: item[key] ?? '',
+        maxLength: key === 'brand' ? 255 : undefined,
       disabled: busy || locked,
       onChange: (event) => {
         const updated = { ...item, [key]: event.target.value }
@@ -329,6 +330,7 @@ function Editor({ initial, path, onClose, initialRole, initialSeal, onChanged, e
           <section key={i}>
             <h3>Product {i + 1}</h3>
             <div className="report-grid">
+              {field('brand', 'Brand Name', 'text', i)}
               {field('description', 'Description', 'area', i)}
               {field('model', 'Model number', 'text', i)}
               {field('serial', 'Serial number', 'text', i)}

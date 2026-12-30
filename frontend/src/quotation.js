@@ -1,5 +1,4 @@
-import { unitAmounts } from './reportPricing.js'
-import { currency, formatTotals, parsePrice } from './reportAmounts.js'
+import { unitAmounts, currency, formatTotals, parsePrice } from './reportAmounts.js'
 import { pricingVersion, reverseAmounts } from '../../shared/quotationPricing.mjs'
 
 export const company = [

@@ -225,28 +225,73 @@ for (const requestType of ['Service request', 'Project']) await stage(async ({ a
       await page.setViewportSize({ width, height: 900 })
       assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
     }
-    await panel.getByRole('button', { name: 'Edit HP Display' }).click()
-    const editor = page.locator('dialog.quotation-editor')
+    const priorIssues = await ok(await post('quotations/revisions', { id }))
+    const beforeReport = await state()
+    const editor = panel.locator('.report-product-editor')
+    const editDisplay = panel.getByRole('button', { name: 'Edit HP Display' })
+    await editDisplay.click()
     await editor.waitFor()
-    assert.equal(await editor.getByLabel('Quotation no.').inputValue(), 'QT-001-R2')
+    assert.equal(await editor.getByLabel('Unit price (₹)', { exact: true }).inputValue(), '4500')
     await editor.getByText('Cancel', { exact: true }).click()
-    await panel.getByText('Add Product').click()
-    await editor.waitFor()
-    assert.equal(await editor.locator('.quote-item').count(), 3)
-    const added = editor.locator('.quote-item').last()
-    await added.getByRole('combobox', { name: 'Product name' }).fill('New sample product')
-    await added.getByLabel(/Unit price/).fill('100')
-    await editor.getByText('Save Quotation', { exact: true }).click()
-    await panel.getByText(/QT-001-R2 saved/).waitFor()
-    const draft = await ok(await post('quotations/revisions', { id }))
-    assert.equal(draft.quote.discount, original.discount)
-    assert.deepEqual(draft.quote.items.map(item => [item.name, item.price]),
-      [['Display', '4500'], ['Cable', '100.01'], ['New sample product', '100']])
-    assert.equal((await state()).report.acceptedQuote.number, original.number)
-    await panel.getByText('Add Product').click()
-    await editor.waitFor()
-    assert.equal(await editor.locator('.quote-item').count(), 4)
-    await editor.getByText('Cancel', { exact: true }).click()
+    assert.deepEqual(await state(), beforeReport)
+    await panel.getByRole('button', { name: 'Add Product' }).click()
+    assert.ok(await editor.getByText('Add to Report').isDisabled())
+    await editor.getByLabel('Brand Name').fill('Belkin')
+    await editor.getByRole('combobox', { name: 'Product Name' }).fill('HDMI cable')
+    await editor.getByLabel('Unit price incl. tax (₹)').fill('354')
+    assert.equal(await editor.getByLabel('Unit price (₹)', { exact: true }).inputValue(), '300.00')
+    await editor.getByLabel('Quantity').fill('2')
+    await editor.getByText('Product total ₹708.00').waitFor()
+    for (const width of [360, 1440]) {
+      await page.setViewportSize({ width, height: 1020 })
+      await editor.scrollIntoViewIfNeeded()
+      assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+      if (process.env.ITECH_VERSION_PREVIEW) await page.screenshot({ path: process.env.ITECH_VERSION_PREVIEW + 'Product' + width + '.png' })
+    }
+    await editor.getByText('Add to Report').click()
+    await editDisplay.click()
+    assert.equal(await editor.getByLabel('Brand Name').inputValue(), 'HP')
+    assert.equal(await editor.getByRole('combobox', { name: 'Product Name' }).inputValue(), 'Display')
+    await editor.getByRole('combobox', { name: 'Product Name' }).fill('replacement display')
+    await editor.getByLabel('Unit price (₹)', { exact: true }).fill('4200')
+    await editor.getByText('Update Product').click()
+    assert.equal(await page.locator('dialog.quotation-editor').count(), 0)
+    await page.getByRole('button', { name: 'Save Report', exact: true }).click()
+    await page.getByText('Report saved', { exact: true }).waitFor()
+    const changed = await state()
+    assert.deepEqual(changed.report.acceptedQuote, beforeReport.report.acceptedQuote)
+    assert.deepEqual(await ok(await post('quotations/revisions', { id })), priorIssues)
+    assert.equal((await history()).total, 1)
+    const expected = quoteTotals({ ...original, items: [
+      { ...original.items[0], price: '4200' }, original.items[1],
+      { ...newItem(), name: 'HDMI cable', price: '354', quantity: '2', inclusive: true },
+    ] }, true)
+    const updated = pricedAmounts(changed.report, advance)
+    assert.equal(updated.base, '₹5,000.03')
+    assert.deepEqual(updated.taxes, expected.taxes)
+    assert.equal(updated.discount, '₹100.00')
+    assert.equal(updated.lines[0].name, 'HP replacement display')
+    assert.equal(updated.lines[2].quantity, 2)
+    const [[source]] = await admin.execute('SELECT * FROM tickets WHERE id=?', [ticketId])
+    const review = snapshotOf({ ...source, details: changed.report }).snapshot
+    const pdfTask = getDocument({ data: new Uint8Array((await preparePdf(review)).pdf), verbosity: 0 })
+    const reportPdf = await pdfTask.promise
+    const reportText = (await (await reportPdf.getPage(1)).getTextContent()).items.map(item => item.str).join(' ')
+    assert.match(reportText, /Belkin HDMI cable/)
+    assert.match(reportText, /HP replacement display/)
+    await pdfTask.destroy()
+    await page.reload()
+    await page.getByLabel('Actions for ticket ' + ticketId, { exact: true }).first().click()
+    await page.getByText('View Tickets', { exact: true }).filter({ visible: true }).first().click()
+    await page.getByRole('button', { name: 'Service Report', exact: true }).first().click()
+    await panel.getByText('Belkin HDMI cable', { exact: true }).waitFor()
+    await panel.getByText('HP replacement display', { exact: true }).waitFor()
+    await panel.getByText('Total amount ' + updated.total, { exact: true }).waitFor()
+    console.log('PASS direct report add/edit, cancellation, reload, GST, discount, PDF, unchanged quotation')
+    // Create a separate draft explicitly to exercise subsequent changes of accepted quotation.
+    const next = { ...original, number: 'QT-001-R2', signature: undefined,
+      items: [...original.items, { ...newItem(), name: 'New sample product', price: '100' }] }
+    await ok(await post('quotations', { quote: next, revision: priorIssues.revision, revise: true }))
     await page.goto(origin + '/#quotation')
     await page.reload()
     await openView()
@@ -288,6 +333,7 @@ for (const requestType of ['Service request', 'Project']) await stage(async ({ a
   assert.equal(other.quote.response, 'Superseded')
   console.log('PASS intermediate revision and one active acceptance across separate quotations')
   const latest = await state()
+  assert.equal(latest.report.reportProducts, undefined)
   assert.equal(latest.report.acceptedQuote.number, 'QT-001-R2')
   assert.equal(latest.report.acceptedQuote.lines.at(-1).name, 'New sample product')
   assert.equal((await history()).total, 1)
@@ -308,9 +354,14 @@ for (const requestType of ['Service request', 'Project']) await stage(async ({ a
   assert.match(text, /Discount/)
   assert.match(text, /New sample product/)
   await task.destroy()
-  const signed = await ok(await post(reportPath, { report: latest.report, version: latest.version, snapshot,
+  const reportToSign = { ...latest.report, reportProducts: first.report.reportProducts }
+  const signedView = snapshotOf({ ...ticket, details: reportToSign }).snapshot
+  const signed = await ok(await post(reportPath, { report: reportToSign, version: latest.version, snapshot: signedView,
     role: 'engineer', input: signature }, 'PUT'))
+  assert.equal(signed.snapshot.amounts.lines.at(-1).name, 'Belkin HDMI cable')
   assert.ok(signed.signatures.engineer)
+  assert.equal((await post(reportPath, { version: signed.version,
+    report: latest.report }, 'PUT')).status, 409)
   quote.number = 'QT-001-R3'
   await ok(await post('quotations', { quote, revision: 12, revise: true }))
   await email(13)
@@ -321,7 +372,7 @@ for (const requestType of ['Service request', 'Project']) await stage(async ({ a
   assert.deepEqual(versions.earlier.filter(item => item.response === 'Accepted').map(item => item.number), ['QT-001-R2'])
   assert.deepEqual(await state(), signed)
   if (project) {
-    const completed = await ok(await post(reportPath, { report: signed.report, version: signed.version, snapshot,
+    const completed = await ok(await post(reportPath, { report: signed.report, version: signed.version, snapshot: signedView,
       role: 'customer', input: { name: 'Test Customer', strokes: signature.strokes } }, 'PUT'))
     assert.ok(completed.signatures.customer && completed.signatures.engineer)
     assert.deepEqual(await state(), completed)

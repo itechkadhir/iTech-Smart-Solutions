@@ -1,4 +1,4 @@
-import { recordPageSize, validOptions } from '../shared/recordOptions.mjs'
+import { productDescription, recordPageSize, validOptions } from '../shared/recordOptions.mjs'
 import { categories } from '../shared/amc.mjs'
 
 const orders = {
@@ -39,7 +39,7 @@ export async function searchContracts(db, body, check) {
   const args = [date, date]
   const where = []
   if (term.trim()) {
-    where.push('LOCATE(LOWER(?), LOWER(CONCAT_WS(CHAR(10),contractNo,name,products)))>0')
+    where.push('LOCATE(LOWER(?), LOWER(CONCAT_WS(CHAR(10),contractNo,name,products,brands)))>0')
     args.push(term.trim())
   }
   if (statuses.length) {
@@ -70,13 +70,15 @@ export async function searchContracts(db, body, check) {
   // Keep signature data and the signed PDF out of list reads.
   const [records] = await db.query(
     `
-    SELECT ticketId,contractNo,revision,name,products,category,startDate,expiry,status,COUNT(*) OVER() AS total
+    SELECT ticketId,contractNo,revision,name,items,category,startDate,expiry,status,COUNT(*) OVER() AS total
     FROM (
       SELECT contracts.*, CASE WHEN startDate>? THEN 'Upcoming' WHEN expiry<? THEN 'Expired' ELSE 'Active' END AS status
       FROM (
         SELECT ticketId,contractNo,revision,
           JSON_UNQUOTE(JSON_EXTRACT(details,'$.customer.name')) AS name,
           JSON_EXTRACT(details,'$.items[*].description') AS products,
+          JSON_EXTRACT(details,'$.items[*].brand') AS brands,
+          JSON_EXTRACT(details,'$.items') AS items,
           JSON_UNQUOTE(JSON_EXTRACT(details,'$.category')) AS category,
           JSON_UNQUOTE(JSON_EXTRACT(details,'$.type')) AS kind,
           JSON_UNQUOTE(JSON_EXTRACT(details,'$.start')) AS startDate,
@@ -93,9 +95,9 @@ export async function searchContracts(db, body, check) {
   )
   return {
     total: Number(records[0]?.total || 0),
-    rows: records.map(({ total, products, ...row }) => ({
+    rows: records.map(({ total, items, ...row }) => ({
       ...row,
-      products: Array.isArray(products) ? products : JSON.parse(products),
+      products: (Array.isArray(items) ? items : JSON.parse(items)).map(productDescription),
     })),
   }
 }

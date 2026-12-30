@@ -53,6 +53,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     await form.getByText('₹6,844.00').waitFor()
     if (process.env.AMC_SCREEN) await form.screenshot({ path: process.env.AMC_SCREEN })
     await form.getByText('Add product').click()
+    await field('Brand Name').last().fill('HP')
     await field('Description').last().fill('Printer')
     await field('Model number').last().fill('M100')
     await field('Serial number').last().fill('P100')

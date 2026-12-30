@@ -138,9 +138,11 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
   const printButton = useRef(null)
   const pricing = reportPricing(report, ticket.products)
   const amounts = pricedAmounts(report, ticket.advanceAmount)
+  const [productEditor, setProductEditor] = useState(null)
+  const blocked = Boolean(busy || productEditor)
   const dirty = report !== saved.report
   const initial = useRef(report)
-  const { close } = useDiscardGuard(onClose, dirty && report !== initial.current)
+  const { close } = useDiscardGuard(onClose, Boolean(productEditor) || (dirty && report !== initial.current))
   const snapshot = reportView(ticket, report, amounts)
   const signatures =
     !dirty && saved.signatures && JSON.stringify(snapshot) === JSON.stringify(saved.snapshot)
@@ -220,7 +222,7 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
   }
 
   async function runAction(action) {
-    if (!amounts || busy) return
+    if (!amounts || blocked) return
     if (
       notes &&
       action === 'save' &&
@@ -434,7 +436,9 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
             </h3>
             <div className="report-grid">
               {report.acceptedQuote ? (
-                <AcceptedCharges quote={report.acceptedQuote} amounts={amounts} ticketId={ticket.id} signed={Boolean(saved.signatures)} />
+                <AcceptedCharges report={report} ticket={ticket} amounts={amounts} signed={Boolean(saved.signatures)}
+                  busy={Boolean(busy)} editor={productEditor} setEditor={setProductEditor}
+                  onChange={items => updateField('reportProducts', items)} />
               ) : fullPricing ? (
                 <ReportCharges
                   pricing={pricing}
@@ -509,7 +513,7 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
                 report={report}
                 ink={engineerInk}
                 onSign={sign}
-                busy={Boolean(busy)}
+                busy={blocked}
                 valid={Boolean(amounts)}
               />
               <SignatureSection
@@ -520,7 +524,7 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
                 dirty={dirty}
                 ink={ink}
                 onPreview={() => runAction('preview')}
-                busy={Boolean(busy)}
+                busy={blocked}
               />
               {service && (
                 <p>Save Report stores the details for this ticket. Save PDF also downloads a copy.</p>
@@ -534,7 +538,7 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
           <p role="alert">{error}</p>
         ) : (
           <p role="status">
-            {receipt ? (
+            {productEditor ? 'Apply or cancel the product changes first.' : receipt ? (
               <>
                 <Info size={17} />
                 Both signatures are required on the Product Receipt.
@@ -563,7 +567,7 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
               onFocus={preparePdf}
               onPointerEnter={preparePdf}
               className="secondary"
-              disabled={!amounts || Boolean(busy)}
+              disabled={!amounts || blocked}
               onClick={() => runAction('print')}
             >
               <Printer size={17} aria-hidden="true" />
@@ -572,7 +576,7 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
             <button
               type="button"
               className="secondary"
-              disabled={!amounts || Boolean(busy)}
+              disabled={!amounts || blocked}
               onFocus={preparePdf}
               onPointerEnter={preparePdf}
               onClick={() => runAction('pdf')}
@@ -583,7 +587,7 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
           </>
         )}
         {service && (
-          <button type="button" className="secondary" disabled={Boolean(busy) || !ink || !engineerInk}
+          <button type="button" className="secondary" disabled={blocked || !ink || !engineerInk}
             title={ink && engineerInk ? 'Email the signed PDF' : 'Save both signatures to email the report'}
             onClick={() => setEmailOpen(true)}>
             <Mail size={17}/> Email Service Report
@@ -593,7 +597,7 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
           <button
             type="button"
             className="primary"
-            disabled={!receiptState.data || !amounts || Boolean(busy)}
+            disabled={!receiptState.data || !amounts || blocked}
             onClick={() => runAction('receipt')}
           >
             Open Product Receipt <ArrowRight size={17} />
@@ -602,7 +606,7 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
           <button
             type="button"
             className="primary"
-            disabled={!amounts || Boolean(busy) || !dirty}
+            disabled={!amounts || blocked || !dirty}
             onClick={() => runAction('save')}
           >
             <Save size={17} aria-hidden="true" />

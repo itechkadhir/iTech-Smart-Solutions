@@ -10,7 +10,7 @@ export function renewalKey(d) {
     clean(d.address), clean(d.gst), clean(d.receiver), d.category, d.start, d.expiry,
     Number(d.visits), Number(d.breakdowns),
     d.items.map(item => [
-      clean(item.description), clean(item.model), clean(item.serial), clean(item.hsn),
+      ...(clean(item.brand) ? [clean(item.brand)] : []), clean(item.description), clean(item.model), clean(item.serial), clean(item.hsn),
       Number(item.quantity), Math.round(Number(item.rate) * 100),
     ]),
   ])

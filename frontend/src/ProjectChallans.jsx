@@ -1,3 +1,4 @@
+import { productDescription } from '../../shared/recordOptions.mjs'
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -46,8 +47,8 @@ function Progress({ progress, quotes }) {
       {complete ? 'Full delivery' : count ? 'Partial delivery' : 'Awaiting delivery'}
     </span></h3>
     {progress.map(p => <div className="dc-track" key={p.line}>
-      <strong>{p.description}{quotes.length > 1 && p.quotation && ' · ' + p.quotation}</strong>
-      <progress value={p.delivered} max={p.ordered} aria-label={p.description} />
+      <strong>{productDescription(p)}{quotes.length > 1 && p.quotation && ' · ' + p.quotation}</strong>
+      <progress value={p.delivered} max={p.ordered} aria-label={productDescription(p)} />
       <span>{p.delivered} of {p.ordered} delivered</span>
       <span>{Math.max(0, p.ordered - p.delivered)} remaining</span>
     </div>)}
@@ -65,7 +66,7 @@ function Directory({ data, open, path, onClose }) {
   const term = query.trim().toLowerCase()
   const filtered = rows.filter(row =>
     (!options.statuses?.length || options.statuses.includes(row.status)) &&
-    [row.number, row.quotation, ...row.items.flatMap(p => [p.description, p.serial])]
+    [row.number, row.quotation, ...row.items.flatMap(p => [productDescription(p), p.serial])]
       .some(s => s.toLowerCase().includes(term)))
   if (options.sort === 'oldest') filtered.reverse()
   if (options.sort === 'status') filtered.sort((a, b) => a.status.localeCompare(b.status))
@@ -99,7 +100,7 @@ function Directory({ data, open, path, onClose }) {
             <article key={row.key}>
               <div><button className="dc-number" onClick={() => open(row.key, true)}>{row.number}</button></div>
               <div>{day.format(new Date(row.date))}</div>
-              <div>{row.items.map(p => p.description).join(', ')}</div>
+              <div>{row.items.map(productDescription).join(', ')}</div>
               <div data-label="Qty">{row.items.reduce((n, item) => n + Number(item.quantity), 0)}</div>
               <div data-label="Amount">{currency.format(row.total / 100)}</div>
               <div><span className="dc-pill" data-status={row.status}>{row.status === 'Signed' && <Check />}{row.status}</span></div>

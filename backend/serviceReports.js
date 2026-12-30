@@ -21,9 +21,9 @@ const textLimits = {
 // Staff-only notes stay with the call when it progresses to a different status.
 const callNotes = ['cancellationReason', 'escalationReason', 'nextSteps']
 
-function validLine(line, product = false) {
+function validLine(line, product = false, extra = false) {
   if (!line || typeof line !== 'object' || Array.isArray(line)) return false
-  if (Object.keys(line).length !== (product ? 8 : 5)) return false
+  if (Object.keys(line).length !== (product ? (extra && line.brand !== undefined ? 9 : 8) : 5)) return false
   const { price, inclusive, sgst, cgst, tax118 } = line
   if (typeof inclusive !== 'boolean' || typeof tax118 !== 'boolean') return false
   if (![0, 9, 18].includes(sgst) || ![0, 9, 18].includes(cgst)) return false
@@ -74,7 +74,9 @@ export function validateReport(report) {
       report.callStatus === serviceCallStatuses[1])) return 'Reopen the accepted project report.'
   if (report?.acceptedQuote !== undefined && (!report.acceptedQuote || !usesServiceReportTerms(report) ||
       prices !== undefined || report.includeGST || report.charges !== '')) return 'Reopen the linked service report.'
-  const optional = ['acceptedQuote','pricing','rating','time','whatsapp','callStatus','serviceReportVersion','warrantyVersion','amc', ...callNotes].filter(key => report?.[key] !== undefined).length
+  if (report?.reportProducts !== undefined && (!report.acceptedQuote || !pricedAmounts(report) ||
+      Buffer.byteLength(JSON.stringify(report)) >= 220000)) return 'Check the report products, prices, taxes and discount.'
+  const optional = ['reportProducts','acceptedQuote','pricing','rating','time','whatsapp','callStatus','serviceReportVersion','warrantyVersion','amc', ...callNotes].filter(key => report?.[key] !== undefined).length
   if (
     typeof report?.includeGST !== 'boolean' ||
     Object.keys(report).length !== Object.keys(textLimits).length + 1 + optional
@@ -103,7 +105,7 @@ export function validateReport(report) {
     const extras = pricing?.extraProducts
     if (extras !== undefined && (
       !Array.isArray(extras) ||
-      !extras.every(line => validLine(line, true) && validReportProduct(line) && !line.tax118) ||
+      !extras.every(line => validLine(line, true, true) && validReportProduct(line) && !line.tax118) ||
       new Set(extras.map(line => line.id)).size !== extras.length
     )) return 'Check the added product names, quantities, prices and taxes.'
 

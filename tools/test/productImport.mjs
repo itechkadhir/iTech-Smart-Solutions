@@ -144,6 +144,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
       }
     }
     await checkProductForm('Add Product')
+    await form.getByLabel('Brand Name').fill('Demo Brand')
     await form.locator('[name=name]').fill('Sample')
     await form.locator('[name=department]').fill('IT')
     await form.locator('[name=classificationType]').selectOption('SAC')
@@ -151,6 +152,7 @@ await stage(async ({ admin, host, serve, hostPool }) => {
     await button('Add product').click()
     await menu('Sample · IT', 'Edit')
     await checkProductForm('Edit Product')
+    assert.equal(await form.getByLabel('Brand Name').inputValue(), 'Demo Brand')
     assert.equal(await form.locator('[name=classificationType]').inputValue(), 'SAC')
     assert.equal(await form.locator('[name=classificationCode]').inputValue(), '001234')
     await form.locator('[name=department]').fill('Retail')

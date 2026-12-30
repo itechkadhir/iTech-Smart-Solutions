@@ -63,7 +63,7 @@ function ProductRow({ onCallEntry, addProduct, line, index, required, warranty, 
   const numbers = serials(line)
   const brand = (
     <label>
-      {onCallEntry ? 'Brand Name' : 'Brand'}
+      Brand Name
       <input
         maxLength={255}
         value={line.brand}
@@ -92,6 +92,7 @@ function ProductRow({ onCallEntry, addProduct, line, index, required, warranty, 
     change({
       productId: item?.id ?? null,
       product: item?.name ?? text,
+      brand: line.brand || item?.brand || '',
       historical: false,
     })
   }
