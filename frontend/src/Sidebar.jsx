@@ -1,4 +1,5 @@
 import { BookUser, CalendarDays, ClipboardCheck, FileText, LayoutDashboard, ListChecks, Package, Tickets } from 'lucide-react'
+import logo from './assets/itech-smart.png'
 import LayoutGrip, { useLayoutOrder } from './LayoutGrip.jsx'
 
 const links = {
@@ -21,8 +22,7 @@ export default function Sidebar({ navigation, page, onNavigate, showTasks = fals
   return (
     <div className="sidebar">
       <div className="brand">
-        <img src="/mark.svg" alt="" width="36" height="36" />
-        iTech
+        <img src={logo} alt="iTech SMART" width="145" height="55" />
         {children}
       </div>
 

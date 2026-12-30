@@ -61,10 +61,16 @@ body {
   gap: 11px;
   padding: 0 25px;
   height: var(--bar-height);
-  font-size: calc(26px * var(--ui-text-scale));
-  font-weight: 720;
-  letter-spacing: -1px;
   border-bottom: 1px solid #ffffff1a;
+}
+
+.brand img {
+  min-width: 0;
+  height: auto;
+  margin-inline: auto;
+  padding: 4px 8px;
+  background: white;
+  border-radius: 7px;
 }
 
 nav {
@@ -111,7 +117,6 @@ nav svg {
 }
 
 .desktop-sidebar .sidebar { width: 222px; }
-.desktop-sidebar .brand { padding-left: 36px; }
 .desktop-sidebar nav { padding: 24px 14px; }
 .desktop-sidebar nav a { min-height: 49px; }
 .desktop-sidebar .waves { transform: scaleX(-1); }
@@ -218,10 +223,6 @@ h1 {
 
 dialog::backdrop {
   background: #001e1990;
-}
-
-.brand button {
-  margin-left: auto;
 }
 
 .mobile-toggle {
