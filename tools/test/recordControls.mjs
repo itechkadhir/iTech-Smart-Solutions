@@ -233,6 +233,23 @@ export async function checkViews(browser, origin) {
   assert.deepEqual(await tickets.locator('.ticket-columns span').allTextContents(), [
     'Ticket Number', 'Customer', 'Issue', 'Date & time', 'Priority', 'Status', 'Customer approval', 'Actions',
   ])
+  // Header text alone cannot catch a swapped approval/status cell or a
+  // missing action on a subsequent row. Check all eight columns in order.
+  const columns = [
+    '.row-meta', '.ticket-person', '.ticket-issue', 'time',
+    '.ticket-priority', '.ticket-state', '.row-approval', '.customer-menu',
+  ]
+  const visibleRows = tickets.locator('.ticket-rows article')
+  assert.equal(await visibleRows.count(), 10)
+  for (const row of await visibleRows.all()) {
+    assert.ok(await row.evaluate((element, selectors) => {
+      const cells = [...element.children]
+      return cells.length === selectors.length &&
+        cells.every((cell, index) => cell.matches(selectors[index]) && cell.getClientRects().length)
+    }, columns), 'Ticket cells must match the heading order')
+    const id = await row.locator('.row-meta').innerText()
+    await row.getByRole('button', { name: 'Actions for ticket ' + id, exact: true }).waitFor()
+  }
   assert.equal(await tickets.locator('.row-approval-value').first().innerText(), 'Not approved')
   await widths('ticket-list', tickets)
   await page.getByRole('searchbox', { name: 'Search ticket history' }).fill('Sample')

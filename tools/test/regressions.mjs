@@ -177,9 +177,21 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
     assert.ok(last.rows.every(row => row.customerApproval === state))
     const keys = await search('', { ...params, sort: 'oldest', expanded: true })
     assert.deepEqual(keys.slice(60), last.rows.map(row => row.id))
-    const page = await search('', { ...params, sort: 'oldest', paged: true })
-    assert.equal(page.total, 75)
-    assert.deepEqual(page.rows.map(row => row.id), keys.slice(0, 10))
+    // Compare every cursor page with the seeded records, independently of
+    // both the filtered count and the server's expanded key list.
+    const expected = rows.filter((_, i) => i % 2 === Number(state === 'approved')).map(row => row[0])
+    assert.deepEqual(keys, expected)
+    let before = null
+    for (let offset = 0; offset < expected.length; offset += 10) {
+      const page = await search('', { ...params, sort: 'oldest', paged: true, before })
+      if (offset === 0) assert.equal(page.total, expected.length)
+      assert.deepEqual(page.rows.map(row => row.id), expected.slice(offset, offset + 10))
+      assert.ok(page.rows.every(row => row.customerApproval === state))
+      assert.doesNotMatch(JSON.stringify(page.rows), /strokes|tokenHash|creationSignature|originalAcknowledgement/i)
+      before = page.next
+      if (offset + 10 < expected.length) assert.ok(before)
+      else assert.equal(before, null)
+    }
   }
   assert.equal((await search('ID149', { ...approved, priorities: ['Normal'], statuses: ['Completed'] })).total, 1)
   assert.equal((await search('ID149', unsigned)).total, 0)
@@ -238,8 +250,12 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
     await selectApproval('Approved')
     await page.getByText('1–10 of 75 tickets', { exact: true }).waitFor()
     assert.deepEqual(await historyRows.locator('.row-approval-value').allTextContents(), Array(10).fill('Approved'))
+    const approvedIds = await historyRows.locator('article .row-meta').allTextContents()
     await page.keyboard.press('Escape')
     await page.getByLabel('Grid view', { exact: true }).click()
+    assert.equal(await historyRows.locator('.ticket-columns').count(), 0)
+    assert.deepEqual(await historyRows.locator('article .row-meta').allTextContents(), approvedIds)
+    assert.deepEqual(await historyRows.locator('.row-approval-value').allTextContents(), Array(10).fill('Approved'))
     await page.getByLabel('Page 8', { exact: true }).click()
     await page.getByText('71–75 of 75 tickets', { exact: true }).waitFor()
     await historyRows.locator('.row-approval-value').nth(4).waitFor()
@@ -261,6 +277,10 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
     await page.keyboard.press('Escape')
     await page.setViewportSize({ width: 1280, height: 800 })
     await page.getByLabel('List view', { exact: true }).click()
+    await historyRows.locator('.ticket-columns').waitFor()
+    const reset = await historyRows.locator('.row-approval-value').allTextContents()
+    assert.equal(reset.filter(label => label === 'Approved').length, 5)
+    assert.equal(reset.filter(label => label === 'Not approved').length, 5)
     console.log('PASS approval filter list, grid, mobile menu, both selections, last page and reset')
     await page.getByRole('button', { name: 'New Ticket' }).click()
     const jobNumber = page.getByLabel('Ticket Number', { exact: true })
