@@ -59,6 +59,16 @@ export async function grantServices(db, database, account) {
   await db.query("GRANT SELECT, INSERT, UPDATE ON ??.service_catalog TO ?@'127.0.0.1'", [database, account])
 }
 
+// Both tabs use the same page order. Include id before the extra search
+// columns so equal names retain their original order across page boundaries.
+export async function ensureCatalogSearchIndexes(db) {
+  for (const table of ['products', 'service_catalog']) {
+    await db.query(`ALTER TABLE ?? ADD INDEX IF NOT EXISTS catalog_page
+      (deletedAt, displayOrder, name, id, classificationCode, department),
+      ALGORITHM=INPLACE, LOCK=NONE`, [table])
+  }
+}
+
 export async function migrateProducts(db) {
   await checkCatalog(db)
   for (const sql of file('./schema.sql').split(';')) {
@@ -67,6 +77,7 @@ export async function migrateProducts(db) {
   await db.query(file('./hsn.sql'))
   await db.query(file('./departments.sql'))
   await createServiceCatalog(db)
+  await ensureCatalogSearchIndexes(db)
   await db.beginTransaction()
   try {
     await seed(db)

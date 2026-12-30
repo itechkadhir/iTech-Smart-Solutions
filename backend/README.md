@@ -3,6 +3,22 @@
 Use Node.js 24 and start MySQL in the XAMPP control panel. Apache is optional.
 This setup uses XAMPP MariaDB on 127.0.0.1 port 3306.
 
+## Master Data search
+
+Use MariaDB 10.11 for the tested natural name ordering with `NATURAL_SORT_KEY`
+and the UCA 14 collation. Setup adds the `catalog_page` index to both
+`products` and `service_catalog`. For an existing installation, back up first
+and use only `ensureCatalogSearchIndexes` from `products/migration.js` with
+an administrator connection to the intended database. It requests online
+index creation without reseeding either catalog. The search works without
+the index, but large catalogs can take longer to page.
+
+From the project root, `npm.cmd --prefix tools run test:p4c` compares both
+tabs to the original search rules and measures six queries over 50,000
+synthetic products. It uses a disposable database. The timings exclude
+browser and network latency. Substring searches and exact counts still
+inspect matching catalog data in MariaDB.
+
 ## First setup on another machine
 
 Run these commands in PowerShell from the project root.

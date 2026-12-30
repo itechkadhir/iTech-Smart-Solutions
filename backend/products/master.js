@@ -2,6 +2,7 @@ import { recordPageSize } from '../../shared/recordOptions.mjs'
 import { importProducts, productFields } from './import.js'
 import { catalogVersion, checkVersion, transaction } from '../recordVersions.js'
 
+const order = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
 const unsigned = value => Number.isInteger(value) && value >= 0 && value <= 4294967295
 
 export function registerCatalog(app, db, { check, read }) {
@@ -39,39 +40,61 @@ function registerMaster(app, db, { check, read }, service) {
   const path = service ? '/api/services' : '/api/products'
   const table = service ? 'service_catalog' : 'products'
   const label = service ? 'service' : 'product'
-  // Keep the same natural name order as the editor, including numeric model names.
-  const order = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
   app.post(path + '/search', async (req, res) => {
     const { term, descending, batch, department = '', catalogOrder = false } = req.body ?? {}
     check(typeof department === 'string' && typeof catalogOrder === 'boolean', 'Invalid product filter.')
     check(typeof term === 'string' && typeof descending === 'boolean' && unsigned(batch) && batch > 0,
       'Invalid product search.')
-    const [index] = await db.query(`
-      SELECT id, name, department, classificationCode FROM ??
-      WHERE deletedAt IS NULL ORDER BY displayOrder, name, id
-    `, [table])
-    const counts = {}
-    if (req.body.includeCounts === true) {
-      const [[{ other }]] = await db.query('SELECT COUNT(*) AS other FROM ?? WHERE deletedAt IS NULL',
-        [service ? 'products' : 'service_catalog'])
-      counts.products = service ? other : index.length
-      counts.services = service ? index.length : other
-    }
-    const departments = [...new Set(index.map(item => item.department).filter(Boolean))].sort(order.compare)
-    const matches = index.filter(item => (!department || item.department === department) &&
-      (item.name.toLowerCase().includes(term) || item.classificationCode?.includes(term)),
-    )
-    if (!catalogOrder) matches.sort((a, b) => order.compare(a.name, b.name) * (descending ? -1 : 1))
-    const ids = matches.slice((batch - 1) * recordPageSize, batch * recordPageSize).map(item => item.id)
-    const result = { total: matches.length, departments, ...counts }
-    if (!ids.length) return res.json({ rows: [], ...result })
-    const [rows] = await db.query(`
-      SELECT id, name, description, displayOrder, active, createdAt, updatedAt, classificationCode, classificationType, department, productGroup
-      FROM ?? WHERE deletedAt IS NULL AND id IN (?)
-    `, [table, ids])
-    rows.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id))
-    for (const row of rows) row.editVersion = catalogVersion(row)
-    res.json({ rows, ...result })
+
+    // Keep the department menu and tab counts independent of the page filter.
+    // Binary LOCATE treats %, _ and backslashes literally and preserves accents.
+    const match = term
+      ? '(LOCATE(BINARY ?, BINARY LOWER(name)) > 0 OR LOCATE(BINARY ?, BINARY classificationCode) > 0)'
+      : ''
+    const terms = term ? [term, term] : []
+    const offset = (batch - 1) * recordPageSize
+    const result = await transaction(db, async connection => {
+      const [groups] = await connection.query(`
+        SELECT MIN(department) AS department, COUNT(*) AS size
+          ${match ? ', COUNT(CASE WHEN ' + match + ' THEN 1 END) AS matches' : ''}
+        FROM ?? WHERE deletedAt IS NULL
+        GROUP BY BINARY department ORDER BY MIN(displayOrder)
+      `, [...terms, table])
+      const departments = groups.map(group => group.department).filter(Boolean).sort(order.compare)
+      const page = { rows: [], total: 0, departments }
+      for (const group of groups) {
+        if (!department || group.department === department) page.total += group.matches ?? group.size
+      }
+      if (req.body.includeCounts === true) {
+        const other = service ? 'products' : 'service_catalog'
+        const [[{ size }]] = await connection.query(
+          'SELECT COUNT(*) AS size FROM ?? WHERE deletedAt IS NULL', [other])
+        page[label + 's'] = groups.reduce((sum, group) => sum + group.size, 0)
+        page[service ? 'products' : 'services'] = size
+      }
+      if (offset >= page.total) return page
+
+      // Limit the covering index scan before loading descriptions and version
+      // fields. The original catalog order breaks ties in both sort directions.
+      const sort = catalogOrder ? '' :
+        'NATURAL_SORT_KEY(name) COLLATE uca1400_ai_ci ' + (descending ? 'DESC' : 'ASC') + ', '
+      const [ids] = await connection.query(`
+        SELECT id FROM ?? WHERE deletedAt IS NULL
+          ${department ? 'AND BINARY department = BINARY ?' : ''}
+          ${match ? 'AND ' + match : ''}
+        ORDER BY ${sort}displayOrder, name, id LIMIT ? OFFSET ?
+      `, [table, ...(department ? [department] : []), ...terms, recordPageSize, offset])
+      if (!ids.length) return page
+      const keys = ids.map(row => row.id)
+      const [rows] = await connection.query(`
+        SELECT id, name, description, displayOrder, active, createdAt, updatedAt, classificationCode, classificationType, department, productGroup
+        FROM ?? WHERE deletedAt IS NULL AND id IN (?) ORDER BY FIELD(id, ?)
+      `, [table, keys, keys])
+      for (const row of rows) row.editVersion = catalogVersion(row)
+      page.rows = rows
+      return page
+    })
+    res.json(result)
   })
 
   app.post(path + '/import', async (req, res) => {
