@@ -38,6 +38,11 @@ const taskChecks = [
   ['taskReliability'], ['calendarValidation'], ['dashboardMidnight'], ['taskStorage'],
   ['taskAccessibility'], ['p3'], ['ticketApproval'],
 ]
+const p5d = process.argv.includes('--p5d')
+const responsive = [
+  ['responsive'], ['taskAccessibility'], ['calendarValidation'], ['products'], ['ticketRequests'],
+  ['amcHistory'], ['quotationHistory'], ['signingTerms'], ['serviceReportPdf'], ['regressions'],
+]
 const p5c = process.argv.includes('--p5c')
 const documents = [
   ['ticketRequests'], ['ticketApproval'], ['emailJourney'], ['serviceReportPdf'], ['approvalProtection'],
@@ -54,7 +59,7 @@ const emailAndSigning = [
   ['warranty'], ['quotationEmail'], ['productReceipt'], ['amcReceipt'],
   ['reportEmail'], ['reportEmail', '--amc'], ['serviceCallWorkflow'],
 ]
-const suites = p5c ? documents : p5b ? emailAndSigning : p3e
+const suites = p5d ? responsive : p5c ? documents : p5b ? emailAndSigning : p3e
   ? [...new Map([...taskChecks, ...pricingAndImports, ...workflows]
       .map(args => [JSON.stringify(args), args])).values()]
   : p2c ? pricingAndImports : workflows
@@ -97,7 +102,7 @@ try {
       process.exitCode = 1
     }
   }
-  const label = p5c ? 'P5-C' : p5b ? 'P5-B' : p3e ? 'P3-E' : p2c ? 'P2-C' : localWorker ? 'Local Worker' : 'P8.6'
+  const label = p5d ? 'P5-D' : p5c ? 'P5-C' : p5b ? 'P5-B' : p3e ? 'P3-E' : p2c ? 'P2-C' : localWorker ? 'Local Worker' : 'P8.6'
   console.log(label + ' suites passed', suites.length - failures.length, 'of', suites.length)
   if (failures.length) {
     console.error('Failed suites', failures.join(', '))
