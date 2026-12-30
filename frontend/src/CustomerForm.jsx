@@ -17,10 +17,6 @@ export default function CustomerForm({ customer, onSaved, onClose }) {
     event.preventDefault()
     const form = event.currentTarget
     const details = Object.fromEntries(new FormData(form))
-    if (!Object.values(details).some((value) => value.trim())) {
-      setError('Enter at least one customer detail to save a record.')
-      return
-    }
 
     details.type = customerType
     setSaving(true)

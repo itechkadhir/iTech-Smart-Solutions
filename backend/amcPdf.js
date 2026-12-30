@@ -118,7 +118,7 @@ export async function amcPdf(d) {
   const { amounts, subtotal, tax, total } = amcTotals(d.items)
   const title = 'Annual Maintenance Contract (AMC)'
   const [hour, min] = d.time.split(':')
-  const clock =
+  const clock = !d.time ? '' :
     String(Number(hour) % 12 || 12).padStart(2, '0') +
     ':' +
     min +

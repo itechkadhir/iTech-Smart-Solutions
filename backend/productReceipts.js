@@ -90,7 +90,7 @@ function update(receipt, body) {
   if (action === 'save') {
     check(!receipt.customerInk && !receipt.engineerInk, 'Clear the signature before editing.', 409)
     check(Array.isArray(body.items) && body.items.length && body.items.length <= 50, 'Enter 1 to 50 products.')
-    receipt.engineer = text(body.engineer, 120, 'the service engineer name')
+    receipt.engineer = text(body.engineer, 120, 'the service engineer name', false)
     receipt.whatsapp = text(body.whatsapp, 50, 'the WhatsApp number', false)
     const metadata = description => {
       const original = receipt.warrantyVersion && receipt.items.find(item => item.description === description)
@@ -99,8 +99,8 @@ function update(receipt, body) {
     receipt.items = body.items.map(item => ({
       ...metadata(item?.description),
       ...(item?.brand !== undefined && { brand: text(item.brand, 255, 'the brand name', false) }),
-      description: text(item?.description, 3000, 'the product description'),
-      problem: text(item?.problem, 5000, 'the reported problem'),
+      description: text(item?.description, 3000, 'the product description', false),
+      problem: text(item?.problem, 5000, 'the reported problem', false),
       serial: text(item?.serial, 1000, 'the serial number', false),
       accessories: text(item?.accessories, 1000, 'the accessories', false),
       condition: text(item?.condition, 1000, 'the physical condition', false),
@@ -115,6 +115,7 @@ function update(receipt, body) {
     return
   }
   check(action === 'sign' && !receipt[key], 'Invalid signature request.')
+  check(role !== 'engineer' || receipt.engineer, 'Enter the service engineer name before signing.')
   check(body.consent === true, 'Confirm the receipt before signing.')
   const warranty = role === 'customer' && receipt.warrantyVersion
   if (warranty) check(warranty === warrantyVersion && body.warrantyVersion === warranty,

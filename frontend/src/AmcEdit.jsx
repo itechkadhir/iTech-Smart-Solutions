@@ -69,7 +69,7 @@ export default function AmcEdit({
       <div className="amc-party">
         <label>
           {label}
-          <input required maxLength={255} {...bind(key)} />
+          <input maxLength={255} {...bind(key)} />
         </label>
         <button type="button" className="secondary" disabled={!ready} onClick={() => sign(role)}>
           <PenLine size={16} />
@@ -115,7 +115,6 @@ export default function AmcEdit({
             </h3>
             <MobileDate day={d.date} onChange={(day) => update('date', day)} />
             <MobileTime
-              required
               time={d.time}
               initialTime={d.time}
               onChange={(time) => update('time', time)}
@@ -150,7 +149,6 @@ export default function AmcEdit({
               Address
               <textarea
                 aria-label="Address"
-                required
                 rows={2}
                 maxLength={6000}
                 {...bind('address')}
@@ -179,17 +177,16 @@ export default function AmcEdit({
             <Fixed label="AMC contract number" value={d.number} />
             <label data-display={amcDate(d.start)}>
               Start date
-              <input type="date" required min={minStart} {...bind('start')} />
+              <input type="date" min={minStart} {...bind('start')} />
             </label>
             <label data-display={amcDate(d.expiry)}>
               Expiry date
-              <input type="date" required min={d.start} {...bind('expiry')} />
+              <input type="date" min={d.start} {...bind('expiry')} />
             </label>
             <Fixed label="AMC period" value={period(d.start, d.expiry)} />
             <label>
               Preventive maintenance visits
               <input
-                required
                 inputMode="numeric"
                 pattern="[0-9]{1,5}"
                 maxLength={5}
@@ -199,7 +196,6 @@ export default function AmcEdit({
             <label>
               Breakdown calls
               <input
-                required
                 inputMode="numeric"
                 pattern="[0-9]{1,5}"
                 maxLength={5}

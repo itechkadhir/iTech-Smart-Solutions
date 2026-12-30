@@ -126,15 +126,15 @@ function Product({ item, index, products, update, remove }) {
         <label>Brand Name
           <input maxLength={255} value={item.brand ?? ''} onChange={e => update({ brand: e.target.value })} />
         </label>
-        <ProductSearch label="Product name" allowCustom required options={products} value={item.name}
+        <ProductSearch label="Product name" allowCustom options={products} value={item.name}
           onChange={(name, product) => update({ name, brand: item.brand || product?.brand || '', hsn: product?.hsn ?? '' })} />
         <label className={item.hsn ? '' : 'full'}>Description<input aria-label="Description" placeholder="Description or specification" maxLength={1000}
           value={item.description} onChange={e => update({ description: e.target.value })} /></label>
         {item.hsn && <label>HSN Code<input value={item.hsn} readOnly /></label>}
       </div>
-      <label>Qty<input type="number" required min="1" step="1" value={item.quantity}
+      <label>Qty<input type="number" min="1" step="1" value={item.quantity}
         onChange={e => changePricing({ quantity: e.target.value })} /></label>
-      <label>Unit price{item.inclusive && ' incl. tax'} (₹)<input inputMode="decimal" required placeholder="0.00" value={item.price}
+      <label>Unit price{item.inclusive && ' incl. tax'} (₹)<input inputMode="decimal" placeholder="0.00" value={item.price}
         onChange={e => update({ price: e.target.value, inclusiveAmount: undefined })} /></label>
       {tax('sgst')}
       {tax('cgst')}
@@ -280,7 +280,7 @@ export default function Quotation({ active, ticket, onClose, source, target }) {
           change({ ...(detach && unlink()), ...Object.fromEntries(customerFields.map(([key]) => [key, record?.[key] ?? ''])) })
         }} />
         {(draft.ticketId ? linkedFields : customerFields).map(([key, label]) => field(key, label, {
-          required: key === 'name', type: key === 'email' ? 'email' : 'text',
+          type: key === 'email' ? 'email' : 'text',
         }))}
       </section>
     )
@@ -290,10 +290,7 @@ export default function Quotation({ active, ticket, onClose, source, target }) {
     event.preventDefault()
     const action = event.nativeEvent.submitter?.value
     if (!action || busy || totals.error) return
-    if (![draft.name, draft.number, ...draft.items.map(item => item.name)].every(text => text.trim())) {
-      setError('Enter the customer name, quotation number and each product name.')
-      return
-    }
+    const number = draft.number.trim() || 'Q-' + draft.id.slice(0, 12).toUpperCase()
     if (action === 'save') {
       setBusy(true)
       setError('')
@@ -302,14 +299,14 @@ export default function Quotation({ active, ticket, onClose, source, target }) {
         await request('/quotations', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ quote: draft, revision, revise }),
+          body: JSON.stringify({ quote: { ...draft, number }, revision, revise }),
         })
-        if (ticket || source) return onClose(draft.number)
+        if (ticket || source) return onClose(number)
         setDraft(null)
         setOriginal(null)
         setRefresh(value => value + 1)
         setDirty(false)
-        setNotice('Quotation ' + draft.number + ' saved.')
+        setNotice('Quotation ' + number + ' saved.')
         window.scrollTo(0, 0)
       } catch (reason) {
         setError(reason.message)
@@ -340,9 +337,9 @@ export default function Quotation({ active, ticket, onClose, source, target }) {
               <section className="ticket-section quote-dates">
                 <h3 className="full"><CalendarDays size={18} /> Quotation details</h3>
                 <TicketSearch draft={draft} select={selectTicket} />
-                {field('number', 'Quotation no.', { required: true, maxLength: 80, readOnly: revise || Boolean(draft.series) })}
-                {field('date', 'Quotation date', { type: 'date', required: true })}
-                {field('valid', 'Valid until', { type: 'date', min: draft.date, required: true })}
+                {field('number', 'Quotation no.', { maxLength: 80, readOnly: revise || Boolean(draft.series) })}
+                {field('date', 'Quotation date', { type: 'date' })}
+                {field('valid', 'Valid until', { type: 'date', min: draft.date })}
               </section>
               {draft.ticketId && addressDetails()}
               <div className="create-body">

@@ -53,13 +53,13 @@ export function productPayload(lines) {
     ...(line.productId == null && !line.historical && { product: line.product.trim() }),
     brand: line.brand,
     model: line.model,
-    quantity: Number(line.quantity),
+    quantity: Number(line.quantity || 1),
     problem: line.problem,
     serials: serials(line),
   }))
 }
 
-function ProductRow({ onCallEntry, addProduct, line, index, required, warranty, manual, sales, showSerials, products, change, remove }) {
+function ProductRow({ onCallEntry, addProduct, line, index, warranty, manual, sales, showSerials, products, change, remove }) {
   const numbers = serials(line)
   const brand = (
     <label>
@@ -79,7 +79,6 @@ function ProductRow({ onCallEntry, addProduct, line, index, required, warranty, 
         min={showSerials ? 1 : Math.max(1, numbers.length)}
         max="4294967295"
         step="1"
-        required
         value={line.quantity}
         onChange={(event) => change({ quantity: event.target.value })}
       />
@@ -115,7 +114,6 @@ function ProductRow({ onCallEntry, addProduct, line, index, required, warranty, 
             <input
               maxLength={255}
               value={line.product}
-              required={required && !line.historical}
               onChange={event => selectProduct(event.target.value)}
             />
           </label>
@@ -127,7 +125,6 @@ function ProductRow({ onCallEntry, addProduct, line, index, required, warranty, 
             options={products}
             selected={Boolean(line.productId || line.historical)}
             value={line.product}
-            required={required && !line.historical}
             onChange={selectProduct}
           />
         )}
@@ -179,7 +176,7 @@ function ProductRow({ onCallEntry, addProduct, line, index, required, warranty, 
   )
 }
 
-export default function ProductDetails({ department, onCallEntry = false, visible, required, warranty, lines, setLines, manual, sales, showSerials }) {
+export default function ProductDetails({ department, onCallEntry = false, visible, warranty, lines, setLines, manual, sales, showSerials }) {
   const nextKey = useRef(lines.at(-1).key + 1)
   const path = department ? '/products?ticketDepartment=' + encodeURIComponent(department) : '/products'
   const { data, error, retry } = useRead(path, { enabled: Boolean(visible) && !manual })
@@ -224,7 +221,6 @@ export default function ProductDetails({ department, onCallEntry = false, visibl
           sales={sales}
           showSerials={showSerials}
           warranty={warranty}
-          required={required || lines.length > 1 || started(line)}
           products={products}
           change={(patch) =>
             setLines((rows) => rows.map((row) => (row === line ? { ...row, ...patch } : row)))

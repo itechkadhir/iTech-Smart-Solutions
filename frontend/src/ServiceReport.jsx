@@ -231,20 +231,6 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
 
   async function runAction(action) {
     if (!amounts || blocked) return
-    if (
-      notes &&
-      action === 'save' &&
-      (report.callStatus === cancelled
-        ? !report.cancellationReason?.trim()
-        : !report.escalationReason?.trim() || !report.nextSteps?.trim())
-    ) {
-      setError(
-        report.callStatus === cancelled
-          ? 'Enter the cancellation reason.'
-          : 'Enter the reason and next steps.',
-      )
-      return
-    }
     const startedAt = revision.current
     const print = action === 'print'
     const preview = action === 'preview'

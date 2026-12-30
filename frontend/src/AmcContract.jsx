@@ -142,7 +142,7 @@ function Editor({ initial, path, onClose, initialRole, initialSeal, onChanged, e
   const ready = d.number && !busy && !dirty
   const signable = validDates && !needsConfirmation && !saved.linked
   const canSave =
-    !busy && !locked && validDates && (needsConfirmation ? confirmed : !d.number || dirty)
+    !busy && !locked && !dateError && (needsConfirmation ? confirmed : !d.number || dirty)
   // The contract dialog must enter the browser's modal stack before the signature pad.
   useEffect(() => {
     if (
@@ -170,7 +170,7 @@ function Editor({ initial, path, onClose, initialRole, initialSeal, onChanged, e
     <RenewalConfirmation
       confirmed={confirmed}
       setConfirmed={setConfirmed}
-      disabled={busy || !validDates}
+      disabled={busy || Boolean(dateError)}
     />
   )
   async function submit(change) {

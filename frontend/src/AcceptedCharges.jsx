@@ -19,7 +19,7 @@ async function originalItems(quote, ticketId) {
     throw Error('The ticket or accepted quotation changed. Reopen the report.')
   }
   return approved.items.map(({ id, brand, name, description, quantity, price, inclusive, inclusiveAmount, sgst, cgst, igst }) => ({
-    id, brand: brand ?? '', name, description: description ?? '', quantity: Number(quantity),
+    id, brand: brand ?? '', name, description: description ?? '', quantity: quantity === '' ? '' : Number(quantity),
     price, inclusive: Boolean(inclusive), sgst, cgst, igst: igst ?? 0,
     ...(inclusiveAmount !== undefined && { inclusiveAmount }),
   }))
@@ -74,7 +74,7 @@ function ProductEditor({ editor, setEditor, preview, apply }) {
           <input maxLength={255} value={item.brand ?? ''} onChange={event => change({ brand: event.target.value })} />
         </label>
         <ProductSearch label="Product Name" options={data?.products ?? []} value={item.name}
-          onChange={(name, product) => change({ name, brand: item.brand || product?.brand || '' })} allowCustom required />
+          onChange={(name, product) => change({ name, brand: item.brand || product?.brand || '' })} allowCustom />
         <label>Quantity
           <input type="number" min="1" step="1" value={item.quantity}
             onChange={event => change({ quantity: event.target.value === '' ? '' : event.target.valueAsNumber })} />

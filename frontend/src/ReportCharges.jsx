@@ -70,7 +70,6 @@ function PriceLine({ line, onChange, options, onRemove }) {
               value={line.name}
               onChange={(name, product) => onChange({ ...line, name, brand: line.brand || product?.brand || '' })}
               allowCustom
-              required
             />
             <label>
               Quantity
@@ -79,7 +78,6 @@ function PriceLine({ line, onChange, options, onRemove }) {
                 min="1"
                 max="4294967295"
                 step="1"
-                required
                 value={line.quantity}
                 onChange={({ target }) => onChange({
                   ...line,
@@ -170,7 +168,7 @@ export default function ReportCharges({ pricing, amounts, onChange }) {
       ) : (
         <p role="alert" id="charges-error">
           {!extraProducts.every(validReportProduct)
-            ? 'Enter a product name and a positive whole quantity for each added product.'
+            ? 'Check the product details. Use positive whole numbers for quantities.'
             : 'Check that prices are non-negative, have up to two decimal places and fit the report total.'}
         </p>
       )}

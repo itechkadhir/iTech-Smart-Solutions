@@ -29,11 +29,11 @@ function validLine(line, product = false, extra = false) {
   if (![0, 9, 18].includes(sgst) || ![0, 9, 18].includes(cgst)) return false
   if (sgst + cgst > 18 || (tax118 && sgst + cgst !== 0)) return false
   if (price !== '' && parsePrice(price) === null) return false
-  return !product || (
-    Number.isSafeInteger(line.id) && line.id >= 0 &&
-    typeof line.name === 'string' && line.name.length > 0 && line.name.length <= 767 &&
+  if (!product) return true
+  if (!Number.isSafeInteger(line.id) || line.id < 0) return false
+  if (extra) return validReportProduct(line)
+  return typeof line.name === 'string' && line.name.length > 0 && line.name.length <= 767 &&
     Number.isSafeInteger(line.quantity) && line.quantity > 0 && line.quantity <= 4294967295
-  )
 }
 
 export function sameReportProducts(prices, products) {
@@ -105,7 +105,7 @@ export function validateReport(report) {
     const extras = pricing?.extraProducts
     if (extras !== undefined && (
       !Array.isArray(extras) ||
-      !extras.every(line => validLine(line, true, true) && validReportProduct(line) && !line.tax118) ||
+      !extras.every(line => validLine(line, true, true) && !line.tax118) ||
       new Set(extras.map(line => line.id)).size !== extras.length
     )) return 'Check the added product names, quantities, prices and taxes.'
 
@@ -118,7 +118,7 @@ export function validateReport(report) {
     }
   }
 
-  if (!['R. Kadhirvelan', 'other'].includes(engineer)) {
+  if (engineer && !['R. Kadhirvelan', 'other'].includes(engineer)) {
     return 'Choose a service engineer.'
   }
   return null

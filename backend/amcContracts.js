@@ -58,7 +58,7 @@ function draft(ticket, products, prior) {
 
 function edit(d, input) {
   check(!d.customerInk && !d.authorizedInk, 'Clear the first signature before editing.', 409)
-  const read = (key, max = 150, required = true) => text(input?.[key], max, key, required)
+  const read = (key, max = 150, required = false) => text(input?.[key], max, key, required)
   d.address = read('address', 6000)
   d.gst = read('gst', 100, false)
   d.receiver = read('receiver', 255)
@@ -68,19 +68,19 @@ function edit(d, input) {
   for (const key of ['date', 'start', 'expiry']) {
     const value = read(key, 10)
     check(
-      /^\d{4}-\d\d-\d\d$/.test(value) &&
+      !value || (/^\d{4}-\d\d-\d\d$/.test(value) &&
         Number.isFinite(Date.parse(value)) &&
-        new Date(value).toISOString().startsWith(value),
+        new Date(value).toISOString().startsWith(value)),
       'Check the AMC dates.',
     )
     d[key] = value
   }
-  check(d.expiry >= d.start, 'Expiry cannot precede the start date.')
+  check(!d.expiry || d.expiry >= d.start, 'Expiry cannot precede the start date.')
   d.time = read('time', 5)
-  check(/^([01]\d|2[0-3]):[0-5]\d$/.test(d.time), 'Check the contract time.')
+  check(!d.time || /^([01]\d|2[0-3]):[0-5]\d$/.test(d.time), 'Check the contract time.')
   for (const key of ['visits', 'breakdowns']) {
     d[key] = read(key, 5)
-    check(/^\d+$/.test(d[key]), 'Enter whole numbers for visits and calls.')
+    check(!d[key] || /^\d+$/.test(d[key]), 'Enter whole numbers for visits and calls.')
   }
   check(
     Array.isArray(input.items) && input.items.length && input.items.length <= 50,
@@ -88,12 +88,12 @@ function edit(d, input) {
   )
   d.items = input.items.map((p) => ({
     ...(p?.brand && { brand: text(p.brand, 255, 'the brand name', false) }),
-    description: text(p?.description, 2000, 'the product description'),
+    description: text(p?.description, 2000, 'the product description', false),
     model: text(p.model, 255, 'model number', false),
     serial: text(p.serial, 1000, 'serial number', false),
-    quantity: text(p.quantity, 5, 'quantity'),
+    quantity: text(p.quantity, 5, 'quantity', false),
     hsn: text(p.hsn, 32, 'HSN code', false),
-    rate: text(p.rate, 12, 'unit rate'),
+    rate: text(p.rate, 12, 'unit rate', false),
   }))
   check(
     amcTotals(d.items),
@@ -137,6 +137,7 @@ function applyChanges(d, body, coverage) {
   }
   if (body.action === 'sign') {
     coverage?.validate(d.start, d.expiry)
+    check(d.start && d.expiry && d.receiver && d.person, 'Complete the coverage dates and signatory names before signing.')
     check(!renewal || confirmedRenewal(d), 'Confirm the renewal details before signing.', 409)
   }
   sign(d, body)
@@ -175,14 +176,13 @@ export async function prepareLinkedAmc(connection, ticket, data, input, validate
   validate(!original.deletedAt, 'This AMC has been deleted.', 409)
   validate(original.customer.key === ticket.customer, 'Choose the customer on this contract.', 409)
   ticket.amcNumber = original.number
-  ticket.amcExpiry = original.expiry
+  ticket.amcExpiry = original.expiry || null
   if (ticket.amcType === 'AMC Renewal') {
     validate(input.confirmed === true, 'Confirm the renewal details and AMC terms.')
     const coverage = await lockCoverage(connection, null, original.number, ticket.customer, validate)
     coverage.validate(input.start, input.expiry)
     return
   }
-  validate(ticket.issue, 'Enter the problem reported by the customer.')
   const item = Number.isInteger(input.productIndex) && original.items[input.productIndex]
   validate(item, 'Select a covered product.')
   const longName = item.description.length > 255
@@ -197,7 +197,7 @@ export async function prepareLinkedAmc(connection, ticket, data, input, validate
         : item.description,
       problem: extra.filter(Boolean).join('\n'),
       model: item.model,
-      quantity: Number(item.quantity),
+      quantity: Number(item.quantity || 1),
       serials: item.serial && !longSerial ? [item.serial] : [],
     },
   ]
@@ -218,11 +218,11 @@ export async function createRegistration(connection, ticket, input, publicCheck)
     if (d.previous) return
     await connection.execute('UPDATE tickets SET amcNumber=?,amcExpiry=? WHERE id=?', [
       d.number,
-      d.expiry,
+      d.expiry || null,
       ticket.id,
     ])
     ticket.amcNumber = d.number
-    ticket.amcExpiry = d.expiry
+    ticket.amcExpiry = d.expiry || null
   } catch (error) {
     if (error.code === 'ER_DUP_ENTRY')
       publicCheck(false, 'This AMC contract number has already been assigned.', 409)

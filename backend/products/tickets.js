@@ -91,7 +91,7 @@ async function legacyInput(db, data, saved, values, check) {
   ]
 }
 
-async function resolveLines(db, input, saved, { legacy, allowManual, warranty, department }, { check, read }) {
+async function resolveLines(db, input, saved, { legacy, allowManual, department }, { check, read }) {
   const byId = new Map(saved.map((row) => [row.id, row]))
   const ids = new Set()
   const lines = input.map((line) => {
@@ -121,9 +121,8 @@ async function resolveLines(db, input, saved, { legacy, allowManual, warranty, d
         return value.trim()
       }),
     }
-    if (allowManual && line.productId == null && line.product !== undefined) {
+    if (line.productId == null && line.product !== undefined && (allowManual || line.product === '')) {
       const product = read(line, 'product')
-      check(product || warranty, 'Enter a product name.')
       if (original?.product === product) return { ...original, ...details }
       return {
         ...details,
@@ -240,7 +239,7 @@ export async function resolveTicketProducts(connection, values, data, validation
   const allowManual = !legacy && [onCallRequest, 'Product sales', 'Project', 'AMC', 'Warranty'].includes(values.requestType)
   return resolveLines(connection, input, saved, {
     department: creating && !legacy && values.requestType === onCallRequest && catalogDepartment(values.department),
-    legacy, allowManual, warranty: values.requestType === 'Warranty',
+    legacy, allowManual,
   }, validation)
 }
 
@@ -279,7 +278,7 @@ async function saveApproval(connection, id, previousReview, signature) {
 
 // Run only inside the ticket transaction. Signature previews must stay read-only.
 async function linkManualProducts(connection, department, lines, check) {
-  const manual = lines.filter(line => !line.productId)
+  const manual = lines.filter(line => !line.productId && line.product)
   if (!manual.length) return
   const byName = Map.groupBy(manual, line => line.product)
   const names = [...byName.keys()].sort()

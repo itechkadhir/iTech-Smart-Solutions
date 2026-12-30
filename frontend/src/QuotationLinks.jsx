@@ -9,7 +9,7 @@ import { QuotationView } from './QuotationHistory.jsx'
 import { SavedDocumentActions } from './SavedTicketDocument.jsx'
 import './QuotationLinks.css'
 
-const dateLabel = (date) =>
+const dateLabel = (date) => !date ? '' :
   new Date(date + 'T12:00').toLocaleDateString('en-GB', {
     day: '2-digit',
     month: 'short',

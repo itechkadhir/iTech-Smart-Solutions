@@ -239,7 +239,7 @@ for (const requestType of ['Service request', 'Project']) await stage(async ({ a
     await editor.getByText('Cancel', { exact: true }).click()
     assert.deepEqual(await state(), beforeReport)
     await panel.getByRole('button', { name: 'Add Product' }).click()
-    assert.ok(await editor.getByText('Add to Report').isDisabled())
+    assert.ok(await editor.getByText('Add to Report').isEnabled())
     await editor.getByLabel('Brand Name').fill('Belkin')
     await editor.getByRole('combobox', { name: 'Product Name' }).fill('HDMI cable')
     await editor.getByLabel('Unit price incl. tax (₹)').fill('354')

@@ -18,7 +18,7 @@ export function renewalKey(d) {
 
 export function amcTotals(items) {
   const amounts = items.map(({ rate, quantity }) => {
-    if (!/^\d{1,9}(\.\d{1,2})?$/.test(rate) || !/^[1-9]\d{0,4}$/.test(quantity)) return NaN
+    if ((rate !== '' && !/^\d{1,9}(\.\d{1,2})?$/.test(rate)) || (quantity !== '' && !/^[1-9]\d{0,4}$/.test(quantity))) return NaN
     return Math.round(Number(rate) * 100) * Number(quantity)
   })
   const subtotal = amounts.reduce((a, b) => a + b, 0)

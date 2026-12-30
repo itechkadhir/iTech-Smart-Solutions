@@ -119,8 +119,9 @@ export function* lookupQueries(connection, rows, budget = lookupBudget) {
 export async function planCustomerImport(connection, rows, rowNumbers, check) {
   const candidates = rows.map((row, index) => {
     const key = profileKey(row)
-    return { ...row, key, customer: row.customer || generatedCustomerId(key),
-      explicit: Boolean(row.customer), number: rowNumbers?.[index] ?? index + 1 }
+    const blank = !rowNumbers && rows.length === 1 && !Object.entries(row).some(([field, value]) => field !== 'type' && value)
+    return { ...row, key, customer: row.customer || (blank ? freshId() : generatedCustomerId(key)),
+      explicit: blank || Boolean(row.customer), number: rowNumbers?.[index] ?? index + 1 }
   })
   const ids = new Map()
   const profiles = new Set()
