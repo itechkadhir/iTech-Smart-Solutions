@@ -38,7 +38,14 @@ const taskChecks = [
   ['taskReliability'], ['calendarValidation'], ['dashboardMidnight'], ['taskStorage'],
   ['taskAccessibility'], ['p3'], ['ticketApproval'],
 ]
-const suites = p3e
+const p5b = process.argv.includes('--p5b')
+const emailAndSigning = [
+  ['emailJourney'],
+  ['ticketApproval'], ['approvalProtection'], ['signing'], ['signingTerms'],
+  ['warranty'], ['quotationEmail'], ['productReceipt'], ['amcReceipt'],
+  ['reportEmail'], ['reportEmail', '--amc'], ['serviceCallWorkflow'],
+]
+const suites = p5b ? emailAndSigning : p3e
   ? [...new Map([...taskChecks, ...pricingAndImports, ...workflows]
       .map(args => [JSON.stringify(args), args])).values()]
   : p2c ? pricingAndImports : workflows
@@ -74,7 +81,7 @@ try {
   if (!built) throw Error('Test signing page build failed')
   const queue = [...suites]
   await Promise.all([worker(queue), worker(queue)])
-  const label = p3e ? 'P3-E' : p2c ? 'P2-C' : localWorker ? 'Local Worker' : 'P8.6'
+  const label = p5b ? 'P5-B' : p3e ? 'P3-E' : p2c ? 'P2-C' : localWorker ? 'Local Worker' : 'P8.6'
   console.log(label + ' suites passed', suites.length - failures.length, 'of', suites.length)
   if (failures.length) {
     console.error('Failed suites', failures.join(', '))
