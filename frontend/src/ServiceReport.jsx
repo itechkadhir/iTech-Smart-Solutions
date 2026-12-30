@@ -17,6 +17,7 @@ import CustomerDialog from './CustomerDialog.jsx'
 import { contactFields, TicketFields } from './TicketFields.jsx'
 import ReportCharges from './ReportCharges.jsx'
 import { pricedAmounts, priceValue, reportPricing } from './reportPricing.js'
+import { withServiceReportTerms } from './serviceReportTerms.js'
 import { warrantyVersion } from './warrantyTerms.js'
 import { coverageNote, isAmc, unverifiedAmc } from './amcCoverage.js'
 import { loadServiceReport, saveServiceReport, useRead } from './useRecords.js'
@@ -118,7 +119,8 @@ export default function ServiceReport({ ticket, onClose, onServiceTypeChange }) 
 function ReportEditor({ ticket, saved, onSaved, onClose }) {
   const [report, setReport] = useState(
     () => {
-      const draft = saved.report ?? initialReport(ticket, saved)
+      const original = saved.report ?? initialReport(ticket, saved)
+      const draft = saved.signatures ? original : withServiceReportTerms(original)
       if (isAmc(draft.serviceType) && !saved.signatures) {
         const amc = saved.amc ?? unverifiedAmc()
         return JSON.stringify(draft.amc) === JSON.stringify(amc) ? draft : { ...draft, amc }
@@ -321,7 +323,7 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
     revision.current++
     setError('')
     setReport((previous) => {
-      const next = { ...previous, [name]: value }
+      const next = withServiceReportTerms({ ...previous, [name]: value })
       if (next.serviceType === 'Warranty') next.warrantyVersion = warrantyVersion
       else delete next.warrantyVersion
       if (isAmc(next.serviceType)) next.amc = saved.amc ?? unverifiedAmc()
@@ -484,8 +486,8 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
               <details>
                 <summary>{report.amc ? 'AMC' : report.warrantyVersion ? 'Warranty' : 'Service'} Terms and Conditions</summary>
                 <ol>
-                  {snapshot.terms.map(({ title, description }) => (
-                    <li key={title}>
+                  {snapshot.terms.map(({ title, description }, index) => (
+                    <li key={index}>
                       <strong>{title}:</strong> {description}
                     </li>
                   ))}

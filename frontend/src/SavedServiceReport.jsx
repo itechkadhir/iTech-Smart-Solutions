@@ -1,6 +1,7 @@
 import { ClipboardCheck } from 'lucide-react'
 import { completed } from './CallWorkflow.jsx'
 import { pricedAmounts } from './reportPricing.js'
+import { withServiceReportTerms } from './serviceReportTerms.js'
 import { reportView } from './signing/reportView.js'
 import { loadServiceReport, reportEditorPath, request, useRead } from './useRecords.js'
 import SavedTicketDocument from './SavedTicketDocument.jsx'
@@ -33,8 +34,8 @@ export default function SavedServiceReport({ ticket }) {
     }
 
     const { signatures, snapshot } = saved
-    const report = !signatures && saved.report.amc && saved.amc
-      ? { ...saved.report, amc: saved.amc } : saved.report
+    const report = signatures ? saved.report : saved.report.amc && saved.amc
+      ? { ...saved.report, amc: saved.amc } : withServiceReportTerms(saved.report)
     const amounts = pricedAmounts(report, current.advanceAmount)
     if (!amounts) throw new Error('Check the saved report charges before preparing the PDF.')
     if (signatures && JSON.stringify(reportView(current, report, amounts)) !== JSON.stringify(snapshot)) {

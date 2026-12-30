@@ -9,6 +9,7 @@ import { publicSite } from '../../backend/signing/public.js'
 import { liveTransfers } from '../../backend/signing/store.js'
 import { signingConfig } from '../../backend/signing/validation.js'
 import { borderedTerms } from '../../backend/termsPdf.js'
+import { serviceReportVersion } from '../../frontend/src/serviceReportTerms.js'
 import { warrantyVersion } from '../../frontend/src/warrantyTerms.js'
 import customerWorker from '../../frontend/worker.signing.js'
 import { migrate } from '../../backend/tc/migration.mjs'
@@ -113,7 +114,7 @@ async function customerSigns(browser, origin, mail, key, id) {
     await page.getByText('Review Service Report', { exact: true }).click()
     await page.getByText(id, { exact: true }).first().waitFor()
     assert.ok(page.url() === site + '/sign/')
-    assert.equal(await page.locator('.review-terms').getAttribute('href'), '?terms=' + key)
+    assert.equal(await page.locator('.review-terms').getAttribute('href'), key === 'service' ? '?terms=service#report' : '?terms=' + key)
     await page.getByLabel('Customer full name').fill('Test Customer')
     await page.getByRole('checkbox').check()
     const canvas = page.locator('canvas')
@@ -156,6 +157,7 @@ async function exercise(browser, origin, customerOrigin, admin, messages, [reque
     serial: 'SR-' + key,
     serviceType,
     ...(key === 'amc' && { amc: before.amc }),
+    ...(key === 'service' && { serviceReportVersion }),
     ...(key === 'warranty' && { warrantyVersion }),
     callStatus: 'Completed',
     action: 'Repaired board',

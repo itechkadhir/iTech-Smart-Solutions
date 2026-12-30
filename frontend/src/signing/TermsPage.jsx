@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ArrowLeft, ChevronDown, FileText, X } from 'lucide-react'
+import { serviceReportTerms } from '../serviceReportTerms.js'
 import { serviceTerms } from '../serviceTerms.js'
 import { warrantyTerms } from '../warrantyTerms.js'
 import { amcTerms } from '../amcTerms.js'
@@ -8,7 +9,7 @@ import './TermsPage.css'
 // The terms tab has no customer data, staff session calls or signing token.
 export default function TermsPage({ warranty = false, amc = false }) {
   const title = (amc ? 'AMC' : warranty ? 'Warranty' : 'Service') + ' Terms and Conditions'
-  const terms = amc ? amcTerms : warranty ? warrantyTerms : serviceTerms
+  const terms = amc ? amcTerms : warranty ? warrantyTerms : location.hash === '#report' ? serviceReportTerms : serviceTerms
   const [active, setActive] = useState(0)
   const [closing, setClosing] = useState(false)
   useEffect(() => {
@@ -35,7 +36,7 @@ export default function TermsPage({ warranty = false, amc = false }) {
       </div>
       <ol>
         {terms.map(({ title, description }, i) => (
-          <li key={title}>
+          <li key={i}>
             <button
               aria-expanded={i === active}
               aria-controls={'clause-' + i}

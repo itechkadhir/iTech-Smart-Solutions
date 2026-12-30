@@ -1,4 +1,5 @@
 import { serviceCallStatuses } from '../shared/recordOptions.mjs'
+import { serviceReportVersion } from '../frontend/src/serviceReportTerms.js'
 import { warrantyVersion } from '../frontend/src/warrantyTerms.js'
 import { amcVersion } from '../frontend/src/amcTerms.js'
 import { isAmc } from '../frontend/src/amcCoverage.js'
@@ -62,12 +63,14 @@ export function validateReport(report) {
       return 'Check the service call notes (maximum 4000 characters per field).'
     }
   }
+  if (report?.serviceReportVersion !== undefined && report.serviceReportVersion !== serviceReportVersion)
+    return 'Check the service terms and reopen the report.'
   if (report?.warrantyVersion !== undefined && (report.serviceType !== 'Warranty' || report.warrantyVersion !== warrantyVersion)) {
     return 'Check the warranty terms and reopen the report.'
   }
   if (report?.amc !== undefined && (!isAmc(report.serviceType) || report.amc?.version !== amcVersion))
     return 'Check the AMC terms and reopen the report.'
-  const optional = ['pricing','rating','time','whatsapp','callStatus','warrantyVersion','amc', ...callNotes].filter(key => report?.[key] !== undefined).length
+  const optional = ['pricing','rating','time','whatsapp','callStatus','serviceReportVersion','warrantyVersion','amc', ...callNotes].filter(key => report?.[key] !== undefined).length
   if (
     typeof report?.includeGST !== 'boolean' ||
     Object.keys(report).length !== Object.keys(textLimits).length + 1 + optional

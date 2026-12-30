@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { getDocument } from '../../frontend/node_modules/pdfjs-dist/legacy/build/pdf.mjs'
+import { serviceReportTerms } from '../../frontend/src/serviceReportTerms.js'
 import { serviceTerms } from '../../frontend/src/serviceTerms.js'
 import { warrantyTerms } from '../../frontend/src/warrantyTerms.js'
 
@@ -20,10 +21,10 @@ const samples = {
   'challan-sales': 'newProduct',
   'challan-service': 'afterService',
   'challan-long': 'afterService',
-  'report-service': 'Service',
+  'report-service': 'Service Report',
   'report-warranty': 'Warranty',
   'report-amc': 'amc',
-  'report-long': 'Service',
+  'report-long': 'Service Report',
 }
 for (const [type, terms] of Object.entries({
   'Service request': 'Service',
@@ -79,8 +80,9 @@ async function readPages(bytes, inspect) {
 
 const source = new Map()
 async function checkTerms(kind, text) {
-  if (kind === 'Warranty' || kind === 'Service') {
-    const terms = kind === 'Service' ? serviceTerms : warrantyTerms
+  if (kind === 'Warranty' || kind === 'Service' || kind === 'Service Report') {
+    const terms = kind === 'Service Report' ? serviceReportTerms : kind === 'Service' ? serviceTerms : warrantyTerms
+    const title = kind === 'Warranty' ? 'Warranty' : 'Service'
     assert.deepEqual(
       text.match(/\b\d+\. /g),
       terms.map((_, i) => i + 1 + '. '),
@@ -88,7 +90,7 @@ async function checkTerms(kind, text) {
     const clauses = terms.map((t) => t.title + ': ' + t.description)
     assert.equal(
       text.replace(/\b\d+\. /g, '').replace(/-\s+/g, '-'),
-      [kind + ' Terms and Conditions', ...clauses].join(' '),
+      [title + ' Terms and Conditions', ...clauses].join(' '),
       'Incorrect terms or clause order',
     )
   } else {

@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { ExternalLink, FileText, Package, PenLine, Star, Ticket } from 'lucide-react'
 import { requestLabel, serviceLabel, ticketAmountFields } from '../../../shared/recordOptions.mjs'
+import { serviceReportTerms } from '../serviceReportTerms.js'
 import { serviceTerms } from '../serviceTerms.js'
 import { warrantyTerms } from '../warrantyTerms.js'
 import { amcTerms } from '../amcTerms.js'
@@ -94,15 +95,15 @@ function Report({ data }) {
         {data.expiresAt &&
           ' Link expires ' + data.expiresAt.slice(0, 16) + ' UTC or when the report closes.'}
       </p>
-      <ServiceTerms terms={terms} warranty={report.warrantyVersion} amc={report.amc} />
+      <ServiceTerms terms={terms} serviceReport={report.serviceReportVersion} warranty={report.warrantyVersion} amc={report.amc} />
     </>
   )
 }
 
-function ServiceTerms({ terms, warranty, amc }) {
+function ServiceTerms({ terms, warranty, amc, serviceReport }) {
   // The tab only loads bundled clauses. If the server and browser versions
   // differ, keep the reviewed snapshot on screen instead of substituting text.
-  const bundled = amc ? amcTerms : warranty ? warrantyTerms : serviceTerms
+  const bundled = amc ? amcTerms : warranty ? warrantyTerms : serviceReport ? serviceReportTerms : serviceTerms
   const label = amc ? 'Click here to read AMC Terms and Conditions' : 'Click Here to Read Terms and Conditions'
   if (
     terms.length !== bundled.length ||
@@ -115,8 +116,8 @@ function ServiceTerms({ terms, warranty, amc }) {
       <details className="review-card">
         <summary>{label}</summary>
         <ol>
-          {terms.map(({ title, description }) => (
-            <li key={title}>
+          {terms.map(({ title, description }, index) => (
+            <li key={index}>
               <strong>{title}: </strong>
               {description}
             </li>
@@ -128,7 +129,7 @@ function ServiceTerms({ terms, warranty, amc }) {
   return (
     <a
       className="review-terms"
-      href={amc ? '?terms=amc' : warranty ? '?terms=warranty' : '?terms=service'}
+      href={amc ? '?terms=amc' : warranty ? '?terms=warranty' : serviceReport ? '?terms=service#report' : '?terms=service'}
       target="_blank"
       rel="noopener noreferrer"
     >

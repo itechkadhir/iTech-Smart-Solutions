@@ -235,6 +235,24 @@ function detailsTable(rows, compact = false, amc = false) {
   }
 }
 
+function serviceReportPage(terms) {
+  // The first nine clauses contain about half of the text in this revision.
+  const clauses = terms.map(({ title, description }, i) => ({
+    text: [{ text: (i + 1) + '. ' + title + ': ', bold: true }, description],
+    marginBottom: i < 9 ? 2.5 : 7.3,
+  }))
+  return {
+    pageBreak: 'before',
+    stack: [
+      heading('Service Terms and Conditions'),
+      {
+        columns: [{ stack: clauses.slice(0, 9) }, { stack: clauses.slice(9) }],
+        columnGap: 14, fontSize: 7.5, lineHeight: 0.92,
+      },
+    ],
+  }
+}
+
 export function termsPage(serviceTerms, warranty = false) {
   if (warranty) {
     // Keep the original signed snapshot's wording and numbering in reading order.
@@ -365,7 +383,7 @@ export function reportDefinition(ticket, report, amounts, logo, terms, signature
       },
       ...serviceDetails(ticket, report, amounts, signature),
       signatureBlock(signature, engineerSignature, report),
-      ...(report.amc ? [] : [termsPage(terms, report.warrantyVersion)]),
+      ...(report.amc ? [] : [report.serviceType === 'On-Call Service' && report.serviceReportVersion ? serviceReportPage(terms) : termsPage(terms, report.warrantyVersion)]),
     ],
   }
 }
