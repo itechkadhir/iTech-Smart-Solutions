@@ -1,3 +1,4 @@
+import { showBoardDialog } from './keyboard.mjs'
 import { isDone } from '../../../shared/tc/model.mjs'
 import { element, icon } from './taskElements.mjs'
 
@@ -66,9 +67,8 @@ export function showTaskView(root, { task, list, section, starred, start, parent
   details.open = true
   const body = element('div', 'history-list', element('div', 'history-toolbar', person), details)
   const dialog = element('dialog', 'ticket-history task-view', header, body)
-  dialog.setAttribute('aria-label', 'View Task')
+  person.querySelector('h2').id = 'view-task-title'
+  dialog.setAttribute('aria-describedby', 'view-task-title')
   close.onclick = () => dialog.close()
-  dialog.addEventListener('close', () => dialog.remove(), { once: true })
-  root.append(dialog)
-  dialog.showModal()
+  showBoardDialog(root, dialog, 'View Task')
 }

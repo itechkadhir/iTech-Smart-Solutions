@@ -98,7 +98,25 @@ function PeriodPicker({ years, period, onChange }) {
         className="mobile-period"
         ref={picker}
         onKeyDown={(event) => {
-          if (event.key === 'Escape') closePicker()
+          if (event.key === 'Escape' && event.currentTarget.open) {
+            event.preventDefault()
+            closePicker()
+            return
+          }
+          if (event.altKey || event.ctrlKey || event.metaKey) return
+          const menu = event.currentTarget
+          const items = [...menu.querySelectorAll('button')]
+          const index = items.indexOf(event.target)
+          const next = {
+            ArrowDown: (index + 1) % items.length,
+            ArrowUp: index <= 0 ? items.length - 1 : index - 1,
+            Home: 0,
+            End: items.length - 1,
+          }[event.key]
+          if (next === undefined) return
+          event.preventDefault()
+          menu.open = true
+          items[next].focus()
         }}
         onBlur={(event) => {
           if (

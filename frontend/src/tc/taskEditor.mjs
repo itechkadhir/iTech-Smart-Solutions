@@ -8,7 +8,6 @@ function section(title, symbol, ...fields) {
 // Reuse the original controls so their values, validation and submit handler stay intact.
 export function layoutTaskEditor({ dialog, form, heading, fields, save, cancel, error, existing }) {
   dialog.className = 'new-ticket ticket-create task-editor'
-  dialog.setAttribute('aria-label', heading)
   const close = element('button', 'task-close', icon('close', 20))
   close.type = 'button'
   close.setAttribute('aria-label', 'Close')
@@ -33,7 +32,6 @@ export function layoutTaskEditor({ dialog, form, heading, fields, save, cancel, 
   const columns = element('div', 'task-columns', settings, schedule)
   const body = element('div', 'ticket-fields', details, columns)
 
-  error.setAttribute('role', 'alert')
   save.className = 'primary'
   save.replaceChildren(icon('check', 17), existing ? 'Save changes' : 'Create task')
   form.className = 'task-editor-form'

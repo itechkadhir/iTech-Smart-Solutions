@@ -28,6 +28,7 @@ import { layoutTaskEditor } from './taskEditor.mjs'
 import { taskSaves } from './taskSaves.mjs'
 import { showTaskView } from './taskView.mjs'
 import { icon } from './taskElements.mjs'
+import { restoreBoardFocus, setupListTabs, setupSearch, showBoardDialog } from './keyboard.mjs'
 
 const node = (tag, text) => {
   const e = document.createElement(tag)
@@ -233,9 +234,9 @@ export async function mountTasksCalendar(
     wanted = ''
     render()
     root.querySelector('.highlight')?.scrollIntoView({ block: 'nearest' })
-    root.querySelector('.highlight button')?.focus()
+    root.querySelector('.highlight button:enabled')?.focus()
   }
-  function form(heading, body, actionFor, { editor, original, after } = {}) {
+  function form(heading, body, actionFor, { editor, original, after, removal = false } = {}) {
     const d = cls('dialog', 'overlay'),
       f = cls('form', 'form-grid')
     f.setAttribute('aria-label', heading)
@@ -243,13 +244,18 @@ export async function mountTasksCalendar(
       saveB = button('Save')
     saveB.type = 'submit'
     const cancel = button('Cancel', () => d.close())
+    err.setAttribute('role', 'alert')
+    if (removal) {
+      cancel.autofocus = true
+      body[0].id = 'removal-description'
+      d.setAttribute('aria-describedby', body[0].id)
+    }
     if (editor) {
       layoutTaskEditor({ dialog: d, form: f, heading, fields: body, save: saveB, cancel, error: err, ...editor })
     } else {
       f.append(node('h2', heading), ...body, append(cls('div', 'bar'), saveB, cancel), err)
     }
     d.append(f)
-    root.append(d)
     let saving = false
     let failure = ''
     const draft = {
@@ -265,11 +271,11 @@ export async function mountTasksCalendar(
     })
     d.addEventListener('close', () => {
       if (activeForm === draft) activeForm = null
-      d.remove()
     })
     f.addEventListener('submit', async (e) => {
       e.preventDefault()
       if (saving || connectionMessage || !canWrite) return
+      const previousFocus = root.activeElement
       try {
         const action = actionFor()
         reduce(state, action)
@@ -285,13 +291,17 @@ export async function mountTasksCalendar(
         saving = false
         d.inert = false
         draft.update()
+        if (failure && d.open && !d.contains(root.activeElement)) {
+          const retry = previousFocus?.disabled ? cancel : previousFocus
+          retry?.focus()
+        }
       }
     })
     if (!canWrite) {
       for (const field of f.querySelectorAll('input,textarea,select')) field.disabled = true
       saveB.remove()
     }
-    d.showModal()
+    showBoardDialog(root, d, heading)
   }
   function taskForm(t = {}, parent) {
     const existing = !!t.id,
@@ -431,7 +441,7 @@ export async function mountTasksCalendar(
       'Remove task?',
       [node('p', 'This also hides any subtasks. The host retains the soft-deleted records.')],
       () => ({ type: 'remove-task', id: t.id }),
-      { original: t },
+      { original: t, removal: true },
     )
   }
   let rows = new Map()
@@ -469,6 +479,7 @@ export async function mountTasksCalendar(
     r.dataset.task = t.id
     const name = node('label'),
       box = field('input', 'checkbox')
+    box.dataset.focusKey = 'complete-' + t.id
     box.checked = saves.latest('set-complete', t.id)?.done ?? isDone(t)
     box.setAttribute('aria-label', t.title)
     box.addEventListener('change', () => {
@@ -484,6 +495,7 @@ export async function mountTasksCalendar(
     })
     updateStar(b, t)
     b.className = 'star'
+    b.dataset.focusKey = 'star-' + t.id
     const priority = cls('span', 'card-priority', t.priority)
     priority.dataset.priority = t.priority
     const due = cls('span', 'due', dayLabel(t.due, currentDay))
@@ -498,7 +510,9 @@ export async function mountTasksCalendar(
     if (!canWrite) {
       box.disabled = true
       b.disabled = true
-      return append(r, button('View', () => viewTask(t.id)))
+      const viewButton = button('View', () => viewTask(t.id), 'View ' + t.title)
+      viewButton.dataset.focusKey = 'view-' + t.id
+      return append(r, viewButton)
     }
     if (grips && !isDone(t))
       r.prepend(
@@ -574,6 +588,8 @@ export async function mountTasksCalendar(
       ],
       '',
     )
+    if (grips && !isDone(t)) r.querySelector('.grip').dataset.focusKey = 'move-' + t.id
+    tools.dataset.focusKey = 'actions-' + t.id
     tools.setAttribute('aria-label', 'Actions for ' + t.title)
     tools.addEventListener('change', () => {
       const a = tools.value
@@ -618,8 +634,9 @@ export async function mountTasksCalendar(
       ))
     }
     const strip = cls('nav', 'list-strip')
-    strip.setAttribute('aria-label', 'Task lists')
-    strip.setAttribute('role', 'tablist')
+    const tablist = cls('span', 'list-chip')
+    tablist.setAttribute('aria-label', 'Task lists')
+    tablist.setAttribute('role', 'tablist')
     const toList = (k) => {
       listId = k
       openExpanded = true
@@ -631,7 +648,7 @@ export async function mountTasksCalendar(
     s.className = 'starred-tab'
     s.setAttribute('role', 'tab')
     s.setAttribute('aria-selected', String(listId === S))
-    strip.append(s)
+    strip.append(append(tablist, s))
     for (const l of state.lists) {
       const chip = cls('div', 'list-chip')
       chip.dataset.listid = l.id
@@ -658,15 +675,21 @@ export async function mountTasksCalendar(
           if (target) save({ type: 'reorder-list', id: l.id, target, before: prev })
         },
       )
+      g.dataset.focusKey = 'list-' + l.id
+      g.tabIndex = listId === l.id ? 0 : -1
       append(chip, b, canWrite && g)
       strip.append(chip)
     }
     if (canWrite) {
       const add = button('+ New list', () => listForm())
       add.className = 'add-list'
+      add.dataset.focusKey = 'add-list'
       strip.append(add)
     }
-    parent.append(strip)
+    const listPanel = node('div')
+    setupListTabs(strip, tablist, listPanel)
+    parent.append(strip, listPanel)
+    parent = listPanel
     const starred = listId === S
     const l = state.lists.find((x) => x.id === listId)
     if (!starred && !l) return
@@ -681,6 +704,7 @@ export async function mountTasksCalendar(
       content.hidden = !openExpanded
     })
     toggle.setAttribute('aria-expanded', String(openExpanded))
+    toggle.dataset.focusKey = 'open-tasks'
     toggle.append(countBadge(shown.length))
     const choices = [['', 'List actions'], ['calendar', 'Calendar']]
     if (canWrite && l) {
@@ -688,6 +712,7 @@ export async function mountTasksCalendar(
       if (isListEmpty(state, l.id)) choices.push(['remove', 'Remove empty list'])
     }
     const menu = select(choices, '')
+    menu.dataset.focusKey = 'list-actions'
     menu.setAttribute('aria-label', 'List actions')
     menu.addEventListener('change', () => {
       const choice = menu.value
@@ -695,7 +720,7 @@ export async function mountTasksCalendar(
       if (choice === 'calendar') setTab('calendar')
       if (choice === 'rename') listForm(l)
       if (choice === 'remove') {
-        form('Remove empty list?', [node('p', l.name)], () => ({ type: 'remove-list', id: l.id }), { original: l })
+        form('Remove empty list?', [node('p', l.name)], () => ({ type: 'remove-list', id: l.id }), { original: l, removal: true })
       }
     })
     const content = cls('div', 'open-content')
@@ -740,7 +765,9 @@ export async function mountTasksCalendar(
     if (completed.length) {
       const ds = node('details')
       ds.open = doneOpen
-      ds.append(append(node('summary', 'Completed'), countBadge(completed.length)))
+      const summary = append(node('summary', 'Completed'), countBadge(completed.length))
+      summary.dataset.focusKey = 'completed'
+      ds.append(summary)
       function showCompleted() {
         if (view === 'list') ds.append(columns())
         appendRows(ds, completed, false, false)
@@ -821,6 +848,7 @@ export async function mountTasksCalendar(
       if (seg.continued) x.dataset.continued = 'true'
       const times = eventTimes(seg)
       const edit = button('', () => taskForm(t), (canWrite ? 'Edit' : 'View') + ' schedule for ' + t.title)
+      edit.dataset.focusKey = (seg.continued ? 'continued-' : 'schedule-') + t.id
       edit.title = t.title + ' · ' + times
       edit.append(node('strong', t.title))
       if (seg.start !== null) edit.append(node('span', times))
@@ -869,6 +897,7 @@ export async function mountTasksCalendar(
             )
           : null,
       )
+      if (canWrite && !seg.continued) x.querySelector('.grip').dataset.focusKey = 'reschedule-' + t.id
       return x
     }
     for (let i = 0; i < count; i++) {
@@ -969,6 +998,7 @@ export async function mountTasksCalendar(
   const bar = cls('div', 'bar'),
     q = field('input', 'search', wanted),
     res = cls('ul', 'results')
+  setupSearch(q, res)
   q.placeholder = 'Search tasks'
   q.setAttribute('aria-label', 'Search tasks')
   const currentDate = node('time')
@@ -979,6 +1009,7 @@ export async function mountTasksCalendar(
   const panel = cls('div', 'task-panel')
   const viewSlot = node('div')
   const calendarControls = cls('div', 'bar calendar-controls')
+  calendarControls.id = 'calendar-controls'
   const dateBox = field('input', 'date', date)
   dateBox.setAttribute('aria-label', 'Calendar date')
   let expanded = false
@@ -1007,6 +1038,15 @@ export async function mountTasksCalendar(
     month.setAttribute('aria-expanded', String(expanded))
   })
   month.className = 'month'
+  month.setAttribute('aria-controls', calendarControls.id)
+  calendarControls.addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.key !== 'Escape' || calendarControls.querySelector(':popover-open')) return
+    event.preventDefault()
+    expanded = false
+    calendarControls.hidden = true
+    month.setAttribute('aria-expanded', 'false')
+    month.focus()
+  })
   month.title = 'Choose date, search, filter or sort tasks'
   const previous = button('‹', () => {
     const target = shiftDate(date, -count)
@@ -1066,9 +1106,11 @@ export async function mountTasksCalendar(
             t.title + ' · ' + (l?.name ?? 'List') + (isDone(t) ? ' · Completed' : ''),
             () =>
               openTask(t.id).catch(() => {
+                const restoreSearch = res.contains(root.activeElement)
                 message = 'Task unavailable.'
                 wanted = ''
                 render()
+                if (restoreSearch) q.focus()
               }),
           ),
         ),
@@ -1150,6 +1192,7 @@ export async function mountTasksCalendar(
       currentDate.textContent = new Date().toLocaleDateString('en-GB', { dateStyle: 'full', timeZone })
     }
     const focused = root.activeElement
+    const restoreFocus = app.contains(focused)
     const focusedTask = focused?.closest('[data-task]')?.dataset.task
     disconnectRows()
     app.replaceChildren()
@@ -1166,7 +1209,7 @@ export async function mountTasksCalendar(
       rows.clear()
       calendar(app)
     } else tasksView(app, focusedTask)
-    if (focusedTask && focused.isConnected) focused.focus({ preventScroll: true })
+    if (restoreFocus) restoreBoardFocus(root, focused)
     if (!canWrite) status.textContent = 'Read only'
   }
   if (initialTaskId) {
