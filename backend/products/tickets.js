@@ -1,3 +1,4 @@
+import { catalogDepartment } from './ticketDepartment.js'
 import { isDeepStrictEqual } from 'node:util'
 import { onCallRequest, ticketSuffix } from '../../shared/recordOptions.mjs'
 import { creationHash, reviewOf, signatureCustomer } from '../signing/approvalReview.js'
@@ -89,7 +90,7 @@ async function legacyInput(db, data, saved, values, check) {
   ]
 }
 
-async function resolveLines(db, input, saved, { legacy, allowManual, warranty }, { check, read }) {
+async function resolveLines(db, input, saved, { legacy, allowManual, warranty, department }, { check, read }) {
   const byId = new Map(saved.map((row) => [row.id, row]))
   const ids = new Set()
   const lines = input.map((line) => {
@@ -156,7 +157,7 @@ async function resolveLines(db, input, saved, { legacy, allowManual, warranty },
   if (!ids.size) return lines
   const [available] = await db.query(
     `
-    SELECT id, name FROM products
+    SELECT id, name, department FROM products
     WHERE id IN (?) AND active = 1 AND deletedAt IS NULL
     LOCK IN SHARE MODE
   `,
@@ -170,6 +171,8 @@ async function resolveLines(db, input, saved, { legacy, allowManual, warranty },
       item,
       'This product is no longer available. Refresh the ticket and select an available product.',
     )
+    check(!department || item.department.toLowerCase() === department.toLowerCase(),
+      'Select a product from the ticket department.')
     line.product = item.name
   }
   return lines
@@ -227,7 +230,7 @@ async function writeLines(db, ticketId, lines, saved) {
   )
 }
 
-export async function resolveTicketProducts(connection, values, data, validation, saved = []) {
+export async function resolveTicketProducts(connection, values, data, validation, saved = [], creating = true) {
   const { check } = validation
   const legacy = data.products === undefined
   const input = legacy ? await legacyInput(connection, data, saved, values, check) : data.products
@@ -235,6 +238,7 @@ export async function resolveTicketProducts(connection, values, data, validation
   // Keep accepting manual sales from older clients and existing tickets.
   const allowManual = !legacy && [onCallRequest, 'Product sales', 'Project', 'AMC', 'Warranty'].includes(values.requestType)
   return resolveLines(connection, input, saved, {
+    department: creating && !legacy && values.requestType === onCallRequest && catalogDepartment(values.department),
     legacy, allowManual, warranty: values.requestType === 'Warranty',
   }, validation)
 }
@@ -270,6 +274,32 @@ async function saveApproval(connection, id, previousReview, signature) {
       reviewed ? creationHash(review) : null, acknowledgement ? JSON.stringify(acknowledgement) : null,
     ],
   )
+}
+
+// Run only inside the ticket transaction. Signature previews must stay read-only.
+async function linkManualProducts(connection, department, lines, check) {
+  const manual = lines.filter(line => !line.productId)
+  if (!manual.length) return
+  const byName = Map.groupBy(manual, line => line.product)
+  const names = [...byName.keys()].sort()
+  const rows = names.map(name => [name, department, '', 0])
+  await connection.query(
+    `INSERT INTO products (name, department, description, displayOrder) VALUES ?
+     ON DUPLICATE KEY UPDATE id = id`, [rows],
+  )
+  // Match using the catalog's collation, including case variants in the same ticket.
+  const requested = names.map(() => 'SELECT ? AS inputName').join(' UNION ALL ')
+  const [items] = await connection.query(
+    `SELECT requested.inputName, p.id, p.active, p.deletedAt
+     FROM (${requested}) requested
+     JOIN products p ON p.name = requested.inputName AND p.department = ?
+     FOR UPDATE`, [...names, department],
+  )
+  check(items.length === names.length, 'Could not match the new products. Please retry.', 409)
+  for (const item of items) {
+    check(item.active && !item.deletedAt, 'This product is inactive or archived. Review it in Master Data.', 409)
+    for (const line of byName.get(item.inputName)) line.productId = item.id
+  }
 }
 
 export async function saveTicket(db, values, data, previousId, validation) {
@@ -323,7 +353,7 @@ export async function saveTicket(db, values, data, previousId, validation) {
       previousReview = reviewOf(row, saved)
     }
     if (!previousId && validation.beforeCreate) await validation.beforeCreate(connection, values, data)
-    const lines = await resolveTicketProducts(connection, values, data, validation, saved)
+    const lines = await resolveTicketProducts(connection, values, data, validation, saved, !previousId)
     const retained = lines.filter((line) => line.id)
     check(
       retained.every((line, i) => !i || retained[i - 1].lineNo < line.lineNo) &&
@@ -337,6 +367,10 @@ export async function saveTicket(db, values, data, previousId, validation) {
     } else {
       if (profile) values.customer = await registerTicketCustomer(connection, profile, check)
       signature = validation.authorizeCreation(lines)
+      const department = catalogDepartment(values.department)
+      if (department && values.requestType === onCallRequest && data.products !== undefined) {
+        await linkManualProducts(connection, department, lines, check)
+      }
       if (!values.id) values.id = await nextTicketPrefix(connection, true) + ticketSuffix(values.requestType)
       await connection.query('INSERT INTO tickets SET ?', [values])
       await connection.execute('INSERT INTO ticket_identities (ticketId) VALUES (?)', [values.id])

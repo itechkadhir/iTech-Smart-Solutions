@@ -1,3 +1,4 @@
+import { catalogDepartment } from './ticketDepartment.js'
 import { recordPageSize } from '../../shared/recordOptions.mjs'
 import { importProducts, productFields } from './import.js'
 import { catalogVersion, checkVersion, transaction } from '../recordVersions.js'
@@ -7,6 +8,15 @@ const unsigned = value => Number.isInteger(value) && value >= 0 && value <= 4294
 
 export function registerCatalog(app, db, { check, read }) {
   app.get('/api/products', async (req, res) => {
+    if (req.query.ticketDepartment !== undefined) {
+      const department = catalogDepartment(req.query.ticketDepartment)
+      check(department, 'Select a ticket department.')
+      const [products] = await db.execute(
+        'SELECT id, name FROM products WHERE department = ? AND active = 1 AND deletedAt IS NULL ORDER BY displayOrder, name, id',
+        [department],
+      )
+      return res.json({ products })
+    }
     const master = req.query.view === 'master'
     const [products] = await db.query(`
       SELECT id, name

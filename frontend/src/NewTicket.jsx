@@ -28,9 +28,7 @@ import ProductDetails, { initialProducts, productPayload } from './ProductDetail
 
 const departments = departmentOptions.map(value => ({ value, label: value }))
 
-function DepartmentPicker({ markChanged }) {
-  const [department, setDepartment] = useState('')
-
+function DepartmentPicker({ department, onChange }) {
   return (
     <OptionPopup
       label="Department"
@@ -38,7 +36,7 @@ function DepartmentPicker({ markChanged }) {
       value={department}
       placeholder="Select department"
       options={departments}
-      onChange={value => { markChanged(); setDepartment(value) }}
+      onChange={onChange}
       clearable
     />
   )
@@ -164,6 +162,20 @@ function AmcFields({ customer, editing, markChanged, onRegister }) {
 
 function RequestFields({ children, editing, products, setProducts, request, setRequest, customer, markChanged, onRegister }) {
   const drafts = useRef(new Map())
+  const [department, setDepartment] = useState('')
+
+  function changeDepartment(next) {
+    if (next === department) return
+    markChanged()
+    setDepartment(next)
+    if (!department) return
+    const clearNames = rows => rows.map(row => ({ ...row, product: '', productId: null }))
+    if (request === onCallRequest) setProducts(clearNames(products))
+    else if (drafts.current.has(onCallRequest)) {
+      drafts.current.set(onCallRequest, clearNames(drafts.current.get(onCallRequest)))
+    }
+  }
+
   const [invoice, setInvoice] = useState({ date: editing?.invoiceDate ?? '', number: editing?.invoiceNumber ?? '' })
   const [issues, setIssues] = useState({ [editing?.requestType]: editing?.issue ?? '' })
   const isService = requestLabel(request) === 'Service'
@@ -189,6 +201,7 @@ function RequestFields({ children, editing, products, setProducts, request, setR
     <>
       <section className="ticket-section ticket-request">
         <h3 className="full"><ClipboardList size={18} /> Request details</h3>
+        {!editing && <DepartmentPicker department={department} onChange={changeDepartment} />}
         {children}
         <label className="full">Request type
           <select name="requestType" value={requestLabel(request)} onChange={event => {
@@ -212,7 +225,7 @@ function RequestFields({ children, editing, products, setProducts, request, setR
         <AmcFields key={customer} customer={customer} editing={editing} markChanged={markChanged} onRegister={onRegister} />
       </fieldset>
       {request === onCallRequest && (
-        <ProductDetails manual visible onCallEntry showSerials={false} lines={products} setLines={setProducts} />
+        <ProductDetails manual={!department} department={department} visible onCallEntry showSerials={false} lines={products} setLines={setProducts} />
       )}
       {showDetails && !inlineRequirement && (
         <section className={'ticket-section ticket-issue-entry' + (requirement ? ' requirement' : '')}>
@@ -435,7 +448,7 @@ export default function NewTicket({
         setProducts(next)
       }}
     >
-      {editing ? (
+      {editing && (
         <label>
           Department
           <input name="department" defaultValue={editing.department} list="ticket-departments" />
@@ -443,8 +456,6 @@ export default function NewTicket({
             {departmentOptions.map(value => <option key={value} value={value} />)}
           </datalist>
         </label>
-      ) : (
-        <DepartmentPicker markChanged={markChanged} />
       )}
       <PriorityPicker
         label="Priority"

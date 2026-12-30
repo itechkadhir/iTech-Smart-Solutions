@@ -121,7 +121,8 @@ function ProductRow({ onCallEntry, addProduct, line, index, required, warranty, 
         ) : (
           <ProductSearch
             icon={Search}
-            label="Product Name"
+            label={onCallEntry ? 'Product' : 'Product Name'}
+            allowCustom={onCallEntry}
             options={products}
             selected={Boolean(line.productId || line.historical)}
             value={line.product}
@@ -177,9 +178,10 @@ function ProductRow({ onCallEntry, addProduct, line, index, required, warranty, 
   )
 }
 
-export default function ProductDetails({ onCallEntry = false, visible, required, warranty, lines, setLines, manual, sales, showSerials }) {
+export default function ProductDetails({ department, onCallEntry = false, visible, required, warranty, lines, setLines, manual, sales, showSerials }) {
   const nextKey = useRef(lines.at(-1).key + 1)
-  const { data, error, retry } = useRead('/products', { enabled: Boolean(visible) && !manual })
+  const path = department ? '/products?ticketDepartment=' + encodeURIComponent(department) : '/products'
+  const { data, error, retry } = useRead(path, { enabled: Boolean(visible) && !manual })
   const products = data?.products ?? []
   const quantity = lines.reduce((total, line) => {
     const count = Number(line.quantity)
