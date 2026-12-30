@@ -1,4 +1,5 @@
 import { company, inr } from './quotation.js'
+import { taxRateLabel, unitAmounts } from './reportAmounts.js'
 import { letterhead, money, wrapIdentifiers } from './reportDefinition.js'
 
 const day = (value) => (value ? value.split('-').reverse().join('/') : '—')
@@ -17,11 +18,12 @@ const grid = {
   paddingTop: () => 2,
   paddingBottom: () => 2,
 }
-function line(value, narrow = false) {
+const identifier = /(\S{18,}|[^\s/-]{10,})/u
+function line(value, pattern) {
   const text = value || '—'
   const parts = text.split('₹').flatMap((part, i) => (i ? [rupee, part] : [part]))
   // Preserve natural breaks in ordinary codes like QT-2026-2027/0124.
-  if (narrow) return { text: parts.flatMap(part => wrapIdentifiers(part, /(\S{18,}|[^\s/-]{10,})/u)) }
+  if (pattern) return { text: parts.flatMap(part => wrapIdentifiers(part, pattern)) }
   return {
     text: parts.length === 1 ? text : parts,
     wordBreak: /\S{18}/u.test(text) ? 'break-all' : 'normal',
@@ -70,7 +72,7 @@ function parties(q) {
             {
               table: {
                 widths: [81, 8, '*'],
-                body: details.map(([key, value]) => [key, ':', line(value, true)]),
+                body: details.map(([key, value]) => [key, ':', line(value, identifier)]),
               },
               layout: {
                 hLineWidth: () => 0,
@@ -88,41 +90,87 @@ function parties(q) {
   }
 }
 
+function taxColumns(rows) {
+  const columns = []
+  for (const key of ['sgst', 'cgst', 'igst']) {
+    const rates = [...new Set(rows.map(row => row[key]).filter(rate => rate > 0))].sort((a, b) => a - b)
+    if (rates.length) columns.push({ key, label: taxRateLabel(key, ...rates), mixed: rates.length > 1 })
+  }
+  return columns.length ? columns : [{ label: 'GST (0%)' }]
+}
+
+function productTaxes(row) {
+  // Older inclusive quotes rounded each unit before multiplying by quantity.
+  if (row.inclusive && row.gross - row.amount !== row.taxes.reduce((sum, [, value]) => sum + value, 0)) {
+    const unit = unitAmounts({ ...row, sgst: row.igst || row.sgst })
+    return row.taxes.map(([label], index) => [label, unit.taxes[index][1] * row.quantity])
+  }
+  return row.taxes
+}
+
 function products(rows) {
-  // Preserve the original layout for documents issued before HSN capture.
   const showHsn = rows.some(row => row.hsn !== undefined)
+  const taxes = taxColumns(rows)
+  const compact = taxes.length > 1
+  const crowded = taxes.length === 3 && showHsn
+  const pattern = crowded ? /([A-Z]{6,}|\S{10,})/u : identifier
   const labels = [
     'S.No.',
     'Product Description',
     ...(showHsn ? ['HSN Code'] : []),
     'Qty',
     ['Unit Price (', rupee, ')'],
-    'GST',
+    ...taxes.map(column => column.label),
     ['Amount incl. GST (', rupee, ')'],
   ]
-  const number = (paise) => ({
-    text: inr(paise).replace('₹', ''),
-    alignment: 'right',
-    noWrap: true,
-  })
+  // Cap the space large amounts can take from the description. Noto Serif
+  // uses 0.559 em per digit and 0.25 em for commas and the decimal point.
+  function number(paise, maxWidth) {
+    const text = inr(paise).replace('₹', '')
+    const digits = text.replace(/[,.]/g, '').length
+    const em = digits * 0.56 + (text.length - digits) * 0.25
+    const fontSize = Math.min(10, maxWidth / em)
+    // Match the normal row baseline using the same font's ascender.
+    return { text, alignment: 'right', noWrap: true, fontSize, marginTop: (10 - fontSize) * 1.069 }
+  }
+  // The product amounts and their tax components precede the quotation discount.
+  function taxCells(row) {
+    const amounts = new Map(productTaxes(row))
+    return taxes.map(({ key, mixed }) => {
+      if (!key) return number(0, 54)
+      const rate = row[key]
+      const amount = amounts.get(taxRateLabel(key, rate))
+      if (amount === undefined) return { text: '—', alignment: 'right' }
+      const cell = number(amount, crowded ? 54 : 66)
+      if (mixed) cell.text = rate + '%\n' + cell.text
+      return cell
+    })
+  }
+  const numeric = width => ({ width, elasticWidth: true })
   return {
-    layout: grid,
+    layout: compact ? { ...grid, paddingLeft: () => 2, paddingRight: () => 2 } : grid,
     marginBottom: 6,
     fontSize: 10,
     table: {
       headerRows: 1,
-      widths: [30, '*', ...(showHsn ? [54] : []), 32, { width: 78, elasticWidth: true }, 38, { width: 112, elasticWidth: true }],
+      widths: [
+        compact ? 26 : 30, '*', ...(showHsn ? [54] : []), compact ? 24 : 32,
+        numeric(compact ? 60 : 78), ...taxes.map(() => numeric(54)), numeric(compact ? 78 : 112),
+      ],
       body: [
         labels.map((text) => ({ text, alignment: 'center', bold: true,
           ...(showHsn ? productHeader : { fillColor: bandFill }) })),
         ...rows.map((row, i) => [
           { text: String(i + 1), alignment: 'center' },
-          { stack: [line(row.brand ? row.brand + ' ' + row.name : row.name, true), ...(row.description ? [line(row.description, true)] : [])] },
+          { stack: [
+            line(row.brand ? row.brand + ' ' + row.name : row.name, pattern),
+            ...(row.description ? [line(row.description, pattern)] : []),
+          ] },
           ...(showHsn ? [{ text: row.hsn ?? '', alignment: 'center', noWrap: true }] : []),
           { text: row.quantity, alignment: 'center', wordBreak: 'break-all' },
-          number(row.unit),
-          { text: (row.igst || row.sgst + row.cgst) + '%', alignment: 'center' },
-          number(row.gross),
+          number(row.unit, crowded ? 60 : 78),
+          ...taxCells(row),
+          number(row.gross, crowded ? 78 : compact ? 85 : 112),
         ]),
       ],
     },

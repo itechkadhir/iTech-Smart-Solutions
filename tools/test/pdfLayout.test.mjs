@@ -111,12 +111,21 @@ test('quotation keeps large prices, taxes and totals on their own rows', async (
   const items = await inspect(await renderQuotation({
     ...quote, items: [{ ...product, hsn: '85044010', price: '749999999925.00' }],
   }))
-  checkLine(items, 'Printer', '7,49,99,99,99,925.00', '8,84,99,99,99,911.50')
+  checkLine(items, 'S.No.', 'SGST (9%)', 'CGST (9%)')
+  checkLine(items, 'Printer', '7,49,99,99,99,925.00', '67,49,99,99,993.25', '8,84,99,99,99,911.50')
   checkLine(items, 'Subtotal', '₹7,49,99,99,99,925.00')
   checkLine(items, 'Taxable Amount', '₹7,49,99,99,99,925.00')
-  checkLine(items, 'SGST (9%)', '₹67,49,99,99,993.25')
-  checkLine(items, 'CGST (9%)', '₹67,49,99,99,993.25')
+  const summary = items.slice(items.findIndex(item => item.str === 'Subtotal'))
+  checkLine(summary, 'SGST (9%)', '₹67,49,99,99,993.25')
+  checkLine(summary, 'CGST (9%)', '₹67,49,99,99,993.25')
   checkLine(items, 'Grand Total', '₹8,84,99,99,99,911.50')
+})
+
+test('mixed quotation tax headings and long amounts stay inside the frame with HSN', async () => {
+  const line = { ...product, price: '12345678.99', quantity: '34', hsn: '85044010' }
+  await inspect(await renderQuotation({ ...quote, items: [
+    line, { ...line, sgst: 18, cgst: 0 }, { ...line, igst: 18, sgst: 0, cgst: 0 },
+  ] }), ['SGST(9%,18%)', 'CGST(9%)', 'IGST(18%)', '7,55,55,555.42', '49,53,08,641.08'])
 })
 
 test('AMC keeps large rates, amounts and totals together with their paise', async () => {

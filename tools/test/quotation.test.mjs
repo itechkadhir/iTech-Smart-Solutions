@@ -55,6 +55,29 @@ test('quotation PDF shows each gross amount before the quotation discount', () =
   assert.equal(rows[0][2].text, 'HSN Code')
   assert.deepEqual(rows.slice(1).map(row => row[2].text), ['01234567', '', ''])
   assert.equal(rows[1][4].text, '1,000.00')
+  assert.deepEqual(rows.map(row => row.slice(5, -1).map(cell => cell.text)), [
+    ['SGST (9%, 18%)', 'CGST (9%)'],
+    ['9%\n180.00', '180.00'],
+    ['18%\n15.26', '—'],
+    ['—', '—'],
+  ])
+})
+
+test('quotation PDF uses applicable rate headings and preserves paise, zero and untaxed rows', () => {
+  const cells = (items, options) => {
+    const q = { ...newQuotation(), items, ...options }
+    return quotationDefinition(q, quoteTotals(q), {}).content[4].table.body
+      .map(row => row.slice(5, -1).map(cell => cell.text))
+  }
+  assert.deepEqual(cells([{ ...item('0.30', 3), inclusive: true }], { id: 'legacy-1', pricingVersion: undefined }),
+    [['SGST (9%)', 'CGST (9%)'], ['0.09', '0.06']])
+  const interstate = { ...item('100', 1, 0, 0), igst: 18 }
+  assert.deepEqual(cells([interstate]), [['IGST (18%)'], ['18.00']])
+  assert.deepEqual(cells([item('50', 1, 0, 0)]), [['GST (0%)'], ['0.00']])
+  assert.deepEqual(cells([{ ...item(''), inclusiveAmount: '0.30' }, interstate, item('0')]), [
+    ['SGST (9%)', 'CGST (9%)', 'IGST (18%)'],
+    ['0.03', '0.02', '—'], ['—', '—', '18.00'], ['0.00', '0.00', '—'],
+  ])
 })
 
 test('quotation PDF shows references, black text and tax split without designation', () => {
@@ -69,7 +92,7 @@ test('quotation PDF shows references, black text and tax split without designati
   const legacy = structuredClone(q)
   delete legacy.items[0].hsn
   const original = quotationDefinition(legacy, quoteTotals(legacy), {}).content[4].table.body[0]
-  assert.equal(original.length, 6)
+  assert.deepEqual(original.slice(4, -1).map(cell => cell.text), ['SGST (9%)', 'CGST (9%)'])
   assert.ok(original.every(cell => cell.fillColor === '#c3daf1'))
   const summary = content[5].columns[1]
   assert.equal(summary.layout.fillColor(summary.table.body.length - 1), '#c3daf1')
