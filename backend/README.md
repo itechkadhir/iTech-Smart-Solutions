@@ -3,6 +3,20 @@
 Use Node.js 24 and start MySQL in the XAMPP control panel. Apache is optional.
 This setup uses XAMPP MariaDB on 127.0.0.1 port 3306.
 
+## Ticket history
+
+Use MariaDB 10.11 for the tested descending index and exact no-pad customer
+matching. On an existing database, back up first and apply just the
+`ALTER TABLE tickets` statement containing `ix_ticket_register` in
+`schema.sql`. It also adds `ix_ticket_customer` if missing. The API does not
+require new grants or a rewrite of approvals, tickets or signed documents.
+
+Run `npm.cmd --prefix tools run test:p4d` to measure ticket queries on a
+disposable database with 50,000 tickets, 10,000 customers and 1,000 signed
+approvals. Times are local medians after warmup. Exact counts, substring
+searches and verifying the current content of each possible approval still
+take more work as the register grows.
+
 ## Master Data search
 
 Use MariaDB 10.11 for the tested natural name ordering with `NATURAL_SORT_KEY`

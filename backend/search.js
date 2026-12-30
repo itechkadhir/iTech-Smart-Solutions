@@ -1,5 +1,6 @@
 import { customerRegisterBatchSize, recordPageSize, serviceCallTypes, ticketBatchSize, ticketHistorySize } from '../shared/recordOptions.mjs'
 import { customerKey } from '../shared/customerKey.mjs'
+import { transaction } from './recordVersions.js'
 import { addTicketApprovals } from './signing/ticketApproval.js'
 import { orderBy, seekAfter, ticketFilters, ticketOrder, ticketStatusSql } from './recordOrder.js'
 
@@ -113,26 +114,34 @@ export async function recentTickets(db, format) {
   return rows.map(format)
 }
 
-// Only tickets with a signature or an open invitation need a review check.
-// Verify in batches using the same customer and content checks as the register.
+// Read possible approvals from the two evidence tables, not every ticket.
+// The most recent invitation and the current customer, products and AMC still
+// have to pass the same checks as an unfiltered page before an ID can match.
 async function matchingApprovals(db, tests, values) {
-  const candidate = `(EXISTS (SELECT 1 FROM ticket_signatures s WHERE s.ticketId = t.id)
-    OR EXISTS (SELECT 1 FROM ticket_approvals a WHERE a.ticketId = t.id
-      AND (a.signedAt IS NOT NULL OR (a.tokenHash IS NOT NULL AND a.expiresAt > UTC_TIMESTAMP(3)))))`
-  const [rows] = await db.execute(
-    `SELECT t.id FROM tickets t WHERE ${[...tests, candidate].join(' AND ')}`, values,
-  )
   const approved = []
   const waiting = new Set()
-  for (let start = 0; start < rows.length; start += ticketBatchSize) {
-    const batch = rows.slice(start, start + ticketBatchSize)
+  const limit = 256
+  let after
+  for (;;) {
+    const seek = after === undefined ? '' : ' AND ticketId > ?'
+    const [batch] = await db.execute(
+      `SELECT t.id FROM (
+         SELECT ticketId FROM ticket_signatures WHERE contentHash IS NOT NULL${seek}
+         UNION
+         SELECT ticketId FROM ticket_approvals
+          WHERE (signedAt IS NOT NULL OR (tokenHash IS NOT NULL AND expiresAt > UTC_TIMESTAMP(3)))${seek}
+       ) evidence JOIN tickets t ON t.id = evidence.ticketId
+       WHERE ${tests.join(' AND ')} ORDER BY t.id LIMIT ${limit}`,
+      seek ? [after, after, ...values] : values,
+    )
     await addTicketApprovals(db, batch)
     for (const row of batch) {
       if (row.customerApproval === 'approved') approved.push(row.id)
       if (row.customerApproval === 'waiting') waiting.add(row.id)
     }
+    if (batch.length < limit) return { approved, waiting }
+    after = batch.at(-1).id
   }
-  return { approved, waiting }
 }
 
 export async function searchTickets(db, search, format) {
@@ -143,8 +152,10 @@ export async function searchTickets(db, search, format) {
     // must satisfy the same mobile and company filters as the saved customer.
     const direct = quick('t')
     const customer = [...advanced('c'), quick('c')]
-    tests.push(`(${direct} OR BINARY t.customer IN
-      (SELECT c.customer FROM customers c WHERE ${customer.join(' AND ')}))`)
+    // Matching binary, no-pad collations let MariaDB materialize the customer
+    // keys once while preserving case, accents and trailing spaces.
+    tests.push(`(${direct} OR t.customer COLLATE utf8mb4_nopad_bin IN
+      (SELECT c.customer COLLATE utf8mb4_nopad_bin FROM customers c WHERE ${customer.join(' AND ')}))`)
   }
   tests.push(...ticketFilters(search, bind))
   if (search.requestTypes?.length) {
@@ -171,12 +182,27 @@ export async function searchTickets(db, search, format) {
   if (!search.approval) return ticketResults(db, search, format, tests, values)
 
   // Apply approval before ordering and pagination, including for negative matches.
+  const unrestricted = tests.length === 1 && values.length === 0
   const { approved, waiting } = await matchingApprovals(db, tests, values)
   const positive = search.approval === 'Approved'
-  if (approved.length) {
-    tests.push(`t.id ${positive ? 'IN' : 'NOT IN'} (${approved.map(bind).join(',')})`)
-  } else if (positive) tests.push('FALSE')
-  const result = await ticketResults(db, search, format, tests, values)
+  // A positive set already passed all predicates in this transaction. Do not
+  // rerun the customer search for it. Use a bound list, not one prepared
+  // statement parameter for every approved ticket in a large register.
+  let result
+  if (positive) {
+    result = await ticketResults(db, search, format, approved.length ? ['t.id IN (?)'] : ['FALSE'],
+      approved.length ? [approved] : [], { verifiedTotal: approved.length })
+  } else {
+    // Avoid the expensive materialized NOT IN plan observed with 1,000+
+    // exclusions. Each list is bound separately in the same page query.
+    const chunk = 512
+    for (let i = 0; i < approved.length; i += chunk) {
+      tests.push('t.id NOT IN (?)')
+      values.push(approved.slice(i, i + chunk))
+    }
+    result = await ticketResults(db, search, format, tests, values,
+      { indexed: unrestricted, excluded: approved.length })
+  }
   if (search.includeApproval && result.rows) {
     for (const row of result.rows) {
       row.customerApproval = positive ? 'approved' : waiting.has(row.id) ? 'waiting' : 'not-approved'
@@ -187,32 +213,56 @@ export async function searchTickets(db, search, format) {
   return result
 }
 
-async function ticketResults(db, search, format, tests, values) {
-  const where = tests.length ? 'WHERE ' + tests.join(' AND ') : ''
+// mysql2's query formatter binds arrays as escaped value lists. Keep the
+// prepared path for all other searches.
+function ticketQuery(db, sql, values) {
+  return values.some(Array.isArray) ? db.query(sql, values) : db.execute(sql, values)
+}
+
+function ticketSource(search) {
+  // Free-text searches need fields outside the date index. Reading that
+  // index in order and fetching every ticket separately doubles the work.
+  return search.term || search.name || search.mobile ? 'tickets t USE INDEX (PRIMARY)' : 'tickets t'
+}
+
+async function ticketResults(db, search, format, tests, values, {
+  verifiedTotal, indexed = tests.length === 1 && values.length === 0, excluded = 0,
+} = {}) {
+  const where = 'WHERE ' + tests.join(' AND ')
   if (search.paged) {
     const page = await readTicketPage(db, search, tests, values, ticketFields)
     return { ...page, rows: page.rows.map(format) }
   }
-  // Collapsed lists transfer a bounded first page. Only Show more requests
-  // the ordered keys for direct jumps to distant pages without OFFSET drift.
   const order = orderBy(ticketOrder(search.sort))
-  const ordered = `FROM tickets t ${where} ORDER BY ${order}`
+  const ordered = `FROM ${ticketSource(search)} ${where} ORDER BY ${order}`
   if (search.expanded) {
-    const [keys] = await db.execute('SELECT t.id ' + ordered, values)
+    const [keys] = await ticketQuery(db, 'SELECT t.id ' + ordered, values)
     return keys.map((row) => row.id)
   }
   const size = search.requestTypes ? recordPageSize : ticketBatchSize
-  const [rows] = await db.execute(
-    `SELECT ${ticketFields}, p.matches FROM (
-       SELECT t.id AS job, COUNT(*) OVER () AS matches ${ordered} LIMIT ${size}
-       OFFSET ${((search.batch ?? 1) - 1) * size}
-     ) p JOIN tickets t ON t.id = p.job ORDER BY ${order}`,
-    values,
-  )
-  return {
-    rows: rows.map(({ matches, ...ticket }) => format(ticket)),
-    total: rows[0]?.matches ?? 0,
+  const offset = ((search.batch ?? 1) - 1) * size
+  // For the common unfiltered register, let the page seek directly into
+  // the date index. A window count would materialize all matching keys.
+  // Keep the single-pass count for searches that must scan ticket text.
+  const count = indexed || verifiedTotal !== undefined ? '' : ', COUNT(*) OVER () AS matches'
+  async function read(connection) {
+    const [rows] = await ticketQuery(connection,
+      `SELECT ${ticketFields}${count ? ', p.matches' : ''} FROM (
+         SELECT t.id AS job${count} ${ordered} LIMIT ${size} OFFSET ${offset}
+       ) p JOIN tickets t ON t.id = p.job ORDER BY ${order}`,
+      values,
+    )
+    let total = rows.length ? verifiedTotal ?? rows[0].matches : 0
+    if (indexed && rows.length) {
+      if (rows.length < size) total = offset + rows.length
+      else {
+        const [[row]] = await connection.execute('SELECT COUNT(*) AS total FROM tickets WHERE archivedAt IS NULL')
+        total = row.total - excluded
+      }
+    }
+    return { rows: rows.map(({ matches, ...ticket }) => format(ticket)), total }
   }
+  return indexed ? transaction(db, read) : read(db)
 }
 
 export async function ticketHistory(db, key, options = {}) {
@@ -324,9 +374,9 @@ async function readTicketPage(db, options, tests, values, columns, legacyKey) {
           return '?'
         })
       : ''
-    const [batch] = await db.execute(
+    const [batch] = await ticketQuery(db,
       `SELECT ${columns}, p.* FROM (
-         SELECT t.id AS job, ${keys.join(', ')} FROM tickets t ${where} ${seek}
+         SELECT t.id AS job, ${keys.join(', ')} FROM ${ticketSource(options)} ${where} ${seek}
          ORDER BY ${order} LIMIT ${batchSize}
        ) p JOIN tickets t ON t.id = p.job ORDER BY ${order}`,
       params,
@@ -353,8 +403,8 @@ async function readTicketPage(db, options, tests, values, columns, legacyKey) {
     : null
   let total = options.cursor ? undefined : matches
   if (!legacyKey && total > recordPageSize) {
-    const [[count]] = await db.execute(
-      `SELECT COUNT(*) AS total FROM tickets t ${where}`,
+    const [[count]] = await ticketQuery(db,
+      `SELECT COUNT(*) AS total FROM ${ticketSource(options)} ${where}`,
       values,
     )
     total = count.total

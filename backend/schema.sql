@@ -163,4 +163,9 @@ ALTER TABLE customers
   ADD COLUMN IF NOT EXISTS serial INT UNSIGNED NOT NULL AUTO_INCREMENT UNIQUE;
 
 ALTER TABLE tickets ADD COLUMN IF NOT EXISTS archivedAt DATETIME(6) NULL;
+
+ALTER TABLE tickets
+  ADD INDEX IF NOT EXISTS ix_ticket_register (archivedAt, date DESC, createdAt DESC, id ASC),
+  ADD INDEX IF NOT EXISTS ix_ticket_customer (customer, date, createdAt, id),
+  ALGORITHM=INPLACE, LOCK=NONE;
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS archivedAt DATETIME(6) NULL;
