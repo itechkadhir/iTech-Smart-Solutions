@@ -1,318 +1,254 @@
 import { productHeader, quotationColors } from '../frontend/src/quotationDefinition.js'
 import { productDescription } from '../shared/recordOptions.mjs'
-import { letterhead, wrapIdentifiers } from '../frontend/src/reportDefinition.js'
+import { wrapIdentifiers } from '../frontend/src/reportDefinition.js'
+import { companySeal, signaturePaths } from '../frontend/src/documentMarks.js'
 import { amountInWords } from '../frontend/src/reportAmounts.js'
 import { renderReceipt } from './signing/pdf.js'
-import { frame, mark, appendTerms } from './receiptPdf.js'
+import { appendTerms } from './receiptPdf.js'
 
 export const termsFile = (sale) =>
   new URL(sale ? './newProductTerms.pdf' : './afterServiceTerms.pdf', import.meta.url)
 const money = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-// Format the stored integer directly so even the largest totals retain every paisa.
+// Preserve every paisa even for totals near the safe integer limit.
 const fromPaise = (paise) => money.format(paise + 'e-2')
 const rupee = { text: '₹', font: 'Currency', bold: true }
-const phone = (n) => n.replace(/^(\d{5})(\d{5})$/, '$1 $2')
-function clock(value) {
-  const [hour, min] = value.split(':')
-  return (
-    String(Number(hour) % 12 || 12).padStart(2, '0') + ':' + min + (Number(hour) < 12 ? ' AM' : ' PM')
-  )
+const phone = n => n?.replace(/^(\d{5})(\d{5})$/, '$1 $2')
+const signedDate = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric',
+})
+const signedTime = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit',
+})
+const blue = productHeader.fillColor
+const { bandFill } = quotationColors
+const grid = {
+  hLineWidth: () => 0.8, vLineWidth: () => 0.8,
+  hLineColor: () => blue, vLineColor: () => blue,
+  paddingLeft: () => 5, paddingRight: () => 5,
+  paddingTop: () => 4, paddingBottom: () => 4,
 }
-const field = (text) => ({ text: text || '—', wordBreak: /\S{17}/.test(text) ? 'break-all' : 'normal' })
-const headerField = (value) => ({ text: wrapIdentifiers(value || '—', /(\S{17,}|[^\s/-]{10,})/u) })
-function pairs(rows, width, format = field) {
+
+function frame(page, { width, height }) {
+  return { canvas: [{ type: 'rect', x: 30, y: 30, w: width - 60, h: height - 60,
+    lineWidth: 1.8, lineColor: blue }] }
+}
+
+function pairs(rows, width) {
   return {
     table: {
-      widths: [width, 7, '*'],
-      body: rows.map(([label, value]) => [{ text: label, bold: true }, ':', format(value)]),
+      widths: [width, 9, '*'],
+      body: rows.map(([label, value]) => [
+        { text: label, bold: true }, ':', { text: wrapIdentifiers(value || '—', /(\S{16,}|[^\s/-]{10,})/u) },
+      ]),
     },
     layout: {
-      hLineWidth: () => 0,
-      vLineWidth: () => 0,
-      paddingLeft: () => 0,
-      paddingRight: () => 0,
-      paddingTop: () => 1,
-      paddingBottom: () => 1,
+      hLineWidth: () => 0, vLineWidth: () => 0,
+      paddingLeft: () => 0, paddingRight: () => 0,
+      paddingTop: () => 1, paddingBottom: () => 1,
     },
   }
 }
 
-function products(d) {
-  // Keep the usual table proportions, borrowing space from Description only
-  // when a formatted rate, quantity or amount is wider than its column.
+function header(d) {
+  const [hour, min] = d.time.split(':')
+  const time = String(Number(hour) % 12 || 12).padStart(2, '0') + ':' + min + (Number(hour) < 12 ? ' AM' : ' PM')
+  const rows = [
+    ['Delivery Challan No.', d.number],
+    ['Delivery Date', d.date.split('-').reverse().join('/') + '   ' + time],
+    ['E-Way Bill Number', d.eway],
+    ['Mode of Transport', d.transport],
+    ['Vehicle Number', d.vehicle],
+    ['Ticket Number', d.ticketId],
+    ...(d.sale
+      ? [['Quotation Number', d.quotation], ['Buyer’s Order Number', d.order]]
+      : [['Product Receipt No.', d.receipt], ['Service Type', d.service]]),
+    ...(d.project ? [['Project', d.project], ['Delivery Type', d.deliveryType]] : []),
+  ]
+  return [
+    { text: 'DELIVERY CHALLAN', alignment: 'center', bold: true, fontSize: 26, marginBottom: 8 },
+    {
+      columns: [
+        { ...pairs(rows, 122), fontSize: 11.3 },
+        { image: 'logo', width: 171, marginTop: 24 },
+      ],
+      columnGap: 10, margin: [8, 0, 8, 12],
+    },
+  ]
+}
+
+// Use a shared row for each pair of panels so both borders end at the same height.
+function panels(left, right) {
+  return {
+    layout: {
+      ...grid,
+      paddingLeft: i => i === 1 ? 0 : 8,
+      paddingRight: i => i === 1 ? 0 : 8,
+    },
+    table: {
+      widths: ['*', 6, '*'],
+      body: left.map((cell, i) => [cell, { text: '', border: [false, false, false, false] }, right[i]]),
+    },
+  }
+}
+
+function parties(d) {
+  const heading = text => ({ text, bold: true, characterSpacing: 1.2, fontSize: 11.5, fillColor: bandFill })
+  return panels([
+    heading('CONSIGNOR (SENDER)'),
+    { stack: [
+      { text: 'iTech Smart Solutions India (P) Ltd.', bold: true, fontSize: 11.5 },
+      '#3, 1st Street, Yashoda Nagar,',
+      'Keelkattalai, Chennai – 600117, Tamil Nadu',
+      pairs([['Contact', '8072806219 / 9841330858'], ['Email', 'support@itechsmartsolutions.com'],
+        ['GSTIN', '33AADCI7846L1Z7'], ['CIN', 'U72900TN2015PTC099158']], 46),
+    ] },
+  ], [
+    heading('CONSIGNEE (RECEIVER)'),
+    { stack: [
+      { text: wrapIdentifiers(d.customer.name), bold: true, fontSize: 11.5 },
+      { text: wrapIdentifiers(d.address || '—') },
+      pairs([['Contact', phone(d.receiverPhone) || phone(d.customer.mobile)],
+        ['Email', d.customer.email], ['GSTIN', d.gst]], 46),
+    ] },
+  ])
+}
+
+function products(d, extra) {
   const numeric = width => ({ width, elasticWidth: true })
-  const centered = value => ({ ...field(value), alignment: 'center' })
+  const centered = text => ({ text: text || '—', alignment: 'center', wordBreak: 'break-all' })
   const number = text => ({ text, alignment: 'center', noWrap: true })
   const widths = d.sale
-    ? [27, '*', 58, numeric(64), numeric(33), numeric(78)]
-    : [27, '*', 98, 35, 128]
-  const header = d.sale
-    ? ['S.No.', 'Description', 'HSN Code', ['Rate (', rupee, ')'], 'Qty', ['Amount (', rupee, ')']]
-    : ['S.No.', 'Product Description', 'Serial Number', 'Qty', 'Accessories Returned']
-  const quoted = d.sale && d.quotation
-  const body = [header.map((text) => ({ text, bold: true, alignment: 'center', ...(quoted && productHeader) }))]
+    ? [28, '*', 57, numeric(65), numeric(45), numeric(78)]
+    : [28, '*', 98, 45, 125]
+  const labels = d.sale
+    ? ['S.No.', 'Description', 'HSN Code', ['Rate (', rupee, ')'], 'Quantity', ['Amount (', rupee, ')']]
+    : ['S.No.', 'Product Description', 'Serial Number', 'Quantity', 'Accessories Returned']
+  const body = [labels.map(text => ({ text, bold: true, alignment: 'center', ...productHeader }))]
   d.items.forEach((p, i) => {
-    const description = productDescription(p) + (d.sale && p.serial ? '\nS/N: ' + p.serial : '')
+    const description = [{ text: wrapIdentifiers(productDescription(p), /(\S{12,})/u), bold: true }]
+    if (d.sale && p.model) description.push({ text: wrapIdentifiers('Model Number   ' + p.model) })
+    if (d.sale && p.serial) description.push({ text: wrapIdentifiers('S/N   ' + p.serial, /(\S{12,})/u) })
     const values = d.sale
       ? [
           { text: p.hsn ?? '', alignment: 'center', wordBreak: 'break-all' },
-          number(money.format(p.rate)),
-          number(p.quantity),
-          number(fromPaise(p.amount)),
+          number(money.format(p.rate)), number(p.quantity), number(fromPaise(p.amount)),
         ]
       : [p.serial, p.quantity, p.accessories].map(centered)
-    body.push([
-      { text: String(i + 1), alignment: 'center' },
-      d.sale ? { text: wrapIdentifiers(description, /(\S{13,})/u) } : field(description),
-      ...values,
-    ])
+    body.push([number(String(i + 1)), { stack: description }, ...values])
   })
-  if (d.sale)
+  if (extra) body.push(widths.map(() => ''))
+  if (d.sale) {
     body.push([
-      { text: ['Total: ', rupee, fromPaise(d.total)], bold: true, alignment: 'right', colSpan: 6,
-        ...(quoted && { fillColor: quotationColors.bandFill }) },
-      '',
-      '',
-      '',
-      '',
-      '',
+      { text: 'Total', bold: true, alignment: 'right', colSpan: 5, fillColor: bandFill }, '', '', '', '',
+      { text: [rupee, fromPaise(d.total)], noWrap: true, bold: true, alignment: 'right', fillColor: bandFill },
     ])
+    body.push([{ text: [{ text: 'Amount in words   :    ', bold: true }, amountInWords(d.total)],
+      colSpan: 6 }, '', '', '', '', ''])
+  }
   return {
-    margin: [0, 11, 0, 7],
-    table: { headerRows: 1, widths, body },
-    layout: {
-      ...(quoted && { hLineColor: () => quotationColors.border, vLineColor: () => quotationColors.border }),
-      hLineWidth: () => 0.65,
-      vLineWidth: () => 0.65,
-      paddingTop: () => 3,
-      paddingBottom: () => 3,
-    },
+    margin: [0, 8, 0, 5],
+    table: { headerRows: 1, widths, body, heights: i => extra && i === d.items.length + 1 ? extra : undefined },
+    layout: grid,
   }
 }
 
-// Use only the saved lines on this challan. Later deliveries must never change
-// the quantities shown when this handover was recorded.
-function projectQuantities(items) {
-  const totals = [
-    ['Ordered', 'ordered'],
-    ['Previously delivered', 'delivered'],
-    ['Delivered today', 'quantity'],
-    ['Remaining', 'remaining'],
-  ].map(([label, key]) => ({
-    text: label + ': ' + items.reduce((sum, item) => sum + Number(item[key]), 0),
-    bold: true,
-    alignment: 'center',
-  }))
-  return {
-    margin: [0, 3, 0, 8],
-    table: { widths: ['22%', '30%', '26%', '22%'], body: [totals], dontBreakRows: true },
-    layout: {
-      hLineWidth: () => 0.65,
-      vLineWidth: () => 0.65,
-      paddingTop: () => 3,
-      paddingBottom: () => 3,
-    },
-  }
-}
-
-function signature(d, delivery) {
-  const ink = delivery ? d.deliveryInk : d.receiverInk
-  const who = delivery ? d.person : d.receiver
-  const contact = delivery ? d.phone : d.receiverPhone
-  const heading = delivery
-    ? ['For iTech Smart Solutions India (P) Ltd.,', 'Delivery Person’s Signature & Seal']
-    : ['Receiver’s Name & Signature']
-  const at = ink && new Date(ink.signedAt)
-  const name = field(contact ? who + ' · ' + phone(contact) : who)
-  const signedAt = at
-    ? 'Signed at: ' +
-      at.toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata' }) +
-      ', ' +
-      at.toLocaleTimeString('en-US', {
-        hour: '2-digit',
-        minute: '2-digit',
-        timeZone: 'Asia/Kolkata',
-      })
-    : ' '
+function handover(d) {
+  const rows = d.sale
+    ? [['Accessories Supplied', d.accessories], ['Physical Condition', d.condition]]
+    : [['Problem Reported', d.problem], ['Work Completed', d.work], ['Condition at Receipt', d.original],
+       ['Payment Status', d.payment], ['Condition at Handover', d.condition]]
+  rows.push(['Discrepancies', d.discrepancies])
+  const content = []
   if (d.project) {
-    const height = 54
-    return {
-      alignment: 'center',
-      marginRight: delivery ? 0 : 40,
-      stack: [
-        { stack: heading, bold: true, fontSize: 11, marginBottom: delivery ? 0 : 15 },
-        ...(ink ? [{ ...mark(ink), height, alignment: 'center' }] : []),
-        {
-          marginTop: ink ? 1 : height + 1,
-          canvas: [{ type: 'line', x1: 0, y1: 0, x2: 166, y2: 0, lineWidth: 0.8 }],
-        },
-        { ...name, marginTop: 2 },
-        ...(at ? [{ text: signedAt, fontSize: 9 }] : []),
-      ],
-    }
+    // Use the saved handover quantities, never a later delivery's progress.
+    const totals = [
+      ['Ordered', 'ordered'], ['Previously delivered', 'delivered'],
+      ['Delivered today', 'quantity'], ['Remaining', 'remaining'],
+    ].map(([label, key]) => ({
+      text: label + ': ' + d.items.reduce((sum, item) => sum + Number(item[key]), 0),
+      bold: true, alignment: 'center',
+    }))
+    content.push({ table: { widths: ['22%', '30%', '26%', '22%'], body: [totals] }, layout: grid })
   }
+  const details = rows.filter(([, value]) => value)
+  if (details.length) content.push({ ...pairs(details, 125), margin: [7, 0, 7, 4] })
+  return content
+}
+
+function signature(ink, delivery) {
+  const sealed = delivery && ink?.sealed
+  // Keep the end of narrow signatures under the seal without stretching the ink.
+  const strokes = ink ? signaturePaths(ink.strokes, 136, 52, {
+    color: '#112a83', rightEdge: sealed ? 148 : undefined,
+  }) : ''
+  const stamp = sealed ? `<g transform="translate(92 2) scale(0.84)">${companySeal()}
+    <text x="80" y="57" font-family="Roboto" font-weight="bold" font-size="10"
+      text-anchor="middle" fill="#211950">CHENNAI</text></g>` : ''
   return {
+    alignment: 'center',
+    svg: `<svg width="210" height="95" xmlns="http://www.w3.org/2000/svg">
+      <g transform="translate(${sealed ? -6 : 25} -6)">${strokes}</g>${stamp}</svg>`,
+  }
+}
+
+function signatures(d) {
+  const panel = delivery => {
+    const ink = delivery ? d.deliveryInk : d.receiverInk
+    const at = ink && new Date(ink.signedAt)
+    const rows = [
+      [delivery ? 'Delivery Person’s Name' : 'Receiver’s Name', delivery ? d.person : d.receiver],
+      ['Contact Number', phone(delivery ? d.phone : d.receiverPhone)],
+      ...(at ? [['Signed at', signedDate.format(at) + ', ' + signedTime.format(at) + ' IST']] : []),
+    ]
+    return [{
+      stack: [
+        { ...pairs(rows, delivery ? 109 : 94), fontSize: 10, marginBottom: at ? 0 : 14 },
+        signature(ink, delivery),
+        { canvas: [{ type: 'line', x1: 0, y1: 0, x2: 178, y2: 0, lineWidth: 0.9 }], alignment: 'center' },
+        { text: delivery ? 'Delivery Person’s Signature & Seal' : 'Receiver’s Signature',
+          bold: true, alignment: 'center', marginTop: 4, fontSize: 11 },
+      ],
+    }]
+  }
+  const statement = d.discrepancies && !/^(none|nil|no|n\/a)$/i.test(d.discrepancies)
+    ? 'I received the listed products and accessories, subject to the discrepancies recorded above.'
+    : d.sale
+      ? 'Received all the above goods in good condition and in the correct quantities.'
+      : 'I inspected and received the serviced product and listed accessories.'
+  return {
+    unbreakable: true,
     stack: [
-      {
-        stack: heading,
-        bold: true,
-        alignment: delivery ? 'center' : 'left',
-        fontSize: 11,
-        marginBottom: delivery ? 2 : 17,
-      },
-      ink ? mark(ink) : { text: ' ', marginTop: 94 },
-      { ...name, bold: true, alignment: delivery ? 'center' : 'left' },
-      { text: signedAt, alignment: delivery ? 'center' : 'left', fontSize: 9 },
+      panels(panel(false), panel(true)),
+      { table: { widths: ['*'], body: [[{ text: statement }]] }, marginTop: 6, layout: grid },
     ],
   }
 }
 
-function columns(left, right, line) {
-  return line
-    ? {
-        table: { widths: ['*', '*'], body: [[left, right]] },
-        layout: {
-          hLineWidth: () => 0,
-          vLineWidth: (i) => (i === 1 ? 0.6 : 0),
-          paddingTop: () => 0,
-          paddingBottom: () => 0,
-          paddingLeft: (i) => (i ? 16 : 0),
-          paddingRight: (i) => (i ? 0 : 16),
-        },
-      }
-    : { columns: [left, right], columnGap: 32 }
+function documentBody(d, extra = 0) {
+  const variant = d.project ? 'Project' : d.sale ? 'New Product' : 'After Service'
+  return {
+    info: { title: 'Delivery Challan – ' + variant + ' ' + d.number },
+    pageSize: 'A4', pageMargins: [38, 38, 38, 38], background: frame,
+    defaultStyle: { font: 'Roboto', fontSize: 10.3, color: 'black' },
+    content: [
+      ...header(d), parties(d), products(d, extra), ...handover(d), signatures(d),
+      { id: 'challan-end', text: ' ', fontSize: 1 },
+    ],
+  }
 }
 
 export async function challanPdf(d) {
-  const variant = d.project ? 'Project' : d.sale ? 'New Product' : 'After Service'
-  const projectDraft = d.project && !d.receiverInk && !d.deliveryInk
-  const title = 'Delivery Challan – ' + variant
-  const refs = d.sale
-    ? [
-        ['Quotation No.', d.quotation],
-        ['Buyer’s Order No.', d.order],
-      ]
-    : [
-        ['Product Receipt No.', d.receipt],
-        ['Service Type', d.service],
-      ]
-  const notes = d.sale
-    ? [
-        ['Accessories Supplied', d.accessories],
-        ['Physical Condition', d.condition],
-      ]
-    : [
-        ['Problem Reported', d.problem],
-        ['Work Completed', d.work],
-        ['Condition at Receipt', d.original],
-        ['Condition at Handover', d.condition],
-        ['Payment Status', d.payment],
-      ]
-  const sender = {
-    stack: [
-      { text: 'Consignor (Sender)', bold: true, decoration: 'underline', fontSize: 11, marginBottom: 4 },
-      { text: 'iTech Smart Solutions India (P) Ltd.,', bold: true },
-      '#3, 1st Street, Yashoda Nagar,',
-      'Keelkattalai, Chennai 600117.',
-      '8072806219 / 9841330858',
-      'support@itechsmartsolutions.com',
-      'GSTIN: 33AADCI7846L1Z7',
-      'CIN: U72900TN2015PTC099158',
-    ],
+  // Measure the actual wrapped data first. Only expand the empty product grid
+  // on short handovers, keeping long descriptions and both signatures intact.
+  let extra = 0
+  const definition = documentBody(d)
+  definition.pageBreakBefore = node => {
+    if (node.id === 'challan-end' && node.startPosition.pageNumber === 1) {
+      extra = Math.floor(node.startPosition.pageInnerHeight + 38 - node.startPosition.top - 14)
+    }
+    return false
   }
-  const receiver = {
-    stack: [
-      {
-        text: 'Consignee (Receiver)',
-        bold: true,
-        decoration: 'underline',
-        fontSize: 11,
-        marginBottom: 4,
-      },
-      { ...field(d.customer.name), bold: true },
-      field(d.address),
-      field('Contact: ' + d.receiver + (d.receiverPhone ? ', ' + phone(d.receiverPhone) : '')),
-      field(d.customer.email),
-      field('GSTIN: ' + (d.gst || '—')),
-    ],
-  }
-  const statement = !/^(none|nil|no|n\/a)$/i.test(d.discrepancies)
-    ? 'I received the listed products and accessories, subject to the discrepancies recorded above.'
-    : d.sale
-      ? 'I received the listed goods and accessories in good condition and in the stated quantities.'
-      : 'I inspected and received the serviced product and listed accessories.'
-  const bytes = await renderReceipt({
-    info: { title: title + ' ' + d.number },
-    pageSize: 'A4',
-    pageMargins: [45, 42, 45, 42],
-    background: frame,
-    defaultStyle: {
-      font: 'Serif', fontSize: 10.3, color: 'black',
-      ...(d.project && d.items.length > 1 && { lineHeight: 0.94 }),
-    },
-    content: [
-      { ...letterhead(), bold: true },
-      {
-        text: title,
-        alignment: 'center',
-        bold: true,
-        decoration: 'underline',
-        fontSize: 17,
-        margin: [0, 10, 0, 12],
-      },
-      columns(
-        pairs(
-          [
-            ['Delivery Challan No.', d.number],
-            ['Delivery Date', d.date.split('-').reverse().join('/')],
-            ['Ticket Number', d.ticketId],
-            ...(d.project ? [['Project', d.project], ['Delivery Type', d.deliveryType]] : []),
-            ...refs,
-          ],
-          111,
-          headerField,
-        ),
-        pairs(
-          [
-            ['E-Way Bill No.', d.eway],
-            ['Mode of Transport', d.transport],
-            ['Vehicle Number', d.vehicle],
-            ['Delivery Time', clock(d.time)],
-          ],
-          105,
-          headerField,
-        ),
-        !d.sale,
-      ),
-      { ...columns(sender, receiver, !d.sale), marginTop: 12 },
-      products(d),
-      ...(d.project ? [projectQuantities(d.items)] : []),
-      ...(d.sale
-        ? [
-            {
-              text: [{ text: 'Amount in Words: ', bold: true }, amountInWords(d.total)],
-              marginBottom: 8,
-            },
-          ]
-        : []),
-      pairs([...notes, ['Discrepancies', d.discrepancies]], 133),
-      {
-        unbreakable: true,
-        stack: [
-          { text: statement, margin: projectDraft ? [0, 12, 0, 20] : [0, 8, 0, 12] },
-          { columns: [signature(d, false), signature(d, true)], columnGap: 20 },
-          {
-            text:
-              '(Refer to the ' +
-              (d.sale ? 'New Product' : variant) +
-              ' Delivery Terms and Conditions on the following page.)',
-            alignment: 'center',
-            fontSize: 9,
-            marginTop: projectDraft ? 20 : 12,
-          },
-        ],
-      },
-    ],
-  })
+  const natural = await renderReceipt(definition)
+  const bytes = extra >= 16 ? await renderReceipt(documentBody(d, extra)) : natural
   return appendTerms(bytes, termsFile(d.sale))
 }

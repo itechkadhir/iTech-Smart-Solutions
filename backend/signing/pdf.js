@@ -11,13 +11,15 @@ const font = (name) =>
 const regular = font('latin-400')
 const bold = font('latin-700')
 const currency = font('latin-ext-700')
+const { Roboto } = frontend('pdfmake/fonts/Roboto')
 const logoPath = new URL('../../frontend/src/assets/itech-smart.png', import.meta.url)
 const logo = 'data:image/png;base64,' + readFileSync(logoPath).toString('base64')
 
 pdfMake.setUrlAccessPolicy(() => false)
-pdfMake.setLocalAccessPolicy((path) => [regular, bold, currency].includes(path))
+pdfMake.setLocalAccessPolicy((path) => [regular, bold, currency, Roboto.normal, Roboto.bold].includes(path))
 pdfMake.addFonts({
   Serif: { normal: regular, bold },
+  Roboto: { normal: Roboto.normal, bold: Roboto.bold },
   Currency: { normal: currency, bold: currency },
 })
 

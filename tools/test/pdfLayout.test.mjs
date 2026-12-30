@@ -54,6 +54,22 @@ test('quotation keeps wide references, product text and the table inside the bor
     [number, reference, item.name, description, item.hsn])
 })
 
+test('challan shows both signing times and seals only the delivery signature when selected', async () => {
+  const ink = { strokes: [[[5, 10], [15, 70], [20, 5]]], signedAt: '2026-12-25T06:00:00Z' }
+  for (const sealed of [false, true]) {
+    const bytes = await challanPdf({
+      ...base, number: 'DC-02', sale: true, total: 10000,
+      items: [{ description: 'Printer', quantity: '1', rate: '100', amount: 10000 }],
+      receiverInk: { ...ink, sealed: true }, deliveryInk: { ...ink, sealed },
+    })
+    const items = await inspect(bytes, ['Recipient', 'Employee', 'Receiver’sSignature', 'DeliveryPerson’sSignature&Seal'])
+    const text = items.map(item => item.str).join('').replace(/\s/g, '')
+    assert.equal(text.match(/Signedat:25Dec2026,11:30AMIST/g)?.length, 2)
+    assert.equal(text.match(/CHENNAI/g)?.length ?? 0, sealed ? 1 : 0)
+    if (sealed) assert.ok(items.find(item => item.str.includes('CHENNAI')).transform[4] > 297)
+  }
+})
+
 for (const kind of ['After Service', 'New Product', 'Project']) {
   test(kind + ' challan keeps all wide transport fields inside the border', async () => {
     const wide = 'W'.repeat(15)

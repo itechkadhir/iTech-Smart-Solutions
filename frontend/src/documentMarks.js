@@ -34,47 +34,54 @@ export function frame(page, { width, height }) {
 }
 
 // All SVG coordinates come from validated numeric strokes; names stay in text nodes.
-export function mark({ strokes, sealed }) {
+export function signaturePaths(strokes, maxWidth, maxHeight, { color = 'black', rightEdge } = {}) {
   const points = strokes.flat()
   const xs = points.map(([x]) => x)
   const ys = points.map(([, y]) => y)
   const width = Math.max(...xs) - Math.min(...xs)
   const height = Math.max(...ys) - Math.min(...ys)
-  const scale = Math.min((sealed ? 64 : 136) / width, (sealed ? 30 : 44) / height)
+  const scale = Math.min(maxWidth / width, maxHeight / height)
+  const centerX = rightEdge === undefined ? 80 : rightEdge - (width * scale) / 2
   const cx = Math.min(...xs) + width / 2
   const cy = Math.min(...ys) + height / 2
-  const ink = strokes
+  return strokes
     .map((line) => {
       const coords = line
-        .map(([x, y]) => [80 + (x - cx) * scale, 54 + (y - cy) * scale].join(','))
+        .map(([x, y]) => [centerX + (x - cx) * scale, 54 + (y - cy) * scale].join(','))
         .join(' ')
       return (
         '<polyline points="' +
         coords +
-        '" fill="none" stroke="black" stroke-width="1.1" stroke-linecap="round"/>'
+        '" fill="none" stroke="' + color + '" stroke-width="1.1" stroke-linecap="round"/>'
       )
     })
     .join('')
-  let stamp = ''
-  if (sealed) {
-    stamp = [52, 49.5, 37]
-      .map(
-        (radius) =>
-          '<circle cx="80" cy="54" r="' + radius + '" stroke="#211950" fill="none" stroke-width="1"/>',
-      )
-      .join('')
-    const letters = [...'• iTech Smart Solutions India (P) Ltd. ']
-    stamp += letters
-      .map(
-        (char, i) =>
-          '<text transform="rotate(' +
-          (360 * i) / letters.length +
-          ' 80 54)" x="80" y="14" text-anchor="middle" font-family="Serif" font-weight="bold" font-size="9" fill="#211950">' +
-          char +
-          '</text>',
-      )
-      .join('')
-  }
+}
+
+export function companySeal() {
+  let stamp = [52, 49.5, 37]
+    .map(
+      (radius) =>
+        '<circle cx="80" cy="54" r="' + radius + '" stroke="#211950" fill="none" stroke-width="1"/>',
+    )
+    .join('')
+  const letters = [...'• iTech Smart Solutions India (P) Ltd. ']
+  stamp += letters
+    .map(
+      (char, i) =>
+        '<text transform="rotate(' +
+        (360 * i) / letters.length +
+        ' 80 54)" x="80" y="14" text-anchor="middle" font-family="Serif" font-weight="bold" font-size="9" fill="#211950">' +
+        char +
+        '</text>',
+    )
+    .join('')
+  return stamp
+}
+
+export function mark({ strokes, sealed }) {
+  const ink = signaturePaths(strokes, sealed ? 64 : 136, sealed ? 30 : 44)
+  const stamp = sealed ? companySeal() : ''
   return {
     alignment: sealed ? 'center' : 'left',
     svg: '<svg width="160" height="108" xmlns="http://www.w3.org/2000/svg">' + ink + stamp + '</svg>',
