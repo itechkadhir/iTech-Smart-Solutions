@@ -577,7 +577,7 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
       await customerView.getByText('₹926.00', { exact: true }).waitFor()
       await customerView.getByText('Laser Printer HP LaserJet M1136', { exact: true }).waitFor()
       await button(customerView, 'Close').click()
-      const token = await captureReportEmail(page, report.locator('.signature-section'))
+      const token = await captureReportEmail(hostPool, page, report.locator('.signature-section'))
       const remote = await context.newPage()
       try {
         await remote.goto(signing.customerOrigin + '/sign/#' + token)
@@ -628,7 +628,7 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
       await customerView.getByText('Wireless Keyboard', { exact: true }).waitFor()
       await customerView.getByText('Belkin Custom spare cable', { exact: true }).waitFor()
       await button(customerView, 'Close').click()
-      const link = await captureReportEmail(page, report.locator('.signature-section'))
+      const link = await captureReportEmail(hostPool, page, report.locator('.signature-section'))
       const review = await context.newPage()
       try {
         await review.goto(signing.customerOrigin + '/sign/#' + link)

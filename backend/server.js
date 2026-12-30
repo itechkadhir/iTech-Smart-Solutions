@@ -599,6 +599,12 @@ app.put('/api/tickets/:id/report', async (req, res) => {
        ON DUPLICATE KEY UPDATE details = VALUES(details)`,
       [req.params.id, JSON.stringify(details)],
     )
+    // A saved edit or on-device customer signature invalidates outstanding email access.
+    if (signatures?.invalidateReport && current.state.report &&
+        (req.body.role === 'customer' || !isDeepStrictEqual(
+          { ...current.state.report, rating: undefined }, { ...report, rating: undefined }))) {
+      await signatures.invalidateReport(connection, req.params.id)
+    }
     const updated = editor && await reportState(connection, req.params.id, check)
     await connection.commit()
     if (editor) res.json(updated.state)

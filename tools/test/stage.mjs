@@ -125,6 +125,7 @@ export async function database(dir) {
     await admin.query("GRANT SELECT, INSERT, UPDATE ON synthetic.delivery_challan_sequences TO 'test_host'@'127.0.0.1'")
     await admin.query("GRANT SELECT, INSERT, UPDATE ON synthetic.product_receipts TO 'test_host'@'127.0.0.1'")
     await admin.query("GRANT SELECT, INSERT, UPDATE ON synthetic.product_receipt_sequences TO 'test_host'@'127.0.0.1'")
+    await admin.query("GRANT SELECT, INSERT, DELETE, UPDATE (viewed) ON synthetic.report_email_links TO 'test_host'@'127.0.0.1'")
     await admin.query("GRANT SELECT, INSERT ON synthetic.ticket_signatures TO 'test_host'@'127.0.0.1'")
     await admin.query("GRANT SELECT, INSERT, UPDATE ON synthetic.ticket_approvals TO 'test_host'@'127.0.0.1'")
     await admin.query("GRANT SELECT, INSERT, UPDATE, DELETE ON synthetic.ticket_engineer_signatures TO 'test_host'@'127.0.0.1'")

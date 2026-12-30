@@ -79,6 +79,40 @@ export function staffRoutes(transfers, env, mail = sendEmail) {
     await transfers.submitDevice(id, action, validateSubmission(action, input))
     res.sendStatus(204)
   })
+  async function deliverReport(target, url) {
+    const shared = env.REPORT_EMAIL_ENABLED === 'true'
+    const settings = shared && !emailReady(env) ? agreementSettings(env) : env
+    const origin = config.preview ? transfers.agreementOrigin() : config.origin
+    const notifyOnly = reportNotification()
+    check(
+      (notifyOnly || !config.preview || (shared && origin && origin === env.AGREEMENT_PUBLIC_URL)) &&
+        emailReady(settings),
+      'Email is unavailable. Configure SMTP or use another sharing method.',
+      409,
+    )
+    const key = digest(agreementRecipient(target.ticket.email).toLowerCase()).toString('hex')
+    const now = Date.now()
+    for (const [key, until] of sent) if (until <= now) sent.delete(key)
+    check(!sent.has(key) && sent.size < 30, 'Please wait a minute before resending.', 429)
+    sent.set(key, now + 60000)
+    if (notifyOnly) return mail(settings, { reportNotification: target.ticket, report: target.report })
+    check(url && origin, 'Email links need an available HTTPS signing address.', 409)
+    await mail(settings, target, url)
+  }
+
+  router.invalidateReport = transfers.invalidateReport
+  router.post('/report-link', express.json({ limit: '512kb', inflate: false }), async (req, res) => {
+    fields(req.body, ['ticketId', 'action', 'version', 'snapshot', 'requestId'])
+    const { action, version, snapshot, requestId } = req.body
+    const id = text(req.body.ticketId, 100, 'a ticket ID')
+    const links = transfers.reportLinks
+    if (action === 'status') return res.json(await links.status(id))
+    if (action === 'revoke') return res.json(await links.revoke(id, requestId))
+    check(action === 'send')
+    const origin = reportNotification() ? null : transfers.agreementOrigin()
+    check(origin || reportNotification(), 'Email is unavailable. Configure SMTP or use another sharing method.', 409)
+    res.json(await links.invite(id, version, snapshot, origin, deliverReport))
+  })
   router.use(express.json({ limit: '4kb' }))
   router.post('/ticket-approval', async (req, res) => {
     fields(req.body, ['ticketId', 'version'])
@@ -111,29 +145,11 @@ export function staffRoutes(transfers, env, mail = sendEmail) {
   })
   router.post('/email', async (req, res) => {
     fields(req.body, ['id', 'token'])
-    const shared = env.REPORT_EMAIL_ENABLED === 'true'
-    const settings = shared && !emailReady(env) ? agreementSettings(env) : env
-    const origin = config.preview ? transfers.agreementOrigin() : config.origin
-    const notifyOnly = reportNotification()
-    check(
-      (notifyOnly || !config.preview || (shared && origin && origin === env.AGREEMENT_PUBLIC_URL)) &&
-        emailReady(settings),
-      'Email is unavailable. Configure SMTP or use another sharing method.',
-      409,
-    )
     const { id, token } = req.body
     const target = await transfers.emailTarget(id, token)
-    const key = digest(agreementRecipient(target.ticket.email).toLowerCase()).toString('hex')
-    const now = Date.now()
-    for (const [key, until] of sent) if (until <= now) sent.delete(key)
-    check(!sent.has(key) && sent.size < 30, 'Please wait a minute before resending.', 429)
-    sent.set(key, now + 60000)
-    if (notifyOnly) {
-      await mail(settings, { reportNotification: target.ticket, report: target.report })
-      return res.sendStatus(204)
-    }
-    await mail(settings, target, origin + '/sign/#' + token)
-    if (config.preview) transfers.publishReport(id, origin)
+    const origin = transfers.agreementOrigin()
+    await deliverReport(target, origin && origin + '/sign/#' + token)
+    if (config.preview && origin && !reportNotification()) transfers.publishReport(id, origin)
     res.sendStatus(204)
   })
   router.use(handleError)

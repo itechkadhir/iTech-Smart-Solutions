@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { check, consent, digest, invalid, tokenHash } from './validation.js'
 import { snapshotOf } from './snapshot.js'
+import { reportLinks, invalidateReport } from './reportLinks.js'
 import { ticketApprovals } from './ticketApproval.js'
 import { ticketConsent } from './approvalReview.js'
 import { serviceTerms } from '../../frontend/src/serviceTerms.js'
@@ -27,6 +28,7 @@ export function liveTransfers(db, config) {
   const sessions = new Map()
   const byTicket = new Map()
   const approvals = new Map()
+  const links = reportLinks(db)
   const savedTickets = ticketApprovals(db, config.hours)
 
   function close(session, reason = 'closed') {
@@ -167,6 +169,10 @@ export function liveTransfers(db, config) {
   }
 
   async function customer(action, token, input, publicListener = false) {
+    if (typeof token === 'string' && token.startsWith('report.')) {
+      check(!config.preview || (publicListener && agreementOrigin()), invalid, 410)
+      return links.customer(action, token.slice('report.'.length), input)
+    }
     if (typeof token === 'string' && token.startsWith('approval.')) {
       check(!config.preview || (publicListener && agreementOrigin()), invalid, 410)
       return savedTickets.customer(action, token.slice('approval.'.length), input)
@@ -250,6 +256,7 @@ export function liveTransfers(db, config) {
   }
 
   return {
+    reportLinks: links, invalidateReport,
     open, openAgreement, consumeAgreement, agreementOrigin, agreementTarget, savedTickets,
     customer, submitDevice, acknowledge, emailTarget, publishReport,
     revoke: (id) => close(active(id)),

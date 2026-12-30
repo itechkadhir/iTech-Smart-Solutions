@@ -93,7 +93,7 @@ function customerRoute(origin) {
   }
 }
 
-async function customerSigns(browser, origin, mail, key, id) {
+async function customerSigns(browser, origin, mail, key, id, onReview) {
   const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 390, height: 844 } })
   page.setDefaultTimeout(10000)
   try {
@@ -115,6 +115,7 @@ async function customerSigns(browser, origin, mail, key, id) {
     await page.getByText(id, { exact: true }).first().waitFor()
     assert.ok(page.url() === site + '/sign/')
     assert.equal(await page.locator('.review-terms').getAttribute('href'), key === 'service' ? '?terms=service#report' : '?terms=' + key)
+    await onReview()
     await page.getByLabel('Customer full name').fill('Test Customer')
     await page.getByRole('checkbox').check()
     const canvas = page.locator('canvas')
@@ -207,11 +208,31 @@ async function exercise(browser, origin, customerOrigin, admin, messages, [reque
     const section = staff.locator('.signature-section')
     await section.locator('summary').click()
     await section.getByRole('button', { name: 'Send Email', exact: true }).click()
-    await section.getByText(/Accepted by the mail server/).waitFor()
+    await section.getByText('Email Sent', { exact: true }).waitFor()
     assert.equal(messages.length, 1)
     const invite = messages.shift()
     assert.equal(invite.to, email)
-    await customerSigns(browser, customerOrigin, invite, key, id)
+    assert.doesNotMatch(invite.text, /technician has this report open/)
+    const [[link]] = await admin.execute('SELECT deadline,viewed FROM report_email_links WHERE ticketId=?', [id])
+    assert.ok(Math.abs(link.deadline - Date.now() - 48 * 3600000) < 30000)
+    assert.equal(link.viewed, 0)
+    const reopen = async () => {
+      await chooseTicketAction(staff, id, 'View Tickets')
+      await staff.getByRole('button', { name: 'Service Report', exact: true }).first().click()
+    }
+    await staff.reload()
+    if (key !== 'service') {
+      await reopen()
+      await section.getByText('Email Sent', { exact: true }).waitFor()
+    }
+    await customerSigns(browser, customerOrigin, invite, key, id, async () => {
+      if (key === 'service') return
+      await staff.bringToFront()
+      await section.getByText('Viewed', { exact: true }).waitFor()
+      if (key === 'warranty') await staff.reload()
+    })
+    if (key !== 'amc') await reopen()
+    await staff.bringToFront()
     await section.getByText('Signed', { exact: true }).waitFor()
     const after = await state()
     assert.deepEqual(after.signatures.engineer, engineer)

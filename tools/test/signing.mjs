@@ -1,3 +1,4 @@
+import { serviceReportVersion } from '../../frontend/src/serviceReportTerms.js'
 import { chooseTicketAction } from './ticketMenu.mjs'
 import { approve, approveOnDevice, captureReportEmail, checkSigningTerms } from './agreements.mjs'
 import assert from 'node:assert/strict'
@@ -19,6 +20,7 @@ const post = (body, origin, extra = {}) => ({
 })
 const report = {
   serial: 'SYNTHETIC',
+  serviceReportVersion,
   date: '2026-04-01',
   product: 'Sample product',
   serviceType: 'On-Call Service',
@@ -304,7 +306,7 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
       AGREEMENT_SMTP_PASS: 'test-only',
       AGREEMENT_SMTP_HOST: 'smtp.invalid',
     })
-    await browserFlow(config.SIGNING_STAFF_ORIGIN, customer.origin, outbox)
+    await browserFlow(config.SIGNING_STAFF_ORIGIN, customer.origin, outbox, hostPool)
   } finally {
     await proxy?.close()
   }
@@ -318,6 +320,10 @@ await stage(async ({ admin, host, serve, hostPool, featurePool }) => {
   console.log('PASS edited report retains feedback, unrelated records unchanged')
   // The shared HTTPS listener should admit only explicitly emailed reports.
   const local = { PUBLIC_APP_URL: customer.origin, SIGNING_LOCAL_ONLY: 'true' }
+  const [[persistedCorrection]] = await admin.query("SELECT correction FROM report_email_links WHERE ticketId='OTHER'")
+  assert.equal(persistedCorrection.correction, 'Check test details')
+  // Start the separate notification-only scenario without the previous customer correction.
+  await admin.query("DELETE FROM report_email_links WHERE ticketId='OTHER'")
   const notifyPort = await freePort()
   const notifySettings = {
     ...config, ...local, AGREEMENT_NOTIFY_FALLBACK: 'true',
@@ -428,7 +434,7 @@ async function notificationFlow(origin, outbox) {
   }
 }
 
-async function browserFlow(origin, publicOrigin, outbox) {
+async function browserFlow(origin, publicOrigin, outbox, hostPool) {
   const browser = await chromium.launch({
     executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe',
   })
@@ -492,26 +498,28 @@ async function browserFlow(origin, publicOrigin, outbox) {
     const buttons = () => section.getByRole('button').allTextContents()
     assert.deepEqual(await buttons(), ['Preview Service Report', 'Send Email', 'Sign on Device'])
     await section.getByRole('button', { name: 'Send Email', exact: true }).click()
-    await section.getByText(/Accepted by the mail server/).waitFor()
+    await section.getByText('Email Sent', { exact: true }).waitFor()
     const sentReport = outbox.at(-1)
     assert.equal(sentReport.to, 'reports@example.test')
     assert.equal(sentReport.from, 'agreements@example.test')
     assert.match(sentReport.text, /1 to 5 stars/)
     assert.match(sentReport.html, /Minimum service charge/)
     assert.match(sentReport.text, /The amount varies by product/)
-    const reportLink = sentReport.text.match(/https:\/\/sign\.example\.test\/sign\/#([\w-]{43})/)[0]
+    const reportLink = sentReport.text.match(/https:\/\/sign\.example\.test\/sign\/#report\.([\w-]{43})/)[0]
     assert.ok(sentReport.html.includes('href="' + reportLink + '"'))
     assert.deepEqual(await buttons(), ['Preview Service Report', 'Resend Email', 'Revoke Signing Link'])
-    const resent = await captureReportEmail(staff, section, 'Resend Email')
-    assert.equal(resent, new URL(reportLink).hash.slice(1))
-    console.log('PASS email-only report controls, mock outbox and resend using the same link')
+    const resent = await captureReportEmail(hostPool, staff, section, 'Resend Email')
+    assert.notEqual(resent, new URL(reportLink).hash.slice(1))
+    const replaced = await fetch(publicOrigin + '/sign/review', post({ token: new URL(reportLink).hash.slice(1) }, publicOrigin))
+    assert.equal(replaced.status, 410)
+    console.log('PASS email controls, mock outbox and replacement of the previous link')
     const page = await browser.newPage({
       isMobile: true,
       hasTouch: true,
       viewport: { width: 390, height: 844 },
     })
     monitor(page)
-    await page.goto(publicOrigin + '/sign/' + new URL(reportLink).hash)
+    await page.goto(publicOrigin + '/sign/#' + resent)
     await page.getByText('Review Service Report').click()
     await page.locator('canvas').waitFor()
     await page.getByText("Service engineer's recommendation", { exact: true }).waitFor()
@@ -550,7 +558,7 @@ async function browserFlow(origin, publicOrigin, outbox) {
     const mark = () => pad.evaluate((node) => node.toDataURL())
     const before = await mark()
     assert.equal(await pad.evaluate(el => getComputedStyle(el).backgroundImage), 'none')
-    await checkSigningTerms(page)
+    await checkSigningTerms(page, true)
     assert.equal(await mark(), before)
     assert.equal(await page.getByLabel('Customer full name').inputValue(), 'Synthetic')
     assert.ok(await page.getByRole('radio', { name: '4 stars' }).isChecked())
@@ -665,7 +673,7 @@ async function browserFlow(origin, publicOrigin, outbox) {
     await section.getByText('Sign on Device', { exact: true }).click()
     const device = staff.locator('dialog.device-review')
     await device.getByText('₹879.75', { exact: true }).waitFor()
-    await checkSigningTerms(device)
+    await checkSigningTerms(device, true)
     await device.getByLabel('Customer full name').fill('On device example')
     await device.getByRole('radio', { name: '5 stars' }).check()
     await device.getByRole('checkbox').check()
@@ -726,19 +734,20 @@ async function browserFlow(origin, publicOrigin, outbox) {
     await staff.getByText('Report saved', { exact: true }).waitFor()
     assert.equal((await readEditor()).signatures, undefined)
     await staff.getByText(/Customer rating.*5\/5/).waitFor()
-    const second = await captureReportEmail(staff, section)
+    const second = await captureReportEmail(hostPool, staff, section)
     await staff.reload()
     await staff.locator('.results article').first().waitFor()
     const res = await fetch(
       publicOrigin + '/sign/review',
       post({ token: second }, publicOrigin),
     )
-    assert.equal(res.status, 410)
+    assert.equal(res.status, 200)
 
     await chooseTicketAction(staff, 'OTHER', 'View Tickets')
     await staff.getByRole('button', { name: 'Service Report', exact: true }).first().click()
     await section.locator('summary').click()
-    const correctionToken = await captureReportEmail(staff, section)
+    await section.getByText('Viewed', { exact: true }).waitFor()
+    const correctionToken = second
     const localCustomer = await browser.newPage()
     monitor(localCustomer)
     await localCustomer.goto(publicOrigin + '/sign/#' + correctionToken)

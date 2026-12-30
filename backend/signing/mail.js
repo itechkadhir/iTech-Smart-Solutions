@@ -181,7 +181,7 @@ function notificationMessage({ recipient, name, contact }, from, report = false,
   }
 }
 
-export function message({ ticket, report, expiresAt, agreement, notification, reportNotification }, url, from) {
+export function message({ ticket, report, expiresAt, agreement, notification, reportNotification, persistent }, url, from) {
   if (reportNotification) {
     const { email, name, contact } = reportNotification
     const amc = report?.amc && amcReview(report)
@@ -194,11 +194,14 @@ export function message({ ticket, report, expiresAt, agreement, notification, re
   if (agreement) return agreementMessage(agreement, expiresAt, url, from)
   check(address(ticket.email), 'Save a valid customer email address first.')
   const title = ticket.id.replace(/[\r\n]+/g, ' ')
+  const signingTime = persistent
+    ? 'You can sign this report until '
+    : 'Please sign while the technician has this report open. The link expires by '
   const details = onCallReport(ticket, report)
   if (details) {
     const greeting = 'Dear ' + (ticket.contact || ticket.name || 'customer') + ','
     const intro = 'Your service report is ready. Please review the details and charges before signing.'
-    const expiry = 'Please sign while the technician has this report open. The link expires by ' +
+    const expiry = signingTime +
       expiresAt.slice(0, 16) + ' UTC. You can also rate the service from 1 to 5 stars.'
     const privacy = 'This link is private. Please do not forward it.'
     return {
@@ -222,7 +225,7 @@ export function message({ ticket, report, expiresAt, agreement, notification, re
     report.date && 'Service date: ' + report.date,
     report.warrantyVersion && 'Please read the attached Warranty Terms & Conditions.',
     'Please review the details and charges before signing. You can also rate the service from 1 to 5 stars.',
-    'Please sign while the technician has this report open. This private link expires by ' +
+    signingTime +
       expiresAt.slice(0, 16) +
       ' UTC. Please do not forward it.',
   ].filter(Boolean)

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
+import { serviceReportTerms } from '../../frontend/src/serviceReportTerms.js'
 import { serviceTerms } from '../../frontend/src/serviceTerms.js'
+import { reportLinks } from '../../backend/signing/reportLinks.js'
 import { liveTransfers } from '../../backend/signing/store.js'
 import { publicSite } from '../../backend/signing/public.js'
 import { staffRoutes } from '../../backend/signing/staff.js'
@@ -10,7 +12,10 @@ export async function localSigning(serve, pool) {
   const site = await serve((origin) => {
     const config = signingConfig({ PUBLIC_APP_URL: origin, SIGNING_LOCAL_ONLY: 'true' })
     transfers = liveTransfers(pool, config)
-    return publicSite(transfers, config, process.env.ITECH_TEST_SIGNING_ROOT)
+    const customer = (action, token, input) => token?.startsWith('report.')
+      ? reportLinks(pool).customer(action, token.slice('report.'.length), input)
+      : transfers.customer(action, token, input)
+    return publicSite({ customer }, config, process.env.ITECH_TEST_SIGNING_ROOT)
   }, { signing: true })
   const signing = origin => staffRoutes(transfers, {
     SIGNING_STAFF_ORIGIN: origin,
@@ -21,14 +26,28 @@ export async function localSigning(serve, pool) {
   return signing
 }
 
-// Keep the real signing stream and intercept only the outbound email request.
-export async function captureReportEmail(page, section, action = 'Send Email') {
-  const path = '**/api/signatures/email'
-  await page.route(path, route => route.fulfill({ status: 204 }), { times: 1 })
-  const request = page.waitForRequest(path)
-  await section.getByRole('button', { name: action, exact: true }).click()
-  await section.getByText(/Accepted by the mail server/).waitFor()
-  return (await request).postDataJSON().token
+// Capture only synthetic invitations. The browser never receives the raw customer link.
+export async function captureReportEmail(pool, page, section, action = 'Send Email') {
+  const path = '**/api/signatures/report-link'
+  let token
+  const intercept = async route => {
+    const body = route.request().postDataJSON()
+    if (body.action !== 'send') return route.continue()
+    const result = await reportLinks(pool).invite(body.ticketId, body.version, body.snapshot,
+      'https://sign.example.test', async (_, url) => { token = new URL(url).hash.slice(1) })
+    await route.fulfill({ json: result })
+  }
+  await page.route(path, intercept)
+  try {
+    const replied = page.waitForResponse(r => r.url().endsWith('/signatures/report-link') &&
+      r.request().postDataJSON().action === 'send')
+    await section.getByRole('button', { name: action, exact: true }).click()
+    assert.equal((await replied).status(), 200)
+    await section.getByText('Email Sent', { exact: true }).waitFor()
+    return token
+  } finally {
+    await page.unroute(path, intercept)
+  }
 }
 
 function post(origin, path, data) {
@@ -107,7 +126,7 @@ export async function approve(origin, draft, customerOrigin, verify = false) {
   return approved.proof
 }
 
-export async function checkSigningTerms(review) {
+export async function checkSigningTerms(review, report = false) {
   const link = review.getByRole('link', { name: 'Click Here to Read Terms and Conditions' })
   const page = link.page()
   const opened = page.context().waitForEvent('page', { timeout: 7000 })
@@ -117,11 +136,12 @@ export async function checkSigningTerms(review) {
   await terms.getByRole('heading', { name: 'Service Terms and Conditions' }).waitFor()
   const url = new URL(terms.url())
   assert.equal(url.search, '?terms=service')
-  assert.equal(url.hash, '')
+  assert.equal(url.hash, report ? '#report' : '')
   assert.ok(await terms.evaluate(() => !window.opener && !document.referrer && document.documentElement.scrollWidth <= innerWidth))
   const list = terms.locator('.signing-terms li')
-  assert.equal(await list.count(), serviceTerms.length)
-  for (const [index, clause] of serviceTerms.entries()) {
+  const clauses = report ? serviceReportTerms : serviceTerms
+  assert.equal(await list.count(), clauses.length)
+  for (const [index, clause] of clauses.entries()) {
     const row = list.nth(index)
     const button = row.getByRole('button', { name: clause.title, exact: true })
     if (index) await button.click()

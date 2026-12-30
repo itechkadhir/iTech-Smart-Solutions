@@ -49,7 +49,7 @@ function openLink() {
     return
   }
   const value = agreement ? fragment.slice('ticket.'.length) : fragment
-  if (!/^(?:approval\.)?[\w-]{43}$/.test(value)) return
+  if (!/^(?:(?:approval|report)\.)?[\w-]{43}$/.test(value)) return
   token = value
   root = createRoot(container)
   root.render(<SigningPage submit={submit} agreement={agreement || saved} savedTicket={saved} />)

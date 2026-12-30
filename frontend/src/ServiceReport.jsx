@@ -211,6 +211,14 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
     }
   }
 
+  function receiveCustomerSignature(state) {
+    if (saving.current || dirty || version.current !== saved.version) return
+    version.current = state.version
+    setRating(state.report.rating)
+    setReport(state.report)
+    onSaved(state)
+  }
+
   async function sign(role, input) {
     setBusy('sign')
     setError('')
@@ -517,6 +525,8 @@ function ReportEditor({ ticket, saved, onSaved, onClose }) {
                 valid={Boolean(amounts)}
               />
               <SignatureSection
+                version={saved.version}
+                onRemoteSignature={receiveCustomerSignature}
                 onSign={sign}
                 ticket={ticket}
                 report={report}

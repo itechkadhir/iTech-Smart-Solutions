@@ -95,7 +95,7 @@ function Report({ data }) {
       <p>
         Your signature will be saved with this service report and visible to staff who can view it.
         {data.expiresAt &&
-          ' Link expires ' + data.expiresAt.slice(0, 16) + ' UTC or when the report closes.'}
+          ' Link expires ' + data.expiresAt.slice(0, 16) + (data.persistent ? ' UTC.' : ' UTC or when the report closes.')}
       </p>
       <ServiceTerms terms={terms} serviceReport={report.serviceReportVersion} warranty={report.warrantyVersion} amc={report.amc} />
     </>
