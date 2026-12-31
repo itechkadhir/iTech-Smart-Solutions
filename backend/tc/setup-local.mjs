@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { appendFileSync, readFileSync, realpathSync } from 'node:fs'
 import { parseEnv } from 'node:util'
 import mysql from 'mysql2/promise'
-import { migrate } from './migration.mjs'
+import { migrate, migrateDevelopmentR2 } from './migration.mjs'
 
 const file = new URL('../.env', import.meta.url)
 const config = parseEnv(readFileSync(file, 'utf8'))
@@ -55,6 +55,20 @@ async function setup(db) {
   if (accounts.length) {
     check(configured && accounts.length === 1 && accounts[0].Host === target.host, 'Account collision')
     await verifyLogin(config.TC_DB_PASSWORD)
+  }
+
+  if (process.argv.includes('--shared-r2')) {
+    check(configured && accounts.length === 1, 'Expected an installed team board')
+    const result = await migrateDevelopmentR2(db, { enabled: true })
+    for (const name of ['tc_reminder', 'tc_hold']) {
+      await db.query(
+        "GRANT SELECT,INSERT,UPDATE,DELETE ON itech_service.?? TO 'itech_tc'@'127.0.0.1'",
+        [name],
+      )
+    }
+    check(await migrateDevelopmentR2(db, { enabled: true }) === 'unchanged', 'Verify R2 schema')
+    console.log('Local R2 schema ' + result + '. Both additional tables verified.')
+    return
   }
 
   const result = await migrate(db, { enabled: true })

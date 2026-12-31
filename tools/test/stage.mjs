@@ -265,6 +265,8 @@ export async function prepare(dir) {
     )
     .replace('port: PORT,', 'port: staging.port,')
     .replace('process.env.TC_ENABLED', 'staging.tcEnabled')
+    .replace(/sharedDevelopment: PORT === '3101'[\s\S]+?TC_R2_SHARED_DEV === 'true',/,
+      'sharedDevelopment: staging.sharedDevelopment,')
     .replace('r2: process.env.TC_R2_ENABLED,', 'r2: staging.r2, resolveSession: staging.resolveSession,')
   const fixture = (src) =>
     dependencies(

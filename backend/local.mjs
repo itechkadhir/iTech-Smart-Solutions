@@ -11,7 +11,7 @@ if (process.send && (!config.TC_DB_USER || !config.TC_DB_PASSWORD)) {
   throw Error('Expected the local Tasks and Calendar account')
 }
 for (const name of ['DB_HOST', 'DB_PORT', 'DB_NAME', 'DB_USER', 'DB_PASSWORD',
-  'TC_DB_USER', 'TC_DB_PASSWORD', 'TC_ENABLED', 'TC_R2_ENABLED']) {
+  'TC_DB_USER', 'TC_DB_PASSWORD', 'TC_ENABLED', 'TC_R2_ENABLED', 'TC_R2_SHARED_DEV']) {
   if (config[name] !== undefined) process.env[name] = config[name]
   else delete process.env[name]
 }

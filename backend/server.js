@@ -81,6 +81,8 @@ const team = taskAccess({
   pool: teamPool,
   hostPool: db,
   r2: process.env.TC_R2_ENABLED,
+  sharedDevelopment: PORT === '3101' && process.env.ITECH_NETWORK_BRIDGE === '1' &&
+    process.env.TC_R2_SHARED_DEV === 'true',
   port: PORT,
   enabled: () => (process.env.TC_ENABLED ?? 'true') === 'true',
 })

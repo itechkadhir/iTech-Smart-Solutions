@@ -73,7 +73,7 @@ export async function migrate(db, { enabled = false } = {}) {
   return underLock(db, current => current === 0 ? install(db, r1) : 'unchanged')
 }
 
-// Explicit opt-in from disposable staging only. No startup, HTTP or local setup hook.
+// The synthetic test entry point never accepts a local installation.
 export async function migrateR2(db, { enabled = false } = {}) {
   if (enabled !== true) return 'disabled'
   const [[target]] = await db.query(`
@@ -89,6 +89,24 @@ export async function migrateR2(db, { enabled = false } = {}) {
       dirname(dir) !== realpathSync(tmpdir()))
     throw Error('R2 requires a disposable staging directory')
 
+  return upgradeR1(db)
+}
+
+// Separate from the disposable entry point. No automatic migration at startup.
+export async function migrateDevelopmentR2(db, { enabled = false } = {}) {
+  if (enabled !== true) return 'disabled'
+  const [[target]] = await db.query(`
+    SELECT DATABASE() AS dbName, @@datadir AS dataDir, @@port AS port,
+      @@in_transaction AS inTxn, @@autocommit AS autoCommit,
+      @@foreign_key_checks AS checkKeys, @@check_constraint_checks AS checkValues`)
+  if (target.dbName !== 'itech_service' || Number(target.port) !== 3306 ||
+      target.inTxn || !target.autoCommit || !target.checkKeys || !target.checkValues ||
+      realpathSync(target.dataDir) !== realpathSync('C:/xampp/mysql/data'))
+    throw Error('Expected local iTech development database')
+  return upgradeR1(db)
+}
+
+function upgradeR1(db) {
   return underLock(db, current => {
     if (!current) throw Error('Verified R1 schema required')
     return current === 1 ? install(db, definition(2)) : 'unchanged'

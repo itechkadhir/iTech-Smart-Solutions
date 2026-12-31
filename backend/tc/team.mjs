@@ -6,6 +6,10 @@ const board = 'f319ae37-bcbd-45ee-b1f0-97c6878cc250'
 const lifetime = 24 * 60 * 60 * 1000
 const cookie = 'itech_tc'
 
+export function isTeamBoard(identity) {
+  return identity.workspace === workspace && identity.board === board
+}
+
 export function teamAccess({ pool, port, enabled, zone = 'Asia/Kolkata' }) {
   const sessions = new Map()
   const origin = new Set()

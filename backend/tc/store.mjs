@@ -1,4 +1,5 @@
 import { apply, requireThat, visible } from './policy.mjs'
+import { isTeamBoard } from './team.mjs'
 import { applyR2 } from './r2Operations.mjs'
 import { withCalendarData } from './r2Storage.mjs'
 import { visibleTasks } from '../../shared/tc/model.mjs'
@@ -150,7 +151,9 @@ async function persist(db, owner, actor, old, next, taskPositions) {
 export async function board(pool, identity, mutation, recheck, options = {}) {
   // Only the server resolver can grant membership in a shared board.
   const r2 = options.r2 === true
-  if (r2) requireThat(identity.board === undefined, 403)
+  if (r2) {
+    requireThat(options.sharedR2 === true ? isTeamBoard(identity) : identity.board === undefined, 403)
+  }
   const owner = [identity.workspace, identity.board ?? identity.member]
   const db = await pool.getConnection()
   try {

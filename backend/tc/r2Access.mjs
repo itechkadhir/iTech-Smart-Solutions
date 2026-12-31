@@ -38,11 +38,17 @@ export function r2Identity(session) {
   }
 }
 
-export function taskAccess({ pool, hostPool, port, enabled, r2, resolveSession }) {
+export function taskAccess({ pool, hostPool, port, enabled, r2, resolveSession, sharedDevelopment }) {
   const legacy = teamAccess({ pool, port, enabled })
   if (r2 !== 'true') return legacy
 
-  const ready = !!pool && pool !== hostPool && typeof resolveSession === 'function'
+  const isolated = !!pool && pool !== hostPool
+  // Explicit opt-in for the existing development team board only. A missing or
+  // invalid employee session must never grant access to the shared board.
+  if (sharedDevelopment === true && !resolveSession && isolated) {
+    return { ...legacy, r2: true, sharedR2: true }
+  }
+  const ready = isolated && typeof resolveSession === 'function'
   return {
     pool,
     origin: legacy.origin,

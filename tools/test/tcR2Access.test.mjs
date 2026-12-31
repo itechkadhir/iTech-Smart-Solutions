@@ -30,6 +30,22 @@ test('only the exact server string true selects R2, with no shared fallback', as
   assert.equal(taskAccess({ ...options, r2: 'true', enabled: () => false }).enabled(), false)
 })
 
+test('shared development R2 is explicit and never overrides private authorization', async () => {
+  const pool = {}
+  const base = { pool, hostPool: {}, port: 3101, enabled: () => true, r2: 'true' }
+  for (const sharedDevelopment of [undefined, false, 'true', 1]) {
+    assert.equal(taskAccess({ ...base, sharedDevelopment }).enabled(), false)
+  }
+  const shared = { ...base, sharedDevelopment: true }
+  assert.equal(taskAccess(shared).sharedR2, true)
+  assert.equal(taskAccess({ ...shared, hostPool: pool }).enabled(), false)
+  assert.equal(taskAccess({ ...shared, enabled: () => false }).enabled(), false)
+  assert.equal(taskAccess({ ...shared, r2: 'false' }).r2, undefined)
+  const denied = taskAccess({ ...shared, resolveSession: async () => null })
+  assert.equal(denied.sharedR2, undefined)
+  assert.equal(await denied.resolveAccess({}), null)
+})
+
 test('inactive, expired, invalid, or write-only host identities grant nothing', () => {
   const valid = session()
   assert.equal(r2Identity(null), null)

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { request } from 'node:http'
 import { Readable } from 'node:stream'
 import { stage, grantTeamTables } from './stage.mjs'
-import { migrate } from '../../backend/tc/migration.mjs'
+import { prepareR2Storage } from './tcR2Stage.mjs'
+import { migrate, migrateDevelopmentR2 } from '../../backend/tc/migration.mjs'
 import { withNetwork } from '../../backend/networkBridge.js'
 import worker from '../../frontend/worker.network.js'
 
@@ -133,4 +134,60 @@ await stage(async ({ admin, host, hostPool, featurePool, serve }) => {
   assert.equal((await remote('/api/tc/state', { headers })).status, 403)
   assert.equal((await fetch(local.origin + '/api/health')).status, 200)
   console.log('PASS task sessions, CSRF and access revocation without interrupting the local app')
+
+  // Upgrade a populated board. The real development setup must reject this test database.
+  allowed = client
+  const task = {
+    type: 'add-task', id: 'before', title: 'Existing task', notes: '', listId: 'work',
+    scope: 'work', priority: 'normal', due: null, schedule: null, repeat: 'none',
+  }
+  const post = (revision, action, auth) =>
+    remote('/api/tc/state', write('POST', { expectedRevision: revision, action }, auth))
+  assert.equal((await post(1, task, headers)).status, 200)
+  await assert.rejects(migrateDevelopmentR2(admin, { enabled: true }), /local iTech development/)
+  await prepareR2Storage(admin, hostPool, featurePool)
+  const shared = await serve(() =>
+    withNetwork(host.team(hostPool, {
+      pool: featurePool, port: 3101, r2: 'true', sharedDevelopment: true,
+    }), null, () => allowed))
+  env.BACKEND = binding(new URL(shared.origin).port)
+  assert.equal((await remote('/api/tc/state', { headers })).status, 403)
+
+  async function connect(fetchAvailability) {
+    const response = await fetchAvailability()
+    const policy = await response.json()
+    assert.equal(policy.r2, true)
+    return {
+      Cookie: response.headers.get('set-cookie').split(';')[0],
+      'X-TC-Binding': policy.binding, 'X-CSRF-Token': policy.csrf,
+    }
+  }
+  const edge = await connect(() => remote('/api/tc/availability'))
+  const direct = await connect(() => fetch(shared.origin + '/api/tc/availability'))
+  const state = async () => (await fetch(shared.origin + '/api/tc/state', { headers: direct })).json()
+  const original = await state()
+  assert.equal(original.tasks[0].id, 'before')
+  assert.equal(original.revision, 2)
+  const reminder = { type: 'set-reminder', id: 'before', date: '2028-02-29', minute: 600 }
+  assert.equal((await post(2, reminder, { ...edge, 'X-CSRF-Token': 'bad' })).status, 403)
+  assert.equal((await post(2, { ...reminder, board: 'override' }, edge)).status, 400)
+  assert.equal((await post(2, reminder, edge)).status, 200)
+  assert.equal((await post(2, reminder, edge)).status, 409)
+  assert.equal((await state()).tasks[0].reminder.minute, 600)
+  const schedule = { date: reminder.date, start: 1410, duration: 90 }
+  const hold = { type: 'save-hold', id: 'hold', title: 'Test', schedule }
+  const created = await fetch(shared.origin + '/api/tc/state',
+    write('POST', { expectedRevision: 3, action: hold }, { ...direct, Origin: 'http://127.0.0.1:5173' }))
+  assert.equal(created.status, 200)
+  const star = await post(4, { type: 'set-star', id: 'before', star: true }, edge)
+  assert.equal(star.status, 200)
+  const updated = await star.json()
+  assert.deepEqual(updated.stars, ['before'])
+  assert.deepEqual(updated.holds[0].schedule, schedule)
+  assert.deepEqual((await state()).stars, [])
+  const old = await (await fetch(local.origin + '/api/tc/state', { headers })).json()
+  assert.deepEqual(old.tasks, original.tasks)
+  assert.equal(old.holds, undefined)
+  assert.equal((await state()).holds.length, 1)
+  console.log('PASS shared development R2, existing tasks, reminders, independent stars, holds and R1 rollback')
 })

@@ -14,7 +14,7 @@ function matches(value, expected) {
   )
 }
 
-export function tasksCalendar({ pool, enabled = () => false, resolveAccess, origin, r2 } = {}) {
+export function tasksCalendar({ pool, enabled = () => false, resolveAccess, origin, r2, sharedR2 } = {}) {
   const router = Router({ caseSensitive: true, strict: true })
   const rates = new Map()
   const pendingReads = new Map()
@@ -101,7 +101,9 @@ export function tasksCalendar({ pool, enabled = () => false, resolveAccess, orig
       for (const k of ['member', 'workspace', 'binding', 'zone', 'board'])
         requireThat(current[k] === res.locals.tc[k], 403)
     }
-    return board(pool, res.locals.tc, mutation, recheck, { ...options, pendingReads, r2: r2 === true })
+    return board(pool, res.locals.tc, mutation, recheck, {
+      ...options, pendingReads, r2: r2 === true, sharedR2: sharedR2 === true,
+    })
   }
   router.get('/availability', (req, res) => {
     const { binding, zone, csrf, permissions } = res.locals.tc

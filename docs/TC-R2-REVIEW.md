@@ -1,5 +1,33 @@
 # iTech Tasks and Calendar R2.0 | P1 to P3 staging review
 
+## Shared development mode after P7
+
+The local portal and the development staff Worker both use the local API on port 3101.
+The two opt-in settings below keep the existing installation board. Access follows
+the staff portal's network policy. With all networks enabled, anyone with the link
+can read and edit shared tasks, reminders and calendar holds without signing in.
+Stars remain per session. No external notifications or calendar sync are enabled.
+
+1. Verify a local development backup. With an existing XAMPP team board and its
+   separate database account, run `node backend/tc/setup-local.mjs --shared-r2`
+   once from the repository root. This validates R1 before adding the reminder
+   and hold tables. Startup does not perform migrations.
+2. Only in the local ignored `backend/.env`, set `TC_R2_ENABLED=true` and
+   `TC_R2_SHARED_DEV=true`. Keep the master switch enabled. Restart the local
+   development portal and refresh open tabs. Check both sites for `r2: true`
+   on the availability response. Do not copy session tokens into logs.
+3. To roll back, remove both R2 settings and restart the development portal.
+   The original board stays available. Reminder and hold data stay in the database
+   and become visible again when shared R2 is re-enabled.
+
+The shared option is limited to the development bridge. A configured private
+session resolver takes precedence and cannot fall back to shared access.
+Run `npm --prefix tools run test:network` for the disposable upgrade and rollback tests.
+
+## Historical P1–P3 staging review
+
+The rest of this document describes the earlier private-board staging setup.
+
 ## P1 scope
 
 P1 adds a server switch and a trusted session adapter to the existing Tasks and Calendar mount.
