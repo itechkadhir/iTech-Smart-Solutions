@@ -2,6 +2,7 @@ import {
   S,
   reduce,
   openStars,
+  visibleTasks,
   tasksIn,
   isListEmpty,
   weekSegments,
@@ -776,7 +777,13 @@ export async function mountTasksCalendar(
     if (!shown.length) {
       const filtered = options.priorities?.length || options.statuses?.length
       const empty = starred ? 'No open starred tasks.' : 'No open tasks.'
-      content.append(cls('p', 'muted', filtered ? 'No matching tasks.' : empty))
+      if (r2 && !filtered && !completed.length) {
+        const otherTasks = starred && visibleTasks(state).length > 0
+        content.append(emptyPanel(
+          otherTasks ? 'No open starred tasks' : 'No tasks yet',
+          otherTasks ? 'Star a task in a list to see it here.' : 'Create a list to organize your tasks, or add your first task.',
+        ))
+      } else content.append(cls('p', 'muted', filtered ? 'No matching tasks.' : empty))
     }
     if (starred) {
       appendRows(content, shown, true, false)
@@ -888,8 +895,15 @@ export async function mountTasksCalendar(
     month.setAttribute('aria-expanded', String(!calendarControls.hidden))
     const wrap = cls('div', 'calendar-scroll')
     const days = cls('div', agendaView ? 'days agenda' : 'schedule-grid')
-    const events = ordered(weekSegments(state, date, count), segment => segment.task.id)
-    if (r2) events.push(...holdSegments(state.holds,date,count))
+    const scheduled = weekSegments(state, date, count)
+    const events = ordered(scheduled, segment => segment.task.id)
+    if (r2) {
+      events.push(...holdSegments(state.holds, date, count))
+      // Filters can hide scheduled tasks without freeing their time slots.
+      if (!agendaView && !scheduled.length && !events.length) {
+        parent.append(emptyPanel('Nothing scheduled', 'Choose a time below, schedule a task or place a hold.'))
+      }
+    }
     const head = cls('div', 'week-header')
     const allDay = cls('div', 'all-day')
     const timeline = cls('div', 'time-window')
@@ -1093,9 +1107,30 @@ export async function mountTasksCalendar(
   q.placeholder = 'Search tasks'
   q.setAttribute('aria-label', 'Search tasks')
   const currentDate = node('time')
-  const newTask = button('New Task', () => state.lists.length ? taskForm() : listForm(null, true), 'New Task')
+  const startTask = () => state.lists.length ? taskForm() : listForm(null, true)
+  const startHold = () => newHold(date, 540)
+
+  function emptyPanel(title, hint) {
+    const calendar = tab === 'calendar'
+    const copy = append(node('div'), node(calendar ? 'h2' : 'h3', title))
+    const panel = append(cls('div', 'r2-empty'), copy)
+    if (!canWrite) return panel
+    copy.append(cls('p', 'muted', hint))
+    const create = button('New Task', startTask, calendar ? 'New Task in Calendar' : 'New Task in empty list')
+    create.dataset.focusKey = 'empty-task'
+    create.prepend(icon('plus', 17))
+    const secondary = calendar
+      ? button('Hold', startHold, 'Hold from empty calendar')
+      : button('New list', () => listForm(), 'New list from Tasks')
+    secondary.dataset.focusKey = calendar ? 'empty-hold' : 'empty-list'
+    secondary.prepend(icon(calendar ? 'plus' : 'listPlus', 17))
+    panel.append(append(cls('div', 'empty-actions'), create, secondary))
+    return panel
+  }
+
+  const newTask = button('New Task', startTask, 'New Task')
   newTask.prepend(icon('plus', 17))
-  const addHold = button('Hold',() => newHold(date, 540),'Hold')
+  const addHold = button('Hold', startHold, 'Hold')
   addHold.className = 'new-hold'
   addHold.prepend(icon('plus',17))
   const heading = node('h1')

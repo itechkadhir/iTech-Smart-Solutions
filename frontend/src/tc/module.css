@@ -5,6 +5,7 @@
 @import './taskView.css';
 @import './r2.css';
 @import './calendarR2.css';
+@import './emptyState.css';
 
 :host {
   display: block;
