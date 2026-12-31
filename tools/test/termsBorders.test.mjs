@@ -22,6 +22,7 @@ async function inspect(bytes, start = 1, framed = false) {
       if (!framed) continue
 
       const [, , width, height] = page.view
+      assert.ok(Math.abs(width - 595.28) < 1 && Math.abs(height - 841.89) < 1, 'Expected portrait A4 terms')
       for (const { transform, width: w, height: h } of items) {
         const [, , , , x, y] = transform
         assert.ok(x > 36 && x + w < width - 36 && y - 0.2 * h > 36 && y + h < height - 36,

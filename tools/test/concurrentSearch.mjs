@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { stage } from './stage.mjs'
+import { ticketSearchBatch } from '../../backend/search.js'
 import { stats } from './performanceRequests.mjs'
 
 const ticket = n => 'iTSS2026-2027/' + String(n).padStart(6, '0') + 'SA'
@@ -52,6 +53,22 @@ await stage(async ({ admin, host, hostPool, serve }) => {
   assert.deepEqual(expected[0].rows.map(row => row.id).sort(), [ticket(42000), ticket(43000)])
   const pages = await Promise.all(cases.map(async args => (await read(...args)).page))
   assert.deepEqual(pages, expected)
+  // Force a shared scan without relying on the HTTP arrival window. Compare
+  // the exact keys with standalone results, including overlapping searches
+  // and a ticket whose linked customer key differs only in case.
+  const terms = ['customer 4104', 'customer 41042', 'customer 41049', ticket(43000).toLowerCase(),
+    'gst41042', 'gst41049', 'gst_41033', 'no-match']
+  const direct = []
+  for (const term of terms) direct.push((await read(term)).page.rows.map(row => row.id).sort())
+  const batch = ticketSearchBatch(hostPool, async (search, db, keys) => keys?.ids.slice().sort())
+  const options = term => ({ term, batch: 1, includeApproval: true })
+  const [, ...grouped] = await Promise.all(['first', ...terms].map(term => batch(options(term))))
+  assert.deepEqual(grouped, direct)
+  // Two tickets each for customer 4104 and customers 41040 through 41049.
+  assert.equal(grouped[0].length, 22)
+  assert.deepEqual(grouped[3], [ticket(42000), ticket(43000)])
+  assert.deepEqual(grouped[6], [])
+  console.log('PASS shared prefixes, overlapping terms, exact linked keys and empty matches')
   const broad = await Promise.all(['customer 4', 'gst41033', 'customer 41042'].map(term => read(term)))
   assert.ok(broad[0].page.total > 256)
   assert.deepEqual(broad[1].page, expected[2])

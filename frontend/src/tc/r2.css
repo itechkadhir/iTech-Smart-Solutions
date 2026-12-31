@@ -1,0 +1,430 @@
+/* Tasks R2 lives in the board shadow root. Calendar and legacy tasks keep their styles. */
+main.tasks-page.r2-tasks {
+  --accent: var(--calendar-accent);
+  --columns: 28px minmax(0, 1fr) 13% 14% 14% 171px;
+  & .task-columns {
+    color: var(--ink);
+    font-weight: 600;
+    background: var(--track);
+  }
+  & .task-columns span:first-child {
+    padding-inline-start: 2px;
+  }
+  & .group h3 {
+    background: var(--inset);
+    color: var(--ink);
+    border-bottom: 1px solid var(--border);
+    font-size: inherit;
+  }
+  & .group h3 button {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    min-height: 20px;
+    font-weight: 620;
+  }
+  & .group h3 button::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-right: 1.5px solid;
+    border-bottom: 1.5px solid;
+    transform: rotate(-45deg);
+    margin-left: 4px;
+  }
+  & .group h3 button[aria-expanded='true']::before {
+    transform: rotate(45deg);
+  }
+  & .group.collapsed > :not(h3) {
+    display: none;
+  }
+  & .row {
+    min-height: 44px;
+    padding-block: 3px;
+    color: var(--ink);
+    border-bottom-color: var(--border);
+  }
+  & .row .r2-name {
+    display: flex;
+    grid-column: 2;
+    gap: 12px;
+    min-width: 0;
+    align-items: center;
+    padding: 5px 10px 5px 2px;
+    overflow-wrap: anywhere;
+  }
+  & .row.child .task-caption {
+    padding-left: 24px;
+    position: relative;
+  }
+  & .row.child .task-caption::before {
+    content: '↳';
+    position: absolute;
+    left: 0;
+    color: var(--muted);
+  }
+  & .task-caption {
+    flex: 1;
+  }
+  & .r2-title {
+    white-space: pre-wrap;
+  }
+  & .r2-title[tabindex] {
+    cursor: text;
+    touch-action: manipulation;
+    user-select: none;
+  }
+  & .r2-title:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  & .task-title-editor {
+    display: block;
+    width: 100%;
+    resize: vertical;
+    min-height: 30px;
+    font: inherit;
+    padding: 4px 7px;
+    color: var(--ink);
+    background: var(--surface);
+    border: 1.5px solid var(--accent);
+    outline: none;
+    field-sizing: content;
+  }
+  & .card-priority {
+    border-radius: 6px;
+    padding: 4px 10px;
+  }
+  & .card-priority::before,
+  & .schedule::before {
+    display: none;
+  }
+  & [data-priority='high'] {
+    background: light-dark(#ffe7e5, #56252b);
+    color: light-dark(#ae221c, #ffc8c5);
+  }
+  & [data-priority='normal'] {
+    background: var(--selected);
+    color: var(--accent);
+  }
+  & [data-priority='low'] {
+    background: light-dark(#e2edff, #1c3657);
+    color: light-dark(#174ea3, #bad6ff);
+  }
+  & .due,
+  & .schedule {
+    font-size: inherit;
+    color: inherit;
+    font-weight: 400;
+  }
+  & .r2-reminder,
+  & .r2-meta span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  & .r2-reminder {
+    display: flex;
+    white-space: normal;
+    color: var(--muted);
+  }
+  & .r2-reminder svg {
+    color: var(--accent);
+    flex: none;
+  }
+  & .r2-tools {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 8px;
+    grid-column: 6;
+    padding-right: 10px;
+  }
+  & .r2-tools > button {
+    display: grid;
+    place-content: center;
+    border: 1px solid var(--outline);
+    background: var(--surface);
+    color: var(--ink);
+    width: 33px;
+    height: 32px;
+    min-height: 32px;
+    padding: 0;
+    border-radius: 7px;
+  }
+  & .r2-tools > button:is(:hover, :focus-visible, [aria-expanded='true']) {
+    background: var(--selected);
+    color: var(--accent);
+  }
+  & .r2-tools > button.star[aria-pressed='true'] svg {
+    fill: currentColor;
+  }
+  & .r2-tools > button[aria-haspopup] svg path {
+    stroke-width: 4;
+  }
+  & .row > .grip {
+    min-height: 32px;
+    -webkit-touch-callout: none;
+  }
+  & .view-toggle button,
+  & .r2-tools > button {
+    touch-action: manipulation;
+  }
+  & .group:not(.empty) h3 {
+    display: block !important;
+  }
+  & .row .r2-reminder svg {
+    fill: currentColor;
+  }
+  & .r2-title {
+    font-weight: 600;
+  }
+  & .r2-title[tabindex] {
+    -webkit-touch-callout: none;
+  }
+  & .r2-tools > button:disabled {
+    opacity: 0.65;
+    cursor: default;
+  }
+  & .r2-menu {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    padding: 4px 0;
+    width: min(288px, calc(100vw - 20px));
+    max-height: calc(100dvh - 20px);
+    border-radius: 10px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--outline);
+    color: var(--ink);
+    background: var(--surface);
+    box-shadow: 0 6px 18px #04291a26;
+  }
+  & .r2-menu button {
+    width: 100%;
+    min-height: 30px;
+    text-align: left;
+    padding: 6px 16px;
+    border-radius: 0;
+    display: flex;
+    gap: 14px;
+    align-items: center;
+  }
+  & .r2-menu button svg {
+    flex: none;
+    color: var(--accent);
+  }
+  & .r2-menu button:is(:hover, :focus-visible) {
+    background: var(--selected);
+    outline-offset: -2px;
+  }
+  & .r2-menu button:disabled {
+    cursor: default;
+    color: var(--muted);
+  }
+  & .r2-menu button:nth-last-child(-n + 4),
+  & .r2-menu button:has(+ .remove) {
+    border-top: 1px solid var(--border);
+  }
+  & .r2-menu .remove,
+  & .r2-menu .remove svg {
+    color: light-dark(#b91c1c, #ffb0ab);
+  }
+  & .task-grid:not(:has(.task-chunk)),
+  & .task-grid .task-chunk {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  & .task-grid .row {
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+    padding: 10px;
+    gap: 6px;
+    border: 1px solid var(--outline);
+    border-radius: 9px;
+    align-content: start;
+  }
+  & .task-grid .row .r2-name {
+    grid-area: 1 / 2;
+    padding: 0;
+    gap: 10px;
+  }
+  & .task-grid .r2-tools {
+    grid-area: 1 / 3;
+    gap: 6px;
+    padding: 0;
+  }
+  & .task-grid .row .grip {
+    grid-area: 1 / 1;
+    min-height: 32px;
+    margin: 0;
+  }
+  & .r2-meta {
+    grid-area: 2 / 2 / 3 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    align-items: center;
+    padding-left: 26px;
+    font-size: calc(14px * var(--ui-text-scale));
+  }
+  & .r2-meta small {
+    margin: 0;
+  }
+  & .r2-meta .card-priority {
+    order: 0;
+  }
+}
+@container (max-width:870px) {
+  main.tasks-page.r2-tasks .task-grid:not(:has(.task-chunk)),
+  main.tasks-page.r2-tasks .task-grid .task-chunk {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container (max-width:690px) {
+  main.tasks-page.r2-tasks .row:not(.task-grid .row) {
+    grid-template-columns: 26px minmax(0, 1fr) auto;
+    gap: 4px;
+    padding: 8px;
+  }
+  main.tasks-page.r2-tasks .row:not(.task-grid .row) .r2-tools {
+    grid-area: 1 / 3;
+    padding-right: 0;
+  }
+}
+@container (max-width:440px) {
+  main.tasks-page.r2-tasks .row:is(.task-grid .row, :not(.task-grid .row)) {
+    grid-template-columns: 26px minmax(0, 1fr);
+    & .r2-tools {
+      grid-area: auto / 2;
+      justify-content: start;
+      gap: 6px;
+    }
+    & .r2-tools > button {
+      min-height: 36px;
+      width: 36px;
+    }
+    & .r2-meta {
+      padding-left: 0;
+    }
+  }
+}
+dialog.task-editor.r2-dialog {
+  --accent: var(--calendar-accent);
+  width: min(570px, 94vw);
+  border: 1px solid var(--outline);
+  & .ticket-heading h2 {
+    font-size: calc(21px * var(--ui-text-scale));
+  }
+  & .ticket-fields {
+    display: grid;
+    gap: 14px;
+    padding: 16px;
+    align-content: start;
+  }
+  & .ticket-section {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    align-items: end;
+    padding: 16px;
+  }
+  & .ticket-section .full,
+  & .r2-options {
+    grid-column: 1/-1;
+    margin: 0;
+  }
+  & .r2-subject div {
+    margin-top: 6px;
+    padding: 10px;
+    border: 1px solid var(--outline);
+    border-radius: 8px;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+  & label.r2-check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 38px;
+    font-weight: 400;
+    cursor: pointer;
+    font-size: inherit;
+  }
+  & label.r2-check input {
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    margin: 0;
+    accent-color: var(--accent);
+    appearance: auto;
+  }
+  & .r2-options {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  & .r2-options button,
+  & .ticket-footer button:not(.primary) {
+    border: 1px solid var(--outline);
+    background: var(--surface);
+    color: var(--ink);
+  }
+  & .r2-options button {
+    flex: 1 0 auto;
+    min-width: 54px;
+    padding: 7px;
+    font-size: inherit;
+  }
+  & .r2-options button:is([aria-pressed='true'], :hover) {
+    color: var(--accent);
+    border-color: var(--accent);
+    background: var(--selected);
+    font-weight: 600;
+  }
+  & :disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+  & input:not([type='checkbox']) {
+    width: 100%;
+    min-width: 0;
+    height: 38px;
+    border: 1px solid var(--outline);
+    color: var(--ink);
+    font-size: calc(15px * var(--ui-text-scale));
+  }
+}
+dialog.task-view .history-header button.r2-edit {
+  display: inline-flex;
+  width: auto;
+  padding-inline: 10px;
+  border: 1px solid var(--outline);
+  gap: 6px;
+  font-size: calc(15px * var(--ui-text-scale));
+  margin-left: auto;
+}
+@media (max-width: 500px) {
+  dialog.task-editor.r2-dialog .ticket-section {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 12px;
+    gap: 9px;
+  }
+  dialog.task-editor.r2-dialog .ticket-heading {
+    padding: 10px;
+    gap: 8px;
+  }
+  dialog.task-editor.r2-dialog .ticket-footer {
+    padding: 10px;
+    gap: 8px;
+  }
+  dialog.task-editor.r2-dialog .ticket-fields {
+    padding: 10px;
+  }
+}
+@media (pointer: coarse) {
+  main.tasks-page.r2-tasks .r2-menu button {
+    min-height: 40px;
+  }
+}

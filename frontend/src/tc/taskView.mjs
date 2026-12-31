@@ -28,7 +28,7 @@ function summary(task) {
   )
 }
 
-export function showTaskView(root, { task, list, section, starred, start, parent, children }) {
+export function showTaskView(root, { task, list, section, starred, start, parent, children, edit, reminder }) {
   const close = element('button', '', icon('close', 30))
   close.type = 'button'
   close.setAttribute('aria-label', 'Close')
@@ -54,6 +54,13 @@ export function showTaskView(root, { task, list, section, starred, start, parent
     info.append(timing)
   } else {
     info.append(element('p', '', 'Not scheduled'))
+  }
+  if (reminder) info.append(element('dl', 'full-row', field('Reminder', reminder)))
+  if (edit) {
+    const action = element('button', 'r2-edit', icon('edit', 16), 'Edit Task')
+    action.type = 'button'
+    action.onclick = () => { dialog.close(); edit() }
+    header.insertBefore(action, close)
   }
   if (task.notes) info.append(element('h3', '', icon('notes'), 'Notes'), element('p', '', task.notes))
   if (children.length) {

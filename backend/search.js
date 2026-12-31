@@ -153,23 +153,76 @@ async function matchingApprovals(db, tests, values) {
 const candidateLimit = 256
 const literal = /^(?=.*[a-z])[a-z0-9 _/-]{4,80}$/
 
+// Group literal alternatives by shared prefixes so a run of related names
+// or ticket numbers checks the common part only once. If one term already
+// covers the whole group, the later per-search predicates distinguish it.
+function candidatePattern(terms) {
+  const groups = new Map()
+  for (const term of terms) {
+    const key = term[0]
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push(term)
+  }
+  const alternatives = []
+  for (const group of groups.values()) {
+    const first = group[0]
+    if (group.length === 1) {
+      alternatives.push(first)
+      continue
+    }
+    let length = 1
+    while (length < first.length && group.every(term => term[length] === first[length])) length++
+    const prefix = first.slice(0, length)
+    if (group.includes(prefix)) alternatives.push(prefix)
+    else alternatives.push(prefix + '(?:' + candidatePattern(group.map(term => term.slice(length))) + ')')
+  }
+  return alternatives.join('|')
+}
+
 async function candidateKeys(connection, terms) {
-  const pattern = terms.join('|')
-  // Only literal ASCII alternatives from the allowlist above reach REGEXP.
+  const pattern = candidatePattern(terms)
+  // Only allowlisted ASCII text and the grouping operators above reach REGEXP.
   // LOWER uses each original column's collation, as in predicates().
-  const match = alias => 'CONCAT_WS(CHAR(0), ' +
-    searchable[alias].map(key => `LOWER(${alias}.${key})`).join(', ') + ') REGEXP BINARY ?'
+  const fields = alias => 'CONCAT_WS(CHAR(0), ' +
+    searchable[alias].map(key => `LOWER(${alias}.${key})`).join(', ') + ')'
   const [rows] = await connection.execute(
     `SELECT t.id, t.customer FROM tickets t WHERE t.archivedAt IS NULL AND (
-       ${match('t')}
+       ${fields('t')} REGEXP BINARY ?
        OR t.customer COLLATE utf8mb4_nopad_bin IN (
          SELECT c.customer COLLATE utf8mb4_nopad_bin FROM customers c
-         WHERE ${match('c')}
+         WHERE ${fields('c')} REGEXP BINARY ?
        )
      ) LIMIT ${candidateLimit + 1}`, [pattern, pattern],
   )
   if (rows.length > candidateLimit) return null
-  return { ids: rows.map(row => row.id), customers: [...new Set(rows.map(row => row.customer))] }
+  const ids = rows.map(row => row.id)
+  // For a handful of keys the extra query costs more than rechecking them.
+  if (ids.length <= 8) {
+    const keys = { ids, customers: [...new Set(rows.map(row => row.customer))] }
+    return () => keys
+  }
+
+  // Only compare the bounded candidate set with each literal. Keep the text
+  // in MariaDB and return every matching pair, including overlapping terms.
+  // CHAR(0) separates fields and cannot occur in an eligible search.
+  const literals = terms.map((_, i) => `SELECT ${i} AS idx, ? AS term`).join(' UNION ALL ')
+  const [matches] = await connection.query(
+    `SELECT q.idx, t.id, t.customer
+       FROM tickets t
+       LEFT JOIN customers c ON c.customer = t.customer COLLATE utf8mb4_bin
+                            AND BINARY c.customer = BINARY t.customer
+       JOIN (${literals}) q ON LOCATE(BINARY q.term, BINARY ${fields('t')}) > 0
+                            OR LOCATE(BINARY q.term, BINARY ${fields('c')}) > 0
+       WHERE t.id IN (?)`,
+    [...terms, ids],
+  )
+  const byTerm = new Map(terms.map(term => [term, { ids: [], customers: [] }]))
+  for (const row of matches) {
+    const keys = byTerm.get(terms[row.idx])
+    keys.ids.push(row.id)
+    keys.customers.push(row.customer)
+  }
+  return term => byTerm.get(term)
 }
 
 export function ticketSearchBatch(db, load) {
@@ -184,10 +237,10 @@ export function ticketSearchBatch(db, load) {
         results = await transaction(db, async connection => {
           const [[{ isolation }]] = await connection.query('SELECT @@tx_isolation AS isolation')
           if (isolation !== 'REPEATABLE-READ') return null
-          const keys = await candidateKeys(connection, terms)
-          if (!keys) return null
+          const keysFor = await candidateKeys(connection, terms)
+          if (!keysFor) return null
           const pages = []
-          for (const { search } of group) pages.push(await load(search, connection, keys))
+          for (const { search } of group) pages.push(await load(search, connection, keysFor(search.term)))
           return pages
         })
       } catch (error) {

@@ -46,6 +46,7 @@ export function useFeature(active) {
             old?.binding === next.binding &&
             old.csrf === next.csrf &&
             old.zone === next.zone &&
+            old.r2 === next.r2 &&
             old.canWrite === next.canWrite
           ) {
             old.connection.pause(false)
@@ -141,6 +142,7 @@ export function Feature({ page, policy, revoke, suspended }) {
         enabled: policy.enabled,
         canWrite: policy.canWrite === true,
         initialTab: tab,
+        r2: policy.r2 === true,
         onTools: (tools) => {
           if (!signal.aborted) setSlot({ ...tools, page })
         },

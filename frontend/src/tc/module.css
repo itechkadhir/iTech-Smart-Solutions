@@ -3,6 +3,8 @@
 @import './calendar.css';
 @import './taskEditor.css';
 @import './taskView.css';
+@import './r2.css';
+@import './calendarR2.css';
 
 :host {
   display: block;

@@ -21,20 +21,35 @@ const shapes = new Map(
     schedule: 'id schedule',
   }),
 )
+const r2Shapes = new Map([
+  ...shapes,
+  ['add-task', fields + ' afterId'],
+  ['rename-task', 'id title'],
+  ['set-reminder', 'id date minute'],
+  ['clear-reminder', 'id'],
+  ['set-repeat', 'id repeat'],
+  ['schedule', 'id schedule intent'],
+  ['quick-schedule', 'id preset'],
+  ['save-hold', 'id title schedule intent'],
+  ['remove-hold', 'id'],
+])
+
 function only(object, keys) {
   requireThat(object && typeof object === 'object' && !Array.isArray(object))
   const allowed = keys.split(' ')
   requireThat(Object.keys(object).every((k) => allowed.includes(k)))
 }
-export function checkRequest(body) {
+export function checkRequest(body, r2 = false) {
+  const allowed = r2 === true ? r2Shapes : shapes
   only(body, 'expectedRevision action')
   const { action: a, expectedRevision } = body
   requireThat(
-    Number.isSafeInteger(expectedRevision) && expectedRevision >= 0 && shapes.has(a?.type),
+    Number.isSafeInteger(expectedRevision) && expectedRevision >= 0 && allowed.has(a?.type),
   )
-  only(a, 'type ' + shapes.get(a.type))
+  only(a, 'type ' + allowed.get(a.type))
   requireThat(validId(a.id))
-  for (const key of ['listId', 'target', 'parentId']) {
+  if ('intent' in a) requireThat(a.intent === 'move' || a.intent === 'edit')
+  for (const key of ['listId', 'target', 'parentId', 'afterId']) {
     if (key in a && !(key === 'parentId' && a[key] === null)) requireThat(validId(a[key]))
   }
   if ('scope' in a) requireThat(['work', 'personal'].includes(a.scope))

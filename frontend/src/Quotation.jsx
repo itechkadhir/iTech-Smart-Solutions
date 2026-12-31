@@ -273,7 +273,7 @@ export default function Quotation({ active, ticket, onClose, source, target }) {
         <h3 className="full"><ContactRound size={18} /> Address details
           {autofilled && <span className="quote-filled"><Check size={15} />Filled from ticket</span>}
         </h3>
-        <CustomerLookup key={draft.ticketId || draft.id} customer={customer} onSelect={record => {
+        <CustomerLookup key={draft.ticketId || draft.id} compactSearch customer={customer} onSelect={record => {
           const detach = draft.ticketId && record?.customer !== draft.ticketCustomer
           if (detach && !window.confirm('Unlink this ticket and change the customer?')) return
           setCustomer(record)

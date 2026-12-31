@@ -9,7 +9,9 @@ const sizes = [
   [1920, 1080],
   [1366, 768],
   [768, 1024],
+  [412, 915],
   [390, 844],
+  [360, 800],
   [320, 568],
 ]
 const screens = [
@@ -254,32 +256,44 @@ async function matrix(page, origin, width, theme) {
       await panel.waitFor({ state: 'hidden' })
     }
   }
+  async function checkHint(search, full, compact, useCompact) {
+    const hint = await search.evaluate(async (input) => {
+      await document.fonts.ready
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+      const style = getComputedStyle(input)
+      const text = getComputedStyle(input, '::placeholder')
+      const ctx = document.createElement('canvas').getContext('2d')
+      ctx.font = text.font || text.fontSize + ' ' + text.fontFamily
+      return {
+        width: input.getBoundingClientRect().width
+          - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth)
+          - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+        required: ctx.measureText(input.placeholder).width,
+        value: input.placeholder,
+        description: input.getAttribute('aria-description'),
+      }
+    })
+    assert.ok(hint.required <= hint.width, current + ' clipped hint: ' + JSON.stringify(hint))
+    assert.equal(hint.value, useCompact ? compact : full, current + ' search hint')
+    assert.equal(hint.description, useCompact ? full : null)
+  }
   async function form(label, open) {
     current = label
     await open.click()
     await dialog.waitFor()
     if (label === 'Add Customer View') await dialog.locator('.customer-activity').waitFor()
     await check(label, dialog)
-    if (label === 'New Ticket form') {
-      const search = dialog.getByRole('searchbox', { name: 'Search customers', exact: true })
-      const hint = await search.evaluate(async (input) => {
-        await document.fonts.ready
-        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
-        const style = getComputedStyle(input)
-        const text = getComputedStyle(input, '::placeholder')
-        const ctx = document.createElement('canvas').getContext('2d')
-        ctx.font = text.font || text.fontSize + ' ' + text.fontFamily
-        return {
-          width: input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
-          required: ctx.measureText(input.placeholder).width,
-          value: input.placeholder,
-          description: input.getAttribute('aria-description'),
-        }
-      })
-      const full = 'Search customers by name, phone, GST or email'
-      assert.ok(hint.required <= hint.width, 'New Ticket search hint clipped')
-      assert.equal(hint.value, width <= 390 ? 'Search customers' : full)
-      if (hint.value !== full) assert.equal(hint.description, full)
+    if (['New Ticket form', 'New AMC form', 'New Quotation form'].includes(label)) {
+      await checkHint(
+        dialog.getByRole('searchbox', { name: 'Search customers', exact: true }),
+        'Search customers by name, phone, GST or email', 'Search customers', width <= 412,
+      )
+    }
+    if (label === 'New Quotation form') {
+      await checkHint(
+        dialog.getByRole('combobox', { name: 'Search by ticket number (optional)' }),
+        'Search by ticket number', 'Ticket number', width === 320,
+      )
     }
     stats.dialogs++
     await page.keyboard.press('Tab')
@@ -341,6 +355,12 @@ async function matrix(page, origin, width, theme) {
         true,
       )
       await check(label + ' page', area)
+      if (route === 'amc') {
+        await checkHint(
+          area.getByRole('searchbox', { name: 'Search AMC history' }),
+          'Search by AMC number, customer or product', 'Search AMC', width <= 412,
+        )
+      }
       stats.pages++
       const extra = area.locator('.ticket-filter-toggle:visible')
       if (await extra.isVisible()) {

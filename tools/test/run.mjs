@@ -1,7 +1,7 @@
 import { approve, localSigning } from './agreements.mjs'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { stage, grantTeamTables } from './stage.mjs'
+import { stage, grantTeamTables, inventory } from './stage.mjs'
 import { checkTeam } from './team.mjs'
 import { migrate } from '../../backend/tc/migration.mjs'
 import { weekSegments, today, shiftDate } from '../../shared/tc/model.mjs'
@@ -25,30 +25,6 @@ const task = (id, listId, extra = {}) => ({
 const complete = (id, done = true) => ({ type: 'set-complete', id, done })
 const star = (id) => ({ type: 'set-star', id, star: true })
 const write = (expectedRevision, action) => ({ expectedRevision, action })
-
-async function inventory(db, feature = false) {
-  const rows = async (sql, ...args) => (await db.query(sql, args))[0]
-  const tables = await rows(
-    'SELECT TABLE_NAME AS name FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() ORDER BY name',
-  )
-  const data = {}
-  for (const { name } of tables)
-    if (name.startsWith('tc_') === feature) {
-      data[name] = [
-        await rows('SHOW CREATE TABLE ??', name),
-        await rows('SELECT * FROM ??', name),
-      ]
-    }
-  if (!feature)
-    for (const query of [
-      'SHOW TRIGGERS',
-      'SHOW EVENTS',
-      'SHOW PROCEDURE STATUS WHERE Db="synthetic"',
-      'SHOW FUNCTION STATUS WHERE Db="synthetic"',
-    ])
-      data[query] = await rows(query)
-  return data
-}
 
 async function hostWorkflow(origin, setup = false) {
   async function api(path, method = 'GET', body) {

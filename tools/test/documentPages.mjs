@@ -67,7 +67,6 @@ async function readPages(bytes, inspect) {
           items.filter((item) => item.str.trim()),
           text,
           doc.canvasFactory,
-          i === doc.numPages,
         )
       pages.push(text)
       page.cleanup()
@@ -128,17 +127,10 @@ function checkText(items, width, height) {
   }
 }
 
-async function inspect(kind, page, items, text, factory, last) {
+async function inspect(page, items, text, factory) {
   const viewport = page.getViewport({ scale: 1 })
   const { width, height } = viewport
-  // The original after-service terms are US Letter. Preserve their page box
-  // and check ink against the actual frame, including on long challans.
-  if (kind === 'afterService' && last) {
-    assert.deepEqual([width, height], [612, 792], 'Unexpected after-service terms dimensions')
-    console.log('NOTICE After Service terms use US Letter on an A4 document')
-  } else {
-    assert.ok(Math.abs(width - 595) < 2 && Math.abs(height - 842) < 2, 'Expected portrait A4')
-  }
+  assert.ok(Math.abs(width - 595) < 2 && Math.abs(height - 842) < 2, 'Expected portrait A4')
   assert.ok(text.length > 10 && !text.includes('\ufffd'), 'Missing or invalid text')
   checkText(items, width, height)
   // Parsing alone can pass even when the PDF viewer shows a blank sheet.
@@ -194,8 +186,11 @@ for (const [name, kind] of Object.entries(samples)) {
     assert.equal(bytes.subarray(0, 5).toString(), '%PDF-')
     const texts = await readPages(bytes, async (...args) => {
       index++
-      await inspect(kind, ...args)
+      await inspect(...args)
     })
+    if (name === 'amc' || name === 'amc-long') {
+      assert.ok(texts[0].includes('Email: support@itechsmartsolutions.com'), 'Incorrect AMC letterhead email')
+    }
     const body = texts.length - Number(Boolean(kind))
     if (continuations[name]) {
       assert.ok(body > 1, 'Missing continuation')

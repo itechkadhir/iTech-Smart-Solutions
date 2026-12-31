@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { basename } from 'node:path'
-import { PDFDocument, rgb } from 'pdf-lib'
+import { PageSizes, PDFDocument, rgb } from 'pdf-lib'
 import { frameTermsPage } from '../frontend/src/documentMarks.js'
 import { loadCompactTerms } from '../frontend/src/amcPdfPages.js'
 
@@ -21,6 +21,14 @@ export async function borderedTerms(file, original = readFileSync(file)) {
         createHash('sha256').update(original).digest('hex'))
     : await PDFDocument.load(original, { updateMetadata: false })
   for (const page of pdf.getPages()) {
+    if (name === 'afterServiceTerms.pdf') {
+      // The Letter source has enough side margin to center it on A4 at full size.
+      const { width, height } = page.getSize()
+      const [a4Width, a4Height] = PageSizes.A4
+      page.setSize(a4Width, a4Height)
+      page.translateContent((a4Width - width) / 2, (a4Height - height) / 2)
+      page.resetPosition() // Draw the frame outside the content translation.
+    }
     frameTermsPage(page, rgb(0, 0, 0))
   }
   const bytes = Buffer.from(await pdf.save())

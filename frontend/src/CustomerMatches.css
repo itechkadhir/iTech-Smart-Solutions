@@ -50,7 +50,7 @@
 }
 
 .ticket-customer-lookup .customer-matches {
-  max-height: min(36dvh, 320px);
+  max-height: min(var(--customer-room, 320px), max(min(36dvh, 320px), var(--first-match, 0px)));
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 8px 4px;
@@ -59,4 +59,25 @@
 
 .ticket-customer-lookup .customer-match > div {
   min-width: 0;
+}
+
+.ticket-customer-lookup .customer-matches[data-compact] {
+  padding-block: 0;
+}
+
+.ticket-customer-lookup .customer-matches[data-compact] h3 {
+  margin-bottom: 0;
+}
+
+/* Fit the name and Select action together in short editors. */
+.ticket-customer-lookup .customer-matches[data-compact] .customer-match {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 8px;
+  padding-block: 4px;
+}
+
+.ticket-customer-lookup .customer-matches[data-compact] .customer-match button {
+  width: auto;
+  flex: none;
 }

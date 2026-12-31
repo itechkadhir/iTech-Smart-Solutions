@@ -140,7 +140,7 @@ export async function amcPdf(d) {
               '#3, 1st Street, Yashoda Nagar,',
               'Keelkattalai, Chennai 600117,',
               'Contact No: 8072806219 / 9841330858',
-              'Email: info@itechsmartsolutions.com',
+              'Email: support@itechsmartsolutions.com',
               'GST No: 33AADCI7846L1Z7',
               'CIN: U72900TN2015PTC099158',
             ],

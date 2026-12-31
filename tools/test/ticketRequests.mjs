@@ -123,7 +123,7 @@ async function checkLegacyAmc(page, form, origin, admin) {
   assert.equal(updated.amcType, null)
   assert.equal(updated.amcNumber, null)
   assert.equal(updated.amcExpiry, null)
-  assert.equal((await put({ ...updated, amcType: 'Existing AMC' })).status, 400)
+  assert.equal((await put({ ...updated, amcType: 'Existing AMC', amcExpiry: '2027-02-30' })).status, 400)
   assert.equal((await put({ ...updated, amcType: 'Unknown' })).status, 400)
   assert.equal((await put({ ...updated, amcNumber: 'OLD-001', amcExpiry: '2027-03-31' })).status, 200)
   await edit()
@@ -139,6 +139,14 @@ async function checkLegacyAmc(page, form, origin, admin) {
   assert.equal(retained.amcNumber, classified.amcNumber)
   assert.equal(retained.amcExpiry, classified.amcExpiry)
   console.log('PASS legacy AMC API and form edits, explicit selection and retained contract details')
+
+  // An explicit Existing AMC selection can be saved without a contract number or expiry.
+  assert.equal((await put({ ...retained, amcNumber: '', amcExpiry: '' })).status, 200)
+  const optional = await get()
+  assert.equal(optional.amcType, 'Existing AMC')
+  assert.equal(optional.amcNumber, null)
+  assert.equal(optional.amcExpiry, null)
+  console.log('PASS optional Existing AMC details and invalid type and date checks')
 }
 
 await stage(async ({ admin, host, serve, hostPool }) => {

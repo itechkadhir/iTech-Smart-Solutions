@@ -1,4 +1,6 @@
 import { apply, requireThat, visible } from './policy.mjs'
+import { applyR2 } from './r2Operations.mjs'
+import { withCalendarData } from './r2Storage.mjs'
 import { visibleTasks } from '../../shared/tc/model.mjs'
 
 const scope = 'workspace=? AND member_ref=?'
@@ -147,6 +149,8 @@ async function persist(db, owner, actor, old, next, taskPositions) {
 
 export async function board(pool, identity, mutation, recheck, options = {}) {
   // Only the server resolver can grant membership in a shared board.
+  const r2 = options.r2 === true
+  if (r2) requireThat(identity.board === undefined, 403)
   const owner = [identity.workspace, identity.board ?? identity.member]
   const db = await pool.getConnection()
   try {
@@ -162,18 +166,23 @@ export async function board(pool, identity, mutation, recheck, options = {}) {
     const taskPositions = mutation ? new Map() : null
     let state = await load(db, owner, identity.member, mutation, options, taskPositions)
     if (mutation) {
-      const next = apply(state, mutation.action)
+      const next = r2
+        ? await applyR2(db, owner, state, mutation.action, identity.zone)
+        : apply(state, mutation.action)
       const [cas] = await db.execute(
         'UPDATE tc_revisions SET revision=revision+1 WHERE ' + scope + ' AND revision=?',
         [...owner, state.revision],
       )
       requireThat(cas.affectedRows === 1, 409)
-      await persist(db, owner, identity.member, state, next, taskPositions)
-      state = next
+      if (next) await persist(db, owner, identity.member, state, next, taskPositions)
+      state = next ?? { ...state, revision: state.revision + 1 }
     }
+    const result = visible(state)
+    // Search and dashboard projections are task-only and never include calendar metadata.
+    if (r2 && options.includeStars !== false) await withCalendarData(db, owner, result)
     await recheck()
     await db.commit()
-    return visible(state)
+    return result
   } catch (error) {
     await db.rollback()
     // Plain inserts protect historical IDs even though the board no longer loads them.

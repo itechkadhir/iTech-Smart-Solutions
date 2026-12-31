@@ -1,7 +1,9 @@
-import { useId, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { CircleCheck, FileText, Link2, Search, Unlink } from 'lucide-react'
 import { requestLabel } from '../../shared/recordOptions.mjs'
+import { SearchInput } from './DirectorySearch.jsx'
+import { resultRoom, revealResult, watchSearchStatus } from './searchVisibility.js'
 import { useRead } from './useRecords.js'
 import { earlierDraft, quoteTotals } from './quotation.js'
 import { quotationOutput } from './quotationOutput.js'
@@ -50,6 +52,52 @@ export function TicketSearch({ draft, select }) {
     delay: 180,
   })
 
+  useLayoutEffect(() => {
+    const panel = list.current
+    const fields = panel?.closest('.ticket-fields')
+    const input = panel?.closest('.quote-ticket-search')?.querySelector('input')
+    if (!fields || !input) return
+    if (!data?.length) return watchSearchStatus(fields, input, panel)
+
+    function fitResults() {
+      const room = resultRoom(fields, input, panel)
+      panel.style.setProperty('--ticket-room', room + 'px')
+      // Use the full width for the name only when the normal row cannot fit.
+      const options = Array.from(panel.children)
+      for (const option of options) option.removeAttribute('data-compact')
+      const limit = panel.clientHeight
+      const tall = options.filter((option) => option.offsetHeight > limit)
+      for (const option of tall) option.setAttribute('data-compact', '')
+      revealResult(fields, input, panel, panel.querySelector('[aria-selected="true"]') || options[0])
+    }
+
+    // Ticket search is the first field. While it has focus, scrolling back
+    // toward the heading must not put the current match behind the footer.
+    function keepMatchVisible() {
+      if (document.activeElement !== input) return
+      const view = fields.getBoundingClientRect()
+      const field = input.getBoundingClientRect()
+      if (field.top < view.top) return
+      const box = panel.getBoundingClientRect()
+      if (box.bottom <= view.bottom) return
+      const selected = panel.querySelector('[aria-selected="true"]')?.getBoundingClientRect()
+      const bottom =
+        selected && selected.bottom > box.top ? Math.min(selected.bottom, box.bottom) : box.bottom
+      const shift = Math.min(Math.ceil(bottom - view.bottom), Math.floor(field.top - view.top))
+      if (shift > 0) fields.scrollTop += shift
+    }
+
+    fitResults()
+    const observer = new ResizeObserver(fitResults)
+    observer.observe(fields)
+    observer.observe(input)
+    fields.addEventListener('scroll', keepMatchVisible)
+    return () => {
+      fields.removeEventListener('scroll', keepMatchVisible)
+      observer.disconnect()
+    }
+  }, [visible, data])
+
   if (ticketId)
     return (
       <div className="full quote-linked">
@@ -94,7 +142,10 @@ export function TicketSearch({ draft, select }) {
     if (!data?.length) return
     const index = (active + (event.key === 'ArrowDown' ? 1 : -1) + data.length) % data.length
     setActive(index)
-    list.current?.children[index]?.scrollIntoView({ block: 'nearest' })
+    const panel = list.current
+    const fields = panel?.closest('.ticket-fields')
+    if (fields && panel.children[index])
+      revealResult(fields, event.currentTarget, panel, panel.children[index])
   }
   return (
     <div
@@ -107,8 +158,9 @@ export function TicketSearch({ draft, select }) {
         Search by ticket number (optional)
         <span>
           <Search size={17} />
-          <input
-            type="search"
+          <SearchInput
+            compactHint="Ticket number"
+            fullWidthEm={12}
             role="combobox"
             aria-expanded={visible}
             aria-controls={listId}
@@ -136,7 +188,7 @@ export function TicketSearch({ draft, select }) {
             </button>
           </div>
         ) : !data || !data.length ? (
-          <p role="status">{data ? 'No matching tickets' : 'Searching tickets…'}</p>
+          <p ref={data ? list : null} role="status">{data ? 'No matching tickets' : 'Searching tickets…'}</p>
         ) : (
           <div role="listbox" aria-label="Matching tickets" id={listId} ref={list}>
             {data.map((row, index) => (

@@ -347,6 +347,7 @@ export default function AmcRegistration({ ticket, preview, onSave, onSaved, onCl
                 Address details
               </h3>
               <CustomerLookup
+                compactSearch
                 customer={profile.customer}
                 onSelect={(record) => {
                   setConfirmed(false)

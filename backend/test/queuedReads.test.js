@@ -39,7 +39,7 @@ test('Only narrow literal text searches can share a candidate scan', async () =>
     query: async () => [[{ isolation: 'REPEATABLE-READ' }]],
     execute: async (_, params) => {
       scans++
-      assert.deepEqual(params, ['abc1|abc2|abc3', 'abc1|abc2|abc3'])
+      assert.deepEqual(params, ['abc(?:1|2|3)', 'abc(?:1|2|3)'])
       return [[{ id: 'T', customer: 'C' }]]
     },
   }

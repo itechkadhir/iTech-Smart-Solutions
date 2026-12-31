@@ -38,7 +38,7 @@ import { registerReportEmail } from './reportEmail.js'
 import { createRegistration, prepareLinkedAmc, registerContracts } from './amcContracts.js'
 import { registerChallans } from './deliveryChallans.js'
 import { tasksCalendar } from './tc/routes.mjs'
-import { teamAccess } from './tc/team.mjs'
+import { taskAccess } from './tc/r2Access.mjs'
 
 const { DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME, PORT } = process.env
 const db = mysql.createPool({
@@ -77,8 +77,10 @@ const teamPool = process.env.TC_DB_USER
       connectionLimit: 5,
     })
   : db
-const team = teamAccess({
+const team = taskAccess({
   pool: teamPool,
+  hostPool: db,
+  r2: process.env.TC_R2_ENABLED,
   port: PORT,
   enabled: () => (process.env.TC_ENABLED ?? 'true') === 'true',
 })
@@ -775,7 +777,7 @@ const handler = PORT === '3101' && process.env.ITECH_NETWORK_BRIDGE === '1'
 const listener = handler.listen(Number(PORT), '127.0.0.1', (error) => {
   if (error) throw error
   console.log('Local API listening on port ' + PORT)
-  process.send?.({ port: Number(PORT), teamEnabled: process.env.TC_ENABLED !== 'false' })
+  process.send?.({ port: Number(PORT), teamEnabled: team.enabled() })
 })
 if (process.send) {
   listeners.push(listener)

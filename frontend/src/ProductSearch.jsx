@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
+import { scrollOption } from './searchVisibility.js'
 import { useFieldMenu } from './useFieldMenu.js'
 
 export default function ProductSearch({
@@ -45,9 +46,13 @@ export default function ProductSearch({
             : matches.length - 1
       setOpen(true)
       setIndex(next)
-      requestAnimationFrame(() =>
-        document.getElementById(listId + '-' + next)?.scrollIntoView({ block: 'nearest' }),
-      )
+      requestAnimationFrame(() => {
+        const panel = menu.current
+        const row = document.getElementById(listId + '-' + next)
+        if (!panel || !row) return
+        if (panel.closest('.quotation-editor')) scrollOption(panel, row)
+        else row.scrollIntoView({ block: 'nearest' })
+      })
     }
   }
 

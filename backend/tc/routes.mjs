@@ -14,7 +14,7 @@ function matches(value, expected) {
   )
 }
 
-export function tasksCalendar({ pool, enabled = () => false, resolveAccess, origin } = {}) {
+export function tasksCalendar({ pool, enabled = () => false, resolveAccess, origin, r2 } = {}) {
   const router = Router({ caseSensitive: true, strict: true })
   const rates = new Map()
   const pendingReads = new Map()
@@ -101,12 +101,13 @@ export function tasksCalendar({ pool, enabled = () => false, resolveAccess, orig
       for (const k of ['member', 'workspace', 'binding', 'zone', 'board'])
         requireThat(current[k] === res.locals.tc[k], 403)
     }
-    return board(pool, res.locals.tc, mutation, recheck, { ...options, pendingReads })
+    return board(pool, res.locals.tc, mutation, recheck, { ...options, pendingReads, r2: r2 === true })
   }
   router.get('/availability', (req, res) => {
     const { binding, zone, csrf, permissions } = res.locals.tc
     res.json({
       enabled: true,
+      ...(r2 === true ? { r2: true } : {}),
       binding,
       zone,
       csrf,
@@ -152,7 +153,7 @@ export function tasksCalendar({ pool, enabled = () => false, resolveAccess, orig
     )
   })
   router.post('/state', json({ limit: '64kb', inflate: false }), async (req, res) => {
-    checkRequest(req.body)
+    checkRequest(req.body, r2)
     res.json(await scoped(req, res, req.body))
   })
   router.use((req, res) => res.sendStatus(404))

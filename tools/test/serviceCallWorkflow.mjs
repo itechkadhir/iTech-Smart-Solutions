@@ -147,11 +147,15 @@ await stage(async ({ admin, host, hostPool, serve }) => {
     for (const i of [2, 3]) {
       await select(i)
       await button('Save Status').click()
-      await editor.getByRole('alert').waitFor()
+      await editor.getByText('Status saved', { exact: true }).waitFor()
+      await reopen()
+      assert.equal(await status(i).getAttribute('aria-pressed'), 'true')
       const field = editor.getByRole('textbox', {
         name: i === 2 ? 'Cancellation reason' : 'Reason for escalation or refusal',
         exact: true,
       })
+      assert.equal(await field.inputValue(), '')
+      if (i === 3) assert.equal(await editor.getByLabel('Next steps').inputValue(), '')
       await field.fill('Reason ' + i)
       if (i === 3) await editor.getByLabel('Next steps').fill('Arrange a follow-up')
       await button('Save Status').click()

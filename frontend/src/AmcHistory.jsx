@@ -264,6 +264,8 @@ export default function AmcHistory({ onSaved }) {
           <DirectorySearch
             label="Search AMC history"
             placeholder="Search by AMC number, customer or product"
+            compactHint="Search AMC"
+            fullWidthEm={22}
             value={search}
             onChange={setSearch}
           />

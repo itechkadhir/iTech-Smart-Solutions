@@ -20,7 +20,7 @@
   padding-left: 38px;
 }
 .quote-ticket-search [role='listbox'] {
-  max-height: min(220px, 34dvh);
+  max-height: min(220px, 34dvh, var(--ticket-room, 220px));
   overflow: auto;
   overscroll-behavior: contain;
   margin-top: 6px;
@@ -40,6 +40,16 @@
   font-size: var(--ticket-value-size);
   border-radius: 0;
   overflow-wrap: anywhere;
+}
+.quotation .quote-ticket-search button[role='option'][data-compact] {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 3px 8px;
+  padding: 3px 9px;
+}
+.quotation .quote-ticket-search button[role='option'][data-compact] > span {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  min-width: 0;
 }
 .quote-ticket-search button[role='option'] time {
   justify-self: end;

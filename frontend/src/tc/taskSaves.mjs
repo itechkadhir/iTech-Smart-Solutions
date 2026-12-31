@@ -15,10 +15,20 @@ function sameDetails(task, draft) {
 // After a conflict, an explicit retry can use a newer board revision only if
 // the record the form was based on is still current.
 function canRetryDraft(board, original, action) {
+  if (action.type === 'save-hold' || action.type === 'remove-hold') {
+    const hold = board.holds.find(item => item.id === action.id)
+    if (!original) return action.intent === 'move' ? !!hold : !hold
+    return hold && hold.title === original.title && sameSchedule(hold.schedule,original.schedule)
+  }
   if (!original) return true
   if (action.type.endsWith('-list'))
     return board.lists.find(list => list.id === original.id)?.name === original.name
-  return sameDetails(board.tasks.find(task => task.id === original.id), original)
+  const current = board.tasks.find(task => task.id === original.id)
+  if (action.type === 'set-reminder' || action.type === 'clear-reminder') {
+    if (current?.reminder?.date !== original.reminder?.date ||
+        current?.reminder?.minute !== original.reminder?.minute) return false
+  }
+  return sameDetails(current, original)
 }
 
 function confirmed(board, action) {
@@ -34,6 +44,17 @@ function confirmed(board, action) {
       return task && board.stars.includes(action.id) === action.star
     case 'set-complete':
       return task && (task.completedAt !== null) === action.done
+    case 'rename-task':
+      return task?.title === action.title.trim()
+    case 'set-repeat':
+      return task?.repeat === action.repeat
+    case 'set-reminder':
+      return task?.reminder?.date === action.date && task.reminder.minute === action.minute
+    case 'clear-reminder':
+      return task && !task.reminder
+    case 'save-hold':
+      return board.holds.some(item => item.id === action.id && item.title === action.title.trim() &&
+        sameSchedule(item.schedule, action.schedule))
     case 'schedule':
       return task && sameSchedule(task.schedule, action.schedule)
     default:
@@ -78,7 +99,8 @@ async function persist(adapter, previous, action) {
   try {
     const board = await adapter.getState()
     if (validBoard(board) && board.revision >= expectedRevision) {
-      const created = action.type === 'add-task' || action.type === 'new-list'
+      const created = action.type === 'add-task' || action.type === 'new-list' ||
+        (action.type === 'save-hold' && !action.intent)
       const advanced = board.revision > expectedRevision
       if (advanced && (created || (!stale && board.revision === expectedRevision + 1)) &&
           confirmed(board, action)) return { board, refreshed: true }

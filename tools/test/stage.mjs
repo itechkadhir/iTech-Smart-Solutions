@@ -151,6 +151,30 @@ export async function database(dir) {
   }
 }
 
+export async function inventory(db, feature = false) {
+  const rows = async (sql, ...args) => (await db.query(sql, args))[0]
+  const tables = await rows(
+    'SELECT TABLE_NAME AS name FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() ORDER BY name',
+  )
+  const data = {}
+  for (const { name } of tables)
+    if (name.startsWith('tc_') === feature) {
+      data[name] = [
+        await rows('SHOW CREATE TABLE ??', name),
+        await rows('SELECT * FROM ??', name),
+      ]
+    }
+  if (!feature)
+    for (const query of [
+      'SHOW TRIGGERS',
+      'SHOW EVENTS',
+      'SHOW PROCEDURE STATUS WHERE Db="synthetic"',
+      'SHOW FUNCTION STATUS WHERE Db="synthetic"',
+    ])
+      data[query] = await rows(query)
+  return data
+}
+
 export async function grantTeamTables(db) {
   for (const [name, grants] of Object.entries({
     tc_lists: 'SELECT,INSERT,UPDATE,DELETE',
@@ -236,11 +260,12 @@ export async function prepare(dir) {
   const host = server.replace(mount, "app.use('/api/tc', tasksCalendar(staging))")
   const team = server
     .replace(
-      /const teamPool =[\s\S]+?const team = teamAccess/,
-      'const teamPool = staging.pool\nconst team = teamAccess',
+      /const teamPool =[\s\S]+?const team = taskAccess/,
+      'const teamPool = staging.pool\nconst team = taskAccess',
     )
     .replace('port: PORT,', 'port: staging.port,')
-    .replace('process.env.TC_ENABLED', 'undefined')
+    .replace('process.env.TC_ENABLED', 'staging.tcEnabled')
+    .replace('r2: process.env.TC_R2_ENABLED,', 'r2: staging.r2, resolveSession: staging.resolveSession,')
   const fixture = (src) =>
     dependencies(
       src
